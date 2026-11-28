@@ -1,5 +1,10 @@
 import { Group, Stack } from "@mantine/core";
-import { BodyText, Button, NumberInput, Skeleton } from "@teelur/budget-board-ui";
+import {
+  BodyText,
+  Button,
+  NumberInput,
+  Skeleton,
+} from "@teelur/budget-board-ui";
 import React from "react";
 import { useTranslation } from "react-i18next";
 import { PlusIcon } from "lucide-react";
@@ -43,17 +48,6 @@ const SettingsNotifications = (): React.ReactNode => {
     setReminderLeadTimeInput(recurringReminderLeadTimeDays);
   }, [recurringReminderLeadTimeDays]);
 
-  if (destinations.isPending) {
-    return <Skeleton height={150} />;
-  }
-  if (destinations.isError) {
-    return (
-      <BodyText tone="muted" size="sm" ta="center">
-        {t("notification_load_error")}
-      </BodyText>
-    );
-  }
-
   return (
     <Stack gap="sm">
       <Stack gap="xs">
@@ -62,7 +56,9 @@ const SettingsNotifications = (): React.ReactNode => {
         </BodyText>
         <NumberInput
           label={t("notification_large_transaction_threshold")}
-          description={t("notification_large_transaction_threshold_description")}
+          description={t(
+            "notification_large_transaction_threshold_description",
+          )}
           placeholder={t("notification_threshold_disabled")}
           min={0.01}
           decimalScale={decimalPlaces}
@@ -76,10 +72,7 @@ const SettingsNotifications = (): React.ReactNode => {
                 : largeThresholdInput.trim() === ""
                   ? null
                   : Number(largeThresholdInput);
-            if (
-              value === null
-              || (Number.isFinite(value) && value > 0)
-            ) {
+            if (value === null || (Number.isFinite(value) && value > 0)) {
               if (value !== largeTransactionThreshold) {
                 updateUserSettingsMutation.mutate({
                   largeTransactionThreshold: value,
@@ -104,10 +97,10 @@ const SettingsNotifications = (): React.ReactNode => {
                 ? reminderLeadTimeInput
                 : Number(reminderLeadTimeInput);
             if (
-              Number.isInteger(value)
-              && value >= 1
-              && value <= 365
-              && value !== recurringReminderLeadTimeDays
+              Number.isInteger(value) &&
+              value >= 1 &&
+              value <= 365 &&
+              value !== recurringReminderLeadTimeDays
             ) {
               updateUserSettingsMutation.mutate({
                 recurringReminderLeadTimeDays: value,
@@ -116,63 +109,73 @@ const SettingsNotifications = (): React.ReactNode => {
           }}
         />
       </Stack>
-      <Group justify="space-between" align="center" wrap="nowrap">
-        <BodyText tone="secondary" size="sm">
-          {t("notification_settings_description")}
-        </BodyText>
-        <Button
-          variant="filled"
-          color="primary"
-          size="compact-sm"
-          leftSection={<PlusIcon size="1rem" />}
-          onClick={() => setForm("new")}
-        >
-          {t("notification_add_destination")}
-        </Button>
-      </Group>
-      {destinations.data.length === 0 && (
+      {destinations.isPending ? (
+        <Skeleton height={150} />
+      ) : destinations.isError ? (
         <BodyText tone="muted" size="sm" ta="center">
-          {t("notification_no_destinations")}
+          {t("notification_load_error")}
         </BodyText>
+      ) : (
+        <>
+          <Group justify="space-between" align="center" wrap="nowrap">
+            <BodyText tone="secondary" size="sm">
+              {t("notification_settings_description")}
+            </BodyText>
+            <Button
+              variant="filled"
+              color="primary"
+              size="compact-sm"
+              leftSection={<PlusIcon size="1rem" />}
+              onClick={() => setForm("new")}
+            >
+              {t("notification_add_destination")}
+            </Button>
+          </Group>
+          {destinations.data.length === 0 && (
+            <BodyText tone="muted" size="sm" ta="center">
+              {t("notification_no_destinations")}
+            </BodyText>
+          )}
+          {destinations.data.map((destination) => (
+            <NotificationDestinationCard
+              key={destination.id}
+              destination={destination}
+              isTestPending={test.isPending}
+              isTogglePending={setEnabled.isPending}
+              onToggle={(enabled) =>
+                setEnabled.mutate({ id: destination.id, enabled })
+              }
+              onTest={() =>
+                test.mutate(destination.id, {
+                  onSuccess: () =>
+                    showNotification({
+                      type: NotificationType.Success,
+                      message: t("notification_test_sent"),
+                    }),
+                })
+              }
+              onEdit={() => setForm(destination)}
+              onDelete={() => setToDelete(destination)}
+            />
+          ))}
+          {form && (
+            <NotificationDestinationForm
+              destination={form === "new" ? undefined : form}
+              onClose={() => setForm(null)}
+            />
+          )}
+          <DeleteNotificationDestinationModal
+            destination={toDelete}
+            isPending={remove.isPending}
+            onClose={() => setToDelete(null)}
+            onConfirm={(id) =>
+              remove.mutate(id, {
+                onSuccess: () => setToDelete(null),
+              })
+            }
+          />
+        </>
       )}
-      {destinations.data.map((destination) => (
-        <NotificationDestinationCard
-          key={destination.id}
-          destination={destination}
-          isTestPending={test.isPending}
-          isTogglePending={setEnabled.isPending}
-          onToggle={(enabled) =>
-            setEnabled.mutate({ id: destination.id, enabled })
-          }
-          onTest={() =>
-            test.mutate(destination.id, {
-              onSuccess: () =>
-                showNotification({
-                  type: NotificationType.Success,
-                  message: t("notification_test_sent"),
-                }),
-            })
-          }
-          onEdit={() => setForm(destination)}
-          onDelete={() => setToDelete(destination)}
-        />
-      ))}
-      {form && (
-        <NotificationDestinationForm
-          destination={form === "new" ? undefined : form}
-          onClose={() => setForm(null)}
-        />
-      )}
-      <DeleteNotificationDestinationModal
-        destination={toDelete}
-        isPending={remove.isPending}
-        onClose={() => setToDelete(null)}
-        onConfirm={(id) =>
-          remove.mutate(id, {
-            onSuccess: () => setToDelete(null),
-          })
-        }
-      />
     </Stack>
   );
 };

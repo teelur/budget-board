@@ -186,9 +186,9 @@ public class NotificationDestinationController(
         {
             return Conflict(ResponseLocalizer["NotificationDestinationLimitReached"].Value);
         }
-        catch (ArgumentException)
+        catch (ArgumentException exception)
         {
-            return BadRequest(ResponseLocalizer["NotificationInvalidConfiguration"].Value);
+            return BadRequest(exception.Message);
         }
         catch (Exception exception) when (exception is InvalidOperationException or JsonException)
         {
