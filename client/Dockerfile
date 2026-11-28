@@ -1,4 +1,4 @@
-FROM node:current-alpine AS build-stage
+FROM node:current AS build-stage
 
 WORKDIR /app
 
@@ -14,7 +14,7 @@ COPY . .
 RUN yarn run build
 
 # production stage
-FROM nginx:alpine AS production-stage
+FROM nginx:mainline AS production-stage
 
 COPY --from=build-stage /app/dist /usr/share/nginx/html
 
