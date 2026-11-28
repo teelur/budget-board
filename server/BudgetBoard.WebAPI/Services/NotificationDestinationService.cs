@@ -80,7 +80,7 @@ public sealed class NotificationDestinationService(
                 operationCancellationToken
             );
             var lockKey = $"{DestinationLimitLockPrefix}{userId:D}";
-            await context.Database.ExecuteSqlInterpolatedAsync(
+            await context.Database.ExecuteSqlAsync(
                 $"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0))",
                 operationCancellationToken
             );
