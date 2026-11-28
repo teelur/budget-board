@@ -211,7 +211,7 @@ public class AccountService(
                 await using var transaction =
                     await userDataContext.Database.BeginTransactionAsync();
                 // Serialize hard deletes and prevent new accounts from referencing this institution.
-                await userDataContext.Database.ExecuteSqlInterpolatedAsync(
+                await userDataContext.Database.ExecuteSqlAsync(
                     $"""
                     SELECT 1 FROM "Institution" AS i
                     INNER JOIN "Account" AS a ON a."InstitutionID" = i."ID"
