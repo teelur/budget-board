@@ -1626,7 +1626,7 @@ public class GoalServiceTests
             e.UserId == helper.demoUser.Id
             && e.Type == NotificationEventTypes.GoalReached
             && e.FinancialDetails == goal.Name
-            && !e.Message.Contains(goal.Name)
+            && e.Message == "NotificationGoalReached"
         )), Times.Once);
     }
 

@@ -23,6 +23,17 @@ public sealed class NotificationActivityService(
 ) : INotificationActivityService
 {
     private const int MaxTransactionDetails = 10;
+    private static readonly string[] TransactionActivityEventTypes =
+    [
+        NotificationEventTypes.TransactionsAdded,
+        NotificationEventTypes.TransactionsNeedCategorization,
+        NotificationEventTypes.LargeTransactionsAdded,
+    ];
+    private static readonly string[] ActivityEventTypes =
+    [
+        NotificationEventTypes.BudgetWarning,
+        .. TransactionActivityEventTypes,
+    ];
     private ActivityBatch? currentBatch;
 
     public async Task<INotificationActivityScope> BeginAsync(Guid userId)
@@ -32,24 +43,40 @@ public sealed class NotificationActivityService(
             return new ActivityScope(this, currentBatch, isOwner: false);
         }
 
+        var enabledEventTypes = await GetEnabledEventTypesSafelyAsync(userId, ActivityEventTypes);
+        var hasBudgetWarningDestination = enabledEventTypes.Contains(
+            NotificationEventTypes.BudgetWarning
+        );
+        var hasTransactionActivityDestination = TransactionActivityEventTypes.Any(
+            enabledEventTypes.Contains
+        );
         var budgetSnapshots = new Dictionary<DateOnly, BudgetSnapshot>();
-        var currentMonth = GetMonthStart(nowProvider.Today);
-        try
+        if (hasBudgetWarningDestination)
         {
-            budgetSnapshots[currentMonth] = await CaptureBudgetSnapshotAsync(
-                userId,
-                currentMonth
-            );
-        }
-        catch (Exception exception)
-        {
-            logger.LogWarning(
-                "{LogMessage}",
-                logLocalizer["NotificationActivityCaptureFailedLog", exception.GetType().Name]
-            );
+            var currentMonth = GetMonthStart(nowProvider.Today);
+            try
+            {
+                budgetSnapshots[currentMonth] = await CaptureBudgetSnapshotAsync(
+                    userId,
+                    currentMonth
+                );
+            }
+            catch (Exception exception)
+            {
+                logger.LogWarning(
+                    "{LogMessage}",
+                    logLocalizer["NotificationActivityCaptureFailedLog", exception.GetType().Name]
+                );
+            }
         }
 
-        var batch = new ActivityBatch(userId, budgetSnapshots, currentBatch);
+        var batch = new ActivityBatch(
+            userId,
+            budgetSnapshots,
+            currentBatch,
+            hasBudgetWarningDestination,
+            hasTransactionActivityDestination
+        );
         currentBatch = batch;
         return new ActivityScope(this, batch, isOwner: true);
     }
@@ -57,7 +84,7 @@ public sealed class NotificationActivityService(
     public async Task TrackBudgetMonthAsync(Guid userId, DateOnly transactionDate)
     {
         var batch = currentBatch;
-        if (batch?.UserId != userId)
+        if (batch?.UserId != userId || !batch.HasBudgetWarningDestination)
         {
             return;
         }
@@ -85,11 +112,21 @@ public sealed class NotificationActivityService(
     {
         if (currentBatch?.UserId == userId)
         {
-            currentBatch.Transactions.TryAdd(transaction.ID, transaction);
+            if (currentBatch.HasTransactionActivityDestination)
+            {
+                currentBatch.Transactions.TryAdd(transaction.ID, transaction);
+            }
             return;
         }
 
-        await DispatchTransactionEventsAsync(userId, [transaction]);
+        var enabledEventTypes = await GetEnabledEventTypesSafelyAsync(
+            userId,
+            TransactionActivityEventTypes
+        );
+        if (enabledEventTypes.Count > 0)
+        {
+            await DispatchTransactionEventsAsync(userId, [transaction]);
+        }
     }
 
     private async Task CompleteAsync(ActivityBatch batch)
@@ -102,7 +139,9 @@ public sealed class NotificationActivityService(
         batch.IsCompleted = true;
         try
         {
-            foreach (var (month, previousSnapshot) in batch.BudgetSnapshots.OrderBy(entry => entry.Key))
+            foreach (
+                var (month, previousSnapshot) in batch.BudgetSnapshots.OrderBy(entry => entry.Key)
+            )
             {
                 try
                 {
@@ -125,19 +164,25 @@ public sealed class NotificationActivityService(
                 }
             }
 
-            try
+            if (batch.HasTransactionActivityDestination)
             {
-                await DispatchTransactionEventsAsync(
-                    batch.UserId,
-                    batch.Transactions.Values.ToList()
-                );
-            }
-            catch (Exception exception)
-            {
-                logger.LogWarning(
-                    "{LogMessage}",
-                    logLocalizer["NotificationActivityDispatchFailedLog", exception.GetType().Name]
-                );
+                try
+                {
+                    await DispatchTransactionEventsAsync(
+                        batch.UserId,
+                        batch.Transactions.Values.ToList()
+                    );
+                }
+                catch (Exception exception)
+                {
+                    logger.LogWarning(
+                        "{LogMessage}",
+                        logLocalizer[
+                            "NotificationActivityDispatchFailedLog",
+                            exception.GetType().Name
+                        ]
+                    );
+                }
             }
         }
         finally
@@ -146,6 +191,25 @@ public sealed class NotificationActivityService(
             {
                 currentBatch = batch.Previous;
             }
+        }
+    }
+
+    private async Task<IReadOnlySet<string>> GetEnabledEventTypesSafelyAsync(
+        Guid userId,
+        IReadOnlyCollection<string> eventTypes
+    )
+    {
+        try
+        {
+            return await notificationDispatcher.GetEnabledEventTypesAsync(userId, eventTypes);
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(
+                "{LogMessage}",
+                logLocalizer["NotificationActivityDispatchFailedLog", exception.GetType().Name]
+            );
+            return eventTypes.ToHashSet(StringComparer.Ordinal);
         }
     }
 
@@ -501,12 +565,16 @@ public sealed class NotificationActivityService(
     private sealed class ActivityBatch(
         Guid userId,
         Dictionary<DateOnly, BudgetSnapshot> budgetSnapshots,
-        ActivityBatch? previous
+        ActivityBatch? previous,
+        bool hasBudgetWarningDestination,
+        bool hasTransactionActivityDestination
     )
     {
         public Guid UserId { get; } = userId;
         public Dictionary<DateOnly, BudgetSnapshot> BudgetSnapshots { get; } = budgetSnapshots;
         public ActivityBatch? Previous { get; } = previous;
+        public bool HasBudgetWarningDestination { get; } = hasBudgetWarningDestination;
+        public bool HasTransactionActivityDestination { get; } = hasTransactionActivityDestination;
         public Dictionary<Guid, Transaction> Transactions { get; } = [];
         public bool IsCompleted { get; set; }
     }

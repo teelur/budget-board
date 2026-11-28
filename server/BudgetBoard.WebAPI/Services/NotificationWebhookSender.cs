@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -20,6 +21,15 @@ public sealed partial class NotificationWebhookSender(
     public const string ClientName = "NotificationWebhook";
 
     public string Provider => NotificationDestinationProviders.Webhook;
+
+    internal static SocketsHttpHandler CreateNotificationHttpMessageHandler() =>
+        new()
+        {
+            AllowAutoRedirect = false,
+            // A proxy would resolve and connect to the destination outside our address checks.
+            UseProxy = false,
+            ConnectCallback = ConnectToAllowedAddressAsync,
+        };
 
     [GeneratedRegex(@"\{\{(event_type|message|financial_details)\}\}")]
     private static partial Regex PlaceholderRegex();
@@ -224,22 +234,143 @@ public sealed partial class NotificationWebhookSender(
         }
 
         var host = uri.Host.Trim('[', ']');
-        if (IPAddress.TryParse(host, out var address))
+        var normalizedHost = host.TrimEnd('.');
+        // Localhost names target this app's host, while Google's metadata alias can expose instance credentials.
+        if (
+            normalizedHost.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+            || normalizedHost.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase)
+            || normalizedHost.Equals("metadata.google.internal", StringComparison.OrdinalIgnoreCase)
+        )
         {
-            var normalized = address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
-            if (
-                normalized.Equals(IPAddress.Parse("169.254.169.254"))
-                || normalized.Equals(IPAddress.Parse("fd00:ec2::254"))
-            )
-            {
-                return false;
-            }
+            return false;
+        }
+
+        if (IPAddress.TryParse(host, out var address) && IsBlockedAddress(address))
+        {
+            return false;
         }
 
         return uri.Scheme is "http" or "https"
             && string.IsNullOrEmpty(uri.UserInfo)
-            && string.IsNullOrEmpty(uri.Fragment)
-            && !uri.Host.Equals("metadata.google.internal", StringComparison.OrdinalIgnoreCase);
+            && string.IsNullOrEmpty(uri.Fragment);
+    }
+
+    private static async ValueTask<Stream> ConnectToAllowedAddressAsync(
+        SocketsHttpConnectionContext context,
+        CancellationToken cancellationToken
+    )
+    {
+        var host = context.DnsEndPoint.Host;
+        IPAddress[] addresses = IPAddress.TryParse(host, out var literalAddress)
+            ? [literalAddress]
+            : await Dns.GetHostAddressesAsync(host, cancellationToken);
+        SocketException? lastConnectionException = null;
+
+        foreach (var address in addresses)
+        {
+            if (IsBlockedAddress(address))
+            {
+                continue;
+            }
+
+            var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
+            var ownershipTransferred = false;
+            try
+            {
+                await socket.ConnectAsync(
+                    new IPEndPoint(address, context.DnsEndPoint.Port),
+                    cancellationToken
+                );
+                var stream = new NetworkStream(socket, ownsSocket: true);
+                ownershipTransferred = true;
+                return stream;
+            }
+            catch (SocketException exception)
+            {
+                lastConnectionException = exception;
+            }
+            finally
+            {
+                if (!ownershipTransferred)
+                {
+                    socket.Dispose();
+                }
+            }
+        }
+
+        if (lastConnectionException is not null)
+        {
+            throw new HttpRequestException(null, lastConnectionException);
+        }
+
+        throw new HttpRequestException();
+    }
+
+    private static bool IsBlockedAddress(IPAddress address)
+    {
+        var normalized = address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
+
+        // Loopback and unspecified addresses could expose services on this app's host or container.
+        if (
+            IPAddress.IsLoopback(normalized)
+            || normalized.Equals(IPAddress.Any)
+            || normalized.Equals(IPAddress.IPv6Any)
+        )
+        {
+            return true;
+        }
+
+        // AWS exposes instance metadata at this IPv6 ULA address; other ULA addresses remain allowed for LAN services.
+        if (normalized.Equals(IPAddress.Parse("fd00:ec2::254")))
+        {
+            return true;
+        }
+
+        // Link-local addresses are not ordinary routed LAN destinations and include common cloud metadata endpoints.
+        if (normalized.IsIPv6LinkLocal)
+        {
+            return true;
+        }
+
+        // Multicast addresses identify groups, not a single notification service.
+        if (normalized.IsIPv6Multicast)
+        {
+            return true;
+        }
+
+        if (normalized.AddressFamily != AddressFamily.InterNetwork)
+        {
+            // RFC1918 addresses are deliberately allowed so users can reach self-hosted LAN services.
+            return false;
+        }
+
+        var bytes = normalized.GetAddressBytes();
+        if (bytes[0] == 0)
+        {
+            // 0.0.0.0/8 is the IPv4 "this network" range, not a usable remote destination.
+            return true;
+        }
+
+        if (bytes[0] == 169 && bytes[1] == 254)
+        {
+            // IPv4 link-local includes metadata endpoints such as 169.254.169.254.
+            return true;
+        }
+
+        if (bytes[0] is >= 224 and <= 239)
+        {
+            // IPv4 multicast addresses do not identify a single notification service.
+            return true;
+        }
+
+        if (bytes[0] >= 240)
+        {
+            // 240.0.0.0/4 is reserved, and 255.255.255.255 is the limited broadcast address.
+            return true;
+        }
+
+        // RFC1918 and IPv6 ULA ranges remain usable for self-hosted services on the user's network.
+        return false;
     }
 
     internal static string Render(

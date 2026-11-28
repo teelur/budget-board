@@ -14,6 +14,48 @@ namespace BudgetBoard.IntegrationTests;
 public class NotificationWebhookSenderTests
 {
     [Theory]
+    [InlineData("http://127.0.0.1/")]
+    [InlineData("http://localhost/")]
+    [InlineData("http://service.localhost/")]
+    [InlineData("http://0.1.2.3/")]
+    [InlineData("http://[::1]/")]
+    [InlineData("http://[::]/")]
+    [InlineData("http://169.254.10.20/")]
+    [InlineData("http://[fe80::1]/")]
+    [InlineData("http://224.0.0.1/")]
+    [InlineData("http://[ff02::1]/")]
+    [InlineData("http://255.255.255.255/")]
+    [InlineData("http://240.0.0.1/")]
+    [InlineData("http://[fd00:ec2::254]/")]
+    [InlineData("http://metadata.google.internal/")]
+    public void IsValidUrl_RejectsLocalAndNonUnicastDestinations(string url)
+    {
+        NotificationWebhookSender.IsValidUrl(url).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("http://10.0.0.5/")]
+    [InlineData("http://172.18.0.5/")]
+    [InlineData("http://192.168.1.5/")]
+    [InlineData("http://[fd12::5]/")]
+    public void IsValidUrl_AllowsPrivateLanDestinations(string url)
+    {
+        NotificationWebhookSender.IsValidUrl(url).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task NotificationHttpHandler_RejectsHostnameResolvingToLoopback()
+    {
+        using var client = new HttpClient(
+            NotificationWebhookSender.CreateNotificationHttpMessageHandler()
+        );
+
+        var action = () => client.GetAsync("http://localhost/");
+
+        await action.Should().ThrowAsync<HttpRequestException>();
+    }
+
+    [Theory]
     [InlineData(false, "")]
     [InlineData(true, "private details")]
     public async Task SendAsync_EscapesJsonAndRespectsFinancialDetailsOptIn(

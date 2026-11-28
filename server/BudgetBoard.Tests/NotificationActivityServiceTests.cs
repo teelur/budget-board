@@ -71,6 +71,14 @@ public class NotificationActivityServiceTests
         var nowProvider = new Mock<INowProvider>();
         nowProvider.Setup(provider => provider.Today).Returns(today);
         var dispatcher = new Mock<INotificationDispatcher>();
+        SetupActivitySubscriptions(
+            dispatcher,
+            helper.demoUser.Id,
+            NotificationEventTypes.BudgetWarning,
+            NotificationEventTypes.TransactionsAdded,
+            NotificationEventTypes.TransactionsNeedCategorization,
+            NotificationEventTypes.LargeTransactionsAdded
+        );
         var notifications = new List<NotificationEvent>();
         dispatcher
             .Setup(service => service.DispatchAsync(It.IsAny<NotificationEvent>()))
@@ -178,6 +186,57 @@ public class NotificationActivityServiceTests
     }
 
     [Fact]
+    public async Task BeginAsync_WhenNoActivityEventsAreSubscribed_SkipsActivityWork()
+    {
+            var helper = new TestHelper();
+            var budgetService = new Mock<IBudgetService>();
+            budgetService
+                .Setup(service => service.ReadBudgetsAsync(helper.demoUser.Id, It.IsAny<DateOnly>()))
+                .ReturnsAsync((IReadOnlyList<IBudgetResponse>)[]);
+            var categoryService = new Mock<ITransactionCategoryService>();
+            categoryService
+                .Setup(service => service.ReadTransactionCategoriesAsync(helper.demoUser.Id))
+                .ReturnsAsync((IReadOnlyList<ITransactionCategoryResponse>)[]);
+            var dispatcher = new Mock<INotificationDispatcher>();
+            SetupActivitySubscriptions(dispatcher, helper.demoUser.Id);
+            var nowProvider = new Mock<INowProvider>();
+            nowProvider.Setup(provider => provider.Today).Returns(new DateOnly(2026, 11, 12));
+            var service = new NotificationActivityService(
+                helper.UserDataContext,
+                budgetService.Object,
+                categoryService.Object,
+                dispatcher.Object,
+                nowProvider.Object,
+                TestHelper.CreateMockLocalizer<ResponseStrings>(),
+                TestHelper.CreateMockLocalizer<LogStrings>(),
+                Mock.Of<ILogger<NotificationActivityService>>()
+            );
+
+            await using var scope = await service.BeginAsync(helper.demoUser.Id);
+            await service.TrackTransactionCreatedAsync(
+                helper.demoUser.Id,
+                new Transaction
+                {
+                    Amount = -25,
+                    Date = new DateOnly(2026, 11, 12),
+                    Source = TransactionSource.Manual,
+                    AccountID = Guid.NewGuid(),
+                }
+            );
+            await scope.CompleteAsync();
+
+            budgetService.Verify(
+                item => item.ReadBudgetsAsync(helper.demoUser.Id, It.IsAny<DateOnly>()),
+                Times.Never
+            );
+            categoryService.Verify(
+                item => item.ReadTransactionCategoriesAsync(helper.demoUser.Id),
+                Times.Never
+            );
+            dispatcher.Verify(item => item.DispatchAsync(It.IsAny<NotificationEvent>()), Times.Never);
+    }
+
+    [Fact]
     public async Task CompleteAsync_WhenHiddenAccountTransactionIsAdded_DoesNotDispatchTransactionActivity()
     {
         var helper = new TestHelper();
@@ -204,6 +263,13 @@ public class NotificationActivityServiceTests
         var nowProvider = new Mock<INowProvider>();
         nowProvider.Setup(provider => provider.Today).Returns(today);
         var dispatcher = new Mock<INotificationDispatcher>();
+        SetupActivitySubscriptions(
+            dispatcher,
+            helper.demoUser.Id,
+            NotificationEventTypes.TransactionsAdded,
+            NotificationEventTypes.TransactionsNeedCategorization,
+            NotificationEventTypes.LargeTransactionsAdded
+        );
         dispatcher
             .Setup(service => service.DispatchAsync(It.IsAny<NotificationEvent>()))
             .Returns(Task.CompletedTask);
@@ -264,6 +330,13 @@ public class NotificationActivityServiceTests
         var nowProvider = new Mock<INowProvider>();
         nowProvider.Setup(provider => provider.Today).Returns(today);
         var dispatcher = new Mock<INotificationDispatcher>();
+        SetupActivitySubscriptions(
+            dispatcher,
+            helper.demoUser.Id,
+            NotificationEventTypes.TransactionsAdded,
+            NotificationEventTypes.TransactionsNeedCategorization,
+            NotificationEventTypes.LargeTransactionsAdded
+        );
         dispatcher
             .Setup(service => service.DispatchAsync(It.IsAny<NotificationEvent>()))
             .Returns(Task.CompletedTask);
@@ -368,6 +441,11 @@ public class NotificationActivityServiceTests
         var nowProvider = new Mock<INowProvider>();
         nowProvider.Setup(provider => provider.Today).Returns(today);
         var dispatcher = new Mock<INotificationDispatcher>();
+        SetupActivitySubscriptions(
+            dispatcher,
+            helper.demoUser.Id,
+            NotificationEventTypes.BudgetWarning
+        );
         dispatcher
             .Setup(service => service.DispatchAsync(It.IsAny<NotificationEvent>()))
             .Returns(Task.CompletedTask);
@@ -406,5 +484,29 @@ public class NotificationActivityServiceTests
             ),
             Times.Once
         );
+    }
+
+    private static void SetupActivitySubscriptions(
+        Mock<INotificationDispatcher> dispatcher,
+        Guid userId,
+        params string[] subscribedEventTypes
+    )
+    {
+        var subscribedEvents = subscribedEventTypes.ToHashSet(StringComparer.Ordinal);
+        dispatcher
+            .Setup(service =>
+                service.GetEnabledEventTypesAsync(
+                    userId,
+                    It.IsAny<IReadOnlyCollection<string>>()
+                )
+            )
+            .Returns(
+                (Guid _, IReadOnlyCollection<string> requestedEventTypes) =>
+                    Task.FromResult<IReadOnlySet<string>>(
+                        requestedEventTypes
+                            .Where(subscribedEvents.Contains)
+                            .ToHashSet(StringComparer.Ordinal)
+                    )
+            );
     }
 }

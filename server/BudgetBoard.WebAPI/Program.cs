@@ -246,13 +246,19 @@ builder.Services.AddMemoryCache();
 builder.Services.AddHttpClient();
 builder.Services.AddHttpClient(NotificationWebhookSender.ClientName)
     .RemoveAllLoggers()
-    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+    .ConfigurePrimaryHttpMessageHandler(
+        () => NotificationWebhookSender.CreateNotificationHttpMessageHandler()
+    );
 builder.Services.AddHttpClient(NotificationNtfySender.ClientName)
     .RemoveAllLoggers()
-    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+    .ConfigurePrimaryHttpMessageHandler(
+        () => NotificationWebhookSender.CreateNotificationHttpMessageHandler()
+    );
 builder.Services.AddHttpClient(NotificationDiscordSender.ClientName)
     .RemoveAllLoggers()
-    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+    .ConfigurePrimaryHttpMessageHandler(
+        () => NotificationWebhookSender.CreateNotificationHttpMessageHandler()
+    );
 builder.Services.AddScoped<NotificationWebhookSender>();
 builder.Services.AddScoped<INotificationDestinationProvider>(services =>
     services.GetRequiredService<NotificationWebhookSender>()
@@ -315,6 +321,13 @@ if (!builder.Configuration.GetValue<bool>("DISABLE_AUTO_SYNC"))
         options.AddTrigger(trigger =>
             trigger
                 .ForJob(jobKey)
+                .WithIdentity("SyncBackgroundJob.Startup")
+                .StartNow()
+        );
+        options.AddTrigger(trigger =>
+            trigger
+                .ForJob(jobKey)
+                .WithIdentity("SyncBackgroundJob.Schedule")
                 .WithCronSchedule(
                     $"0 0 {syncHours} * * ?",
                     schedule => schedule.InTimeZone(TimeZoneInfo.Local)

@@ -68,6 +68,12 @@ public class NotificationDispatcherTests
         (
             await dispatcher.HasEnabledDestinationAsync(userId, "recurring_reminder")
         ).Should().BeFalse();
+        (
+            await dispatcher.GetEnabledEventTypesAsync(
+                userId,
+                ["sync_failed", NotificationEventTypes.BudgetWarning]
+            )
+        ).Should().BeEquivalentTo(["sync_failed"]);
 
         await dispatcher.DispatchAsync(new NotificationEvent(userId, "sync_failed", "test"));
 

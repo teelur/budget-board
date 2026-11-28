@@ -22,10 +22,36 @@ public sealed class NotificationDispatcher(
     private readonly IReadOnlyDictionary<string, INotificationDestinationProvider> providerMap =
         providers.ToDictionary(provider => provider.Provider, StringComparer.Ordinal);
 
-    public async Task<bool> HasEnabledDestinationAsync(Guid userId, string eventType)
+    public async Task<bool> HasEnabledDestinationAsync(Guid userId, string eventType) =>
+        (await GetEnabledEventTypesAsync(userId, [eventType])).Contains(eventType);
+
+    public async Task<IReadOnlySet<string>> GetEnabledEventTypesAsync(
+        Guid userId,
+        IReadOnlyCollection<string> eventTypes
+    )
     {
-        var destinations = await GetSubscribedDestinationsAsync(userId, eventType);
-        return destinations.Count > 0;
+        var requestedEventTypes = eventTypes.ToHashSet(StringComparer.Ordinal);
+        if (requestedEventTypes.Count == 0)
+        {
+            return new HashSet<string>(StringComparer.Ordinal);
+        }
+
+        var destinations = await context.NotificationDestinations.AsNoTracking()
+            .Where(destination => destination.UserID == userId && destination.Enabled)
+            .ToListAsync();
+        var enabledEventTypes = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var destination in destinations)
+        {
+            foreach (var subscribedEventType in GetSubscribedEventTypes(destination))
+            {
+                if (requestedEventTypes.Contains(subscribedEventType))
+                {
+                    enabledEventTypes.Add(subscribedEventType);
+                }
+            }
+        }
+
+        return enabledEventTypes;
     }
 
     public async Task DispatchAsync(NotificationEvent notification)
@@ -87,15 +113,16 @@ public sealed class NotificationDispatcher(
     private bool IsSubscribedToEvent(
         NotificationDestination destination,
         string eventType
-    )
+    ) => GetSubscribedEventTypes(destination).Contains(eventType);
+
+    private string[] GetSubscribedEventTypes(NotificationDestination destination)
     {
         try
         {
-            var events = JsonSerializer.Deserialize<string[]>(destination.EventTypes)
+            return JsonSerializer.Deserialize<string[]>(destination.EventTypes)
                 ?? throw new InvalidOperationException(
                     responseLocalizer["NotificationEventConfigurationInvalid"].Value
                 );
-            return events.Contains(eventType);
         }
         catch (Exception exception)
         {
@@ -107,7 +134,7 @@ public sealed class NotificationDispatcher(
                     exception.GetType().Name
                 ]
             );
-            return false;
+            return [];
         }
     }
 
