@@ -27,6 +27,7 @@ public class NotificationWebhookSenderTests
     [InlineData("http://255.255.255.255/")]
     [InlineData("http://240.0.0.1/")]
     [InlineData("http://[fd00:ec2::254]/")]
+    [InlineData("http://100.100.100.200/")]
     [InlineData("http://metadata.google.internal/")]
     public void IsValidUrl_RejectsLocalAndNonUnicastDestinations(string url)
     {

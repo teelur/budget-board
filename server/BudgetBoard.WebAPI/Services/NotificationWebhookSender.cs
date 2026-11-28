@@ -324,6 +324,8 @@ public sealed partial class NotificationWebhookSender(
             normalized.Equals(IPAddress.Parse("fd00:ec2::254"))
             || normalized.Equals(IPAddress.Parse("100.100.100.200"))
         )
+        {
+            return true;
         }
 
         // Link-local addresses are not ordinary routed LAN destinations and include common cloud metadata endpoints.

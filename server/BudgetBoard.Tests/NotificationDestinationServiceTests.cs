@@ -268,6 +268,7 @@ public class NotificationDestinationServiceTests
     [InlineData("http://169.254.169.254/latest/meta-data/")]
     [InlineData("http://[::ffff:169.254.169.254]/")]
     [InlineData("http://[fd00:ec2::254]/")]
+    [InlineData("http://100.100.100.200/")]
     [InlineData("https://user:password@example.test/")]
     public async Task Create_RejectsInvalidDestinations(string url)
     {
