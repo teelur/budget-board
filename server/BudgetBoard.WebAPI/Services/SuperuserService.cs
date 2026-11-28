@@ -1070,7 +1070,7 @@ public sealed class SuperuserService(
         var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         if (dbContext.Database.IsNpgsql())
         {
-            await dbContext.Database.ExecuteSqlInterpolatedAsync(
+            await dbContext.Database.ExecuteSqlAsync(
                 $"SELECT pg_advisory_xact_lock({SuperuserStateLockKey})",
                 cancellationToken
             );

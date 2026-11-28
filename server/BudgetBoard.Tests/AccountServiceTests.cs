@@ -1217,7 +1217,7 @@ public class AccountServiceTests()
                 .Options;
             await using var blocker = new UserDataContext(blockerOptions);
             await using var transaction = await blocker.Database.BeginTransactionAsync();
-            await blocker.Database.ExecuteSqlInterpolatedAsync(
+            await blocker.Database.ExecuteSqlAsync(
                 $"""SELECT 1 FROM "Institution" WHERE "ID" = {institution.ID} FOR UPDATE"""
             );
 

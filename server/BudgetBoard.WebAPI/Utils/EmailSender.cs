@@ -1,4 +1,5 @@
 ﻿using BudgetBoard.WebAPI.Resources;
+using MailKit;
 using MailKit.Net.Smtp;
 using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.Extensions.Localization;
@@ -51,7 +52,7 @@ public class EmailSender(
             {
                 await smtp.AuthenticateAsync(senderUsername, senderPassword);
             }
-            await smtp.SendAsync(message);
+            await smtp.SendAsync(new SendRequest(message));
         }
         finally
         {

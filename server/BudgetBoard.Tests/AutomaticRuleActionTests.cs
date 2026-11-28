@@ -1,4 +1,5 @@
-﻿using BudgetBoard.IntegrationTests.Fakers;
+﻿using System.Globalization;
+using BudgetBoard.IntegrationTests.Fakers;
 using BudgetBoard.IntegrationTests.Helpers;
 using BudgetBoard.Service.Helpers;
 using BudgetBoard.Service.Interfaces;
@@ -393,17 +394,17 @@ public class AutomaticRuleActionTests
     }
 
     [Theory]
-    [InlineData("amount + 50", 150.0)]
-    [InlineData("amount - 25", 75.0)]
-    [InlineData("amount * 1.5", 150.0)]
-    [InlineData("amount / 2", 50.0)]
-    [InlineData("amount - 150", -50.0)]
-    [InlineData("2 * (amount + 34) / 5", 53.6)]
-    [InlineData(" amount + amount / 2 ", 150.0)]
-    [InlineData("-amount + 250", 150.0)]
+    [InlineData("amount + 50", "150.0")]
+    [InlineData("amount - 25", "75.0")]
+    [InlineData("amount * 1.5", "150.0")]
+    [InlineData("amount / 2", "50.0")]
+    [InlineData("amount - 150", "-50.0")]
+    [InlineData("2 * (amount + 34) / 5", "53.6")]
+    [InlineData(" amount + amount / 2 ", "150.0")]
+    [InlineData("-amount + 250", "150.0")]
     public async Task RunOneOffAutomaticRuleAsync_AmountExpression_AppliesExpression(
         string expression,
-        double expectedAmount
+        string expectedAmount
     )
     {
         var helper = new TestHelper();
@@ -449,7 +450,8 @@ public class AutomaticRuleActionTests
                     It.IsAny<Guid>(),
                     It.Is<IEnumerable<ITransactionUpdateRequest>>(requests =>
                         requests.First().ID == transaction.ID
-                        && requests.First().Amount == (decimal)expectedAmount
+                        && requests.First().Amount
+                            == decimal.Parse(expectedAmount, CultureInfo.InvariantCulture)
                     )
                 ),
             Times.Once
