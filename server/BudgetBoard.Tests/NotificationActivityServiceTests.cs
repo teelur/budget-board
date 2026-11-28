@@ -237,6 +237,84 @@ public class NotificationActivityServiceTests
     }
 
     [Fact]
+    public async Task ActivityTracking_WhenDestinationQueryFails_SkipsNotificationWork()
+    {
+        var helper = new TestHelper();
+        var budgetService = new Mock<IBudgetService>();
+        var categoryService = new Mock<ITransactionCategoryService>();
+        var dispatcher = new Mock<INotificationDispatcher>();
+        dispatcher
+            .Setup(service =>
+                service.GetEnabledEventTypesAsync(
+                    helper.demoUser.Id,
+                    It.IsAny<IReadOnlyCollection<string>>()
+                )
+            )
+            .ThrowsAsync(new InvalidOperationException("Notification database unavailable"));
+        var nowProvider = new Mock<INowProvider>();
+        nowProvider.Setup(provider => provider.Today).Returns(new DateOnly(2026, 11, 12));
+        var service = new NotificationActivityService(
+            helper.UserDataContext,
+            budgetService.Object,
+            categoryService.Object,
+            dispatcher.Object,
+            nowProvider.Object,
+            TestHelper.CreateMockLocalizer<ResponseStrings>(),
+            TestHelper.CreateMockLocalizer<LogStrings>(),
+            Mock.Of<ILogger<NotificationActivityService>>()
+        );
+
+        await using (var scope = await service.BeginAsync(helper.demoUser.Id))
+        {
+            await service.TrackBudgetMonthAsync(
+                helper.demoUser.Id,
+                new DateOnly(2026, 11, 12)
+            );
+            await service.TrackTransactionCreatedAsync(
+                helper.demoUser.Id,
+                new Transaction
+                {
+                    ID = Guid.NewGuid(),
+                    Amount = -25,
+                    Date = new DateOnly(2026, 11, 12),
+                    Source = TransactionSource.Manual,
+                    AccountID = Guid.NewGuid(),
+                }
+            );
+        }
+
+        await service.TrackTransactionCreatedAsync(
+            helper.demoUser.Id,
+            new Transaction
+            {
+                ID = Guid.NewGuid(),
+                Amount = -25,
+                Date = new DateOnly(2026, 11, 12),
+                Source = TransactionSource.Manual,
+                AccountID = Guid.NewGuid(),
+            }
+        );
+
+        budgetService.Verify(
+            item => item.ReadBudgetsAsync(helper.demoUser.Id, It.IsAny<DateOnly>()),
+            Times.Never
+        );
+        categoryService.Verify(
+            item => item.ReadTransactionCategoriesAsync(helper.demoUser.Id),
+            Times.Never
+        );
+        dispatcher.Verify(
+            item =>
+                item.GetEnabledEventTypesAsync(
+                    helper.demoUser.Id,
+                    It.IsAny<IReadOnlyCollection<string>>()
+                ),
+            Times.Exactly(2)
+        );
+        dispatcher.Verify(item => item.DispatchAsync(It.IsAny<NotificationEvent>()), Times.Never);
+    }
+
+    [Fact]
     public async Task CompleteAsync_WhenHiddenAccountTransactionIsAdded_DoesNotDispatchTransactionActivity()
     {
         var helper = new TestHelper();

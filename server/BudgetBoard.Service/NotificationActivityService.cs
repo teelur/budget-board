@@ -209,7 +209,7 @@ public sealed class NotificationActivityService(
                 "{LogMessage}",
                 logLocalizer["NotificationActivityDispatchFailedLog", exception.GetType().Name]
             );
-            return eventTypes.ToHashSet(StringComparer.Ordinal);
+            return new HashSet<string>(StringComparer.Ordinal);
         }
     }
 
