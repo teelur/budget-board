@@ -1,0 +1,152 @@
+using System.Text.Json;
+using BudgetBoard.Database.Data;
+using BudgetBoard.Database.Models;
+using BudgetBoard.Service.Interfaces;
+using BudgetBoard.Service.Models;
+using BudgetBoard.WebAPI.Resources;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Localization;
+
+namespace BudgetBoard.WebAPI.Services;
+
+public sealed class NotificationDispatcher(
+    UserDataContext context,
+    IEnumerable<INotificationDestinationProvider> providers,
+    IStringLocalizer<ApiLogStrings> logLocalizer,
+    IStringLocalizer<ApiResponseStrings> responseLocalizer,
+    ILogger<NotificationDispatcher> logger
+) : INotificationDispatcher
+{
+    private const int MaxConcurrentSends = 4;
+    private const int BatchTimeoutSeconds = 2;
+    private readonly IReadOnlyDictionary<string, INotificationDestinationProvider> providerMap =
+        providers.ToDictionary(provider => provider.Provider, StringComparer.Ordinal);
+
+    public async Task<bool> HasEnabledDestinationAsync(Guid userId, string eventType) =>
+        (await GetEnabledEventTypesAsync(userId, [eventType])).Contains(eventType);
+
+    public async Task<IReadOnlySet<string>> GetEnabledEventTypesAsync(
+        Guid userId,
+        IReadOnlyCollection<string> eventTypes
+    )
+    {
+        var requestedEventTypes = eventTypes.ToHashSet(StringComparer.Ordinal);
+        if (requestedEventTypes.Count == 0)
+        {
+            return new HashSet<string>(StringComparer.Ordinal);
+        }
+
+        var destinations = await context.NotificationDestinations.AsNoTracking()
+            .Where(destination => destination.UserID == userId && destination.Enabled)
+            .ToListAsync();
+        var enabledEventTypes = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var destination in destinations)
+        {
+            foreach (var subscribedEventType in GetSubscribedEventTypes(destination))
+            {
+                if (requestedEventTypes.Contains(subscribedEventType))
+                {
+                    enabledEventTypes.Add(subscribedEventType);
+                }
+            }
+        }
+
+        return enabledEventTypes;
+    }
+
+    public async Task DispatchAsync(NotificationEvent notification)
+    {
+        try
+        {
+            var destinations = await GetSubscribedDestinationsAsync(
+                notification.UserId,
+                notification.Type
+            );
+            foreach (var batch in destinations.Chunk(MaxConcurrentSends))
+            {
+                using var timeout = new CancellationTokenSource(
+                    TimeSpan.FromSeconds(BatchTimeoutSeconds)
+                );
+                await Task.WhenAll(batch.Select(async destination =>
+                {
+                    try
+                    {
+                        await GetProvider(destination.Provider)
+                            .SendAsync(destination, notification, timeout.Token);
+                    }
+                    catch (Exception exception)
+                    {
+                        logger.LogWarning(
+                            "{LogMessage}",
+                            logLocalizer[
+                                "NotificationDestinationDispatchFailedLog",
+                                destination.ID,
+                                exception.GetType().Name
+                            ]
+                        );
+                    }
+                }));
+            }
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(
+                "{LogMessage}",
+                logLocalizer["NotificationDispatchFailedLog", exception.GetType().Name]
+            );
+        }
+    }
+
+    private async Task<List<NotificationDestination>> GetSubscribedDestinationsAsync(
+        Guid userId,
+        string eventType
+    )
+    {
+        var destinations = await context.NotificationDestinations.AsNoTracking()
+            .Where(destination => destination.UserID == userId && destination.Enabled)
+            .ToListAsync();
+
+        return destinations.Where(destination => IsSubscribedToEvent(destination, eventType))
+            .ToList();
+    }
+
+    private bool IsSubscribedToEvent(
+        NotificationDestination destination,
+        string eventType
+    ) => GetSubscribedEventTypes(destination).Contains(eventType);
+
+    private string[] GetSubscribedEventTypes(NotificationDestination destination)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<string[]>(destination.EventTypes)
+                ?? throw new InvalidOperationException(
+                    responseLocalizer["NotificationEventConfigurationInvalid"].Value
+                );
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(
+                "{LogMessage}",
+                logLocalizer[
+                    "NotificationDestinationDispatchFailedLog",
+                    destination.ID,
+                    exception.GetType().Name
+                ]
+            );
+            return [];
+        }
+    }
+
+    private INotificationDestinationProvider GetProvider(string provider)
+    {
+        if (providerMap.TryGetValue(provider, out var destinationProvider))
+        {
+            return destinationProvider;
+        }
+
+        throw new InvalidOperationException(
+            responseLocalizer["NotificationProviderInvalid"].Value
+        );
+    }
+}
