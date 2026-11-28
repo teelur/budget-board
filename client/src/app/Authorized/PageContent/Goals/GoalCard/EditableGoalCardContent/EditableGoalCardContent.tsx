@@ -58,10 +58,14 @@ const EditableGoalCardContent = (
   const goalNameField = useField<string>({
     initialValue: props.goal.name,
   });
-  const goalTargetAmountField = useField<number>({
+  const goalTargetAmountField = useField<number | string>({
     initialValue: props.goal.amount,
   });
-  const goalMonthlyContributionField = useField<number>({
+  const goalMonthlyContributionField = useField<
+    number | string,
+    "uncontrolled"
+  >({
+    mode: "uncontrolled",
     initialValue: props.goal.monthlyContribution,
   });
   const goalTargetDateField = useField<DateValue>({
@@ -73,31 +77,37 @@ const EditableGoalCardContent = (
   const getElementForMonthlyContribution = () => {
     if (props.goal.isMonthlyContributionEditable) {
       return (
-        <Flex onClick={(e) => e.stopPropagation()}>
-          <NumberInput
-            size="xs"
-            maw={100}
-            min={0}
-            prefix={getCurrencySymbol(preferredCurrency)}
-            thousandSeparator={thousandsSeparator}
-            decimalSeparator={decimalSeparator}
-            decimalScale={decimalPlaces}
-            {...goalMonthlyContributionField.getInputProps()}
-            onBlur={() => {
-              if (goalMonthlyContributionField.getValue() > 0) {
-                updateGoalMutation.mutate({
-                  id: props.goal.id,
-                  monthlyContribution: goalMonthlyContributionField.getValue(),
-                });
-              } else {
-                showNotification({
-                  type: NotificationType.Error,
-                  message: t("invalid_monthly_contribution"),
-                });
-              }
-            }}
-          />
-        </Flex>
+        <NumberInput
+          key={goalMonthlyContributionField.key}
+          size="xs"
+          maw={100}
+          min={0}
+          prefix={getCurrencySymbol(preferredCurrency)}
+          thousandSeparator={thousandsSeparator}
+          decimalSeparator={decimalSeparator}
+          decimalScale={decimalPlaces}
+          wrapperProps={{ onClick: (e) => e.stopPropagation() }}
+          {...goalMonthlyContributionField.getInputProps()}
+          onBlur={() => {
+            const monthlyContribution = Number(
+              goalMonthlyContributionField.getValue(),
+            );
+            if (
+              Number.isFinite(monthlyContribution) &&
+              monthlyContribution > 0
+            ) {
+              updateGoalMutation.mutate({
+                id: props.goal.id,
+                monthlyContribution,
+              });
+            } else {
+              showNotification({
+                type: NotificationType.Error,
+                message: t("invalid_monthly_contribution"),
+              });
+            }
+          }}
+        />
       );
     }
 
@@ -173,10 +183,11 @@ const EditableGoalCardContent = (
             decimalScale={decimalPlaces}
             {...goalTargetAmountField.getInputProps()}
             onBlur={() => {
-              if (goalTargetAmountField.getValue() > 0) {
+              const targetAmount = Number(goalTargetAmountField.getValue());
+              if (Number.isFinite(targetAmount) && targetAmount > 0) {
                 updateGoalMutation.mutate({
                   id: props.goal.id,
-                  amount: goalTargetAmountField.getValue(),
+                  amount: targetAmount,
                 });
               } else {
                 showNotification({
