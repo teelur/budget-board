@@ -320,10 +320,10 @@ public sealed partial class NotificationWebhookSender(
             return true;
         }
 
-        // AWS exposes instance metadata at this IPv6 ULA address; other ULA addresses remain allowed for LAN services.
-        if (normalized.Equals(IPAddress.Parse("fd00:ec2::254")))
-        {
-            return true;
+        if (
+            normalized.Equals(IPAddress.Parse("fd00:ec2::254"))
+            || normalized.Equals(IPAddress.Parse("100.100.100.200"))
+        )
         }
 
         // Link-local addresses are not ordinary routed LAN destinations and include common cloud metadata endpoints.
