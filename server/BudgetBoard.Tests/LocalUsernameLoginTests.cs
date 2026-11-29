@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Claims;
 using BudgetBoard.Database.Data;
 using BudgetBoard.Database.Models;
 using BudgetBoard.Overrides;
@@ -6,8 +7,10 @@ using BudgetBoard.WebAPI.Extensions;
 using BudgetBoard.WebAPI.Resources;
 using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
@@ -19,6 +22,99 @@ namespace BudgetBoard.IntegrationTests;
 
 public sealed class LocalUsernameLoginTests
 {
+    [Fact]
+    public async Task CreatingPasswordForOidcUser_KeepsTheUserAuthenticated()
+    {
+        var builder = WebApplication.CreateBuilder();
+        var databaseName = Guid.NewGuid().ToString();
+        builder.Services.AddDbContext<UserDataContext>(options =>
+            options.UseInMemoryDatabase(databaseName)
+        );
+        builder.Services.AddDataProtection();
+        builder.Services.AddAuthorization();
+        builder.Services.AddBudgetBoardAuthentication();
+        builder
+            .Services.AddIdentityCore<ApplicationUser>(options =>
+            {
+                options.Password.RequiredLength = 3;
+                options.Password.RequiredUniqueChars = 0;
+                options.Password.RequireNonAlphanumeric = false;
+                options.Password.RequireDigit = false;
+                options.Password.RequireUppercase = false;
+                options.Password.RequireLowercase = false;
+                options.SignIn.RequireConfirmedAccount = false;
+                options.SignIn.RequireConfirmedEmail = false;
+            })
+            .AddEntityFrameworkStores<UserDataContext>()
+            .AddApiEndpoints();
+        builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton(Mock.Of<IEmailSender<ApplicationUser>>());
+        builder.Services.AddSingleton(TestHelper.CreateMockLocalizer<ApiResponseStrings>());
+        builder.Services.AddSingleton(TestHelper.CreateMockLocalizer<ApiLogStrings>());
+
+        await using var app = builder.Build();
+        app.MyMapIdentityApi<ApplicationUser>(new IdentityApiEndpointRouteBuilderOptions());
+        app.MapGet(
+            "/test/sign-in",
+            async (HttpContext context, UserManager<ApplicationUser> userManager) =>
+            {
+                var user = await userManager.FindByNameAsync("oidc-user");
+                var claims = new List<Claim>
+                {
+                    new(ClaimTypes.NameIdentifier, user!.Id.ToString()),
+                    new(ClaimTypes.Name, user.UserName!),
+                    new(
+                        new IdentityOptions().ClaimsIdentity.SecurityStampClaimType,
+                        await userManager.GetSecurityStampAsync(user)
+                    ),
+                };
+                var identity = new ClaimsIdentity(claims, IdentityConstants.ApplicationScheme);
+                await context.SignInAsync(
+                    IdentityConstants.ApplicationScheme,
+                    new ClaimsPrincipal(identity),
+                    new AuthenticationProperties { IsPersistent = true }
+                );
+                return TypedResults.Ok();
+            }
+        );
+        app.UseAuthentication();
+        app.UseAuthorization();
+        app.Urls.Add("http://127.0.0.1:0");
+
+        using (var scope = app.Services.CreateScope())
+        {
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var user = new ApplicationUser { UserName = "oidc-user" };
+            (await userManager.CreateAsync(user)).Succeeded.Should().BeTrue();
+            (
+                await userManager.AddLoginAsync(
+                    user,
+                    new UserLoginInfo("oidc-provider", "oidc-subject", "OIDC")
+                )
+            ).Succeeded.Should().BeTrue();
+        }
+
+        await app.StartAsync();
+        var server = app.Services.GetRequiredService<IServer>();
+        var serverAddress = server.Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+        var cookieContainer = new CookieContainer();
+        using var handler = new HttpClientHandler { CookieContainer = cookieContainer };
+        using var client = new HttpClient(handler) { BaseAddress = new Uri(serverAddress) };
+
+        (await client.GetAsync("/test/sign-in")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await client.GetAsync("/api/manage/info")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var setPasswordResponse = await client.PostAsJsonAsync(
+            "/api/manage/info",
+            new { newPassword = "new-password" }
+        );
+        setPasswordResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await client.GetAsync("/api/manage/info"))
+            .StatusCode.Should()
+            .Be(HttpStatusCode.OK);
+    }
+
     [Fact]
     public async Task Login_UsesUsernameOnly_AndAllowsUnconfirmedEmail()
     {
