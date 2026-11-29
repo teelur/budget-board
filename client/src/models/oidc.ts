@@ -33,6 +33,15 @@ export const OidcAuthFlowSuccessRedirectEndpoints: Record<
 export interface IOidcCallbackResponse {
   success: boolean;
   error?: string;
+  requiresUsername?: boolean;
+  provisioningToken?: string;
+  suggestedRecoveryEmail?: string;
+}
+
+export interface IOidcProvisionRequest {
+  provisioningToken: string;
+  username: string;
+  recoveryEmail?: string;
 }
 
 export interface IOidcDiscoveryDocument {

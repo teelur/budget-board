@@ -19,7 +19,7 @@ import { useLoginMutation } from "~/hooks/mutations/auth/useLoginMutation";
 
 interface LoginProps {
   setLoginCardState: React.Dispatch<React.SetStateAction<LoginCardState>>;
-  userEmail: string;
+  userName: string;
   userPassword: string;
   rememberMe: boolean;
 }
@@ -48,7 +48,7 @@ const LoginWithRecovery = (props: LoginProps): React.ReactNode => {
 
     loginMutation.mutate(
       {
-        email: props.userEmail,
+        username: props.userName,
         password: props.userPassword,
         rememberMe: props.rememberMe,
         recoveryCode,

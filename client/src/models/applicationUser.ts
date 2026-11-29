@@ -1,5 +1,6 @@
 export interface IApplicationUserResponse {
   id: string;
+  username: string | null;
   simpleFinAccessToken: boolean;
   lunchFlowApiKey: boolean;
   lastSync: Date;

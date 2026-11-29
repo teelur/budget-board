@@ -18,6 +18,7 @@ import LoadingScreen from "~/components/LoadingScreen/LoadingScreen";
 import { useTranslation } from "react-i18next";
 import { useConnectOidcLoginMutation } from "~/hooks/mutations/applicationUser/useConnectOidcLoginMutation";
 import { useOidcCallbackMutation } from "~/hooks/mutations/oidc/useOidcCallbackMutation";
+import OidcUsernameSetup from "../OidcUsernameSetup/OidcUsernameSetup";
 
 const OidcCallback = (): React.ReactNode => {
   const { t } = useTranslation();
@@ -29,6 +30,10 @@ const OidcCallback = (): React.ReactNode => {
   const navigate = useNavigate();
 
   const hasProcessed = React.useRef(false);
+  const [pendingProvisioning, setPendingProvisioning] = React.useState<{
+    token: string;
+    suggestedRecoveryEmail?: string;
+  } | null>(null);
 
   const clearOidcState = (stateValue: string | null): void => {
     if (!stateValue) {
@@ -116,6 +121,19 @@ const OidcCallback = (): React.ReactNode => {
           remember_me: rememberMe,
         } as IOidcCallbackRequest);
         clearOidcState(state);
+
+        if (
+          response.data?.requiresUsername &&
+          response.data?.provisioningToken
+        ) {
+          setPendingProvisioning({
+            token: response.data.provisioningToken,
+            suggestedRecoveryEmail: response.data.suggestedRecoveryEmail,
+          });
+          navigate("/oidc-callback", { replace: true });
+          return;
+        }
+
         setIsUserAuthenticated(response.data?.success ?? false);
         if (response.data?.success) {
           navigate(OidcAuthFlowSuccessRedirectEndpoints[oidcFlow]);
@@ -144,6 +162,24 @@ const OidcCallback = (): React.ReactNode => {
     hasProcessed.current = true;
     handleOidcCallback();
   }, []);
+
+  if (pendingProvisioning) {
+    return (
+      <OidcUsernameSetup
+        provisioningToken={pendingProvisioning.token}
+        suggestedRecoveryEmail={pendingProvisioning.suggestedRecoveryEmail}
+        onComplete={() => {
+          setPendingProvisioning(null);
+          setIsUserAuthenticated(true);
+          navigate(OidcAuthFlowSuccessRedirectEndpoints[OidcAuthFlows.SignIn]);
+        }}
+        onCancel={() => {
+          setPendingProvisioning(null);
+          navigate(OidcAuthFlowFailedRedirectEndpoints[OidcAuthFlows.SignIn]);
+        }}
+      />
+    );
+  }
 
   return <LoadingScreen message={t("completing_authentication")} />;
 };
