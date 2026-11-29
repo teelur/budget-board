@@ -7,10 +7,13 @@ namespace BudgetBoard.Utils
         bool RequiresUsername,
         string? ProvisioningToken = null,
         string? SuggestedRecoveryEmail = null,
-        string? ErrorCode = null
+        string? ErrorCode = null,
+        bool EmailConfirmationRequired = false
     )
     {
-        public static ExternalUserProvisioningResult Success() => new(true, false);
+        public static ExternalUserProvisioningResult Success(
+            bool emailConfirmationRequired = false
+        ) => new(true, false, EmailConfirmationRequired: emailConfirmationRequired);
 
         public static ExternalUserProvisioningResult RequiresUsernameSelection(
             string provisioningToken,

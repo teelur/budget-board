@@ -24,3 +24,9 @@ public sealed class LocalLoginRequest
     [System.Text.Json.Serialization.JsonPropertyName("recoveryCode")]
     public string? TwoFactorRecoveryCode { get; set; }
 }
+
+public sealed class UsernameResendConfirmationRequest
+{
+    [Required]
+    public string? Username { get; set; }
+}

@@ -2,6 +2,7 @@ using System.Security.Claims;
 using BudgetBoard.Database.Models;
 using BudgetBoard.Service.Interfaces;
 using BudgetBoard.Utils;
+using BudgetBoard.WebAPI.Overrides;
 using BudgetBoard.WebAPI.Resources;
 using BudgetBoard.WebAPI.Services;
 using FluentAssertions;
@@ -68,6 +69,43 @@ public sealed class OidcUsernameProvisioningTests
             new IdentityErrorDescriber(),
             Mock.Of<IServiceProvider>(),
             NullLogger<UserManager<ApplicationUser>>.Instance
+        );
+    }
+
+    [Fact]
+    public async Task CompleteExternalUserProvisioningAsync_WhenUsernameContainsDisallowedCharacters_ReturnsValidationError()
+    {
+        var userManager = CreateUserManager();
+        userManager
+            .Setup(manager =>
+                manager.FindByLoginAsync(
+                    IdentityApiEndpointRouteBuilderConstants.OidcLoginProvider,
+                    "provider-user-id"
+                )
+            )
+            .ReturnsAsync((ApplicationUser?)null);
+        var service = CreateService(userManager.Object);
+        var principal = new ClaimsPrincipal(
+            new ClaimsIdentity([new Claim("sub", "provider-user-id")], "oidc")
+        );
+
+        var handoff = await service.ProvisionExternalUserAsync(
+            principal,
+            new DefaultHttpContext(),
+            IdentityApiEndpointRouteBuilderConstants.OidcLoginProvider
+        );
+
+        var result = await service.CompleteExternalUserProvisioningAsync(
+            handoff.ProvisioningToken!,
+            "invalid username",
+            null,
+            new DefaultHttpContext()
+        );
+
+        result.ErrorCode.Should().Be("InvalidUsername");
+        userManager.Verify(
+            manager => manager.CreateAsync(It.IsAny<ApplicationUser>()),
+            Times.Never
         );
     }
 }

@@ -1,4 +1,4 @@
-import { Stack, Group } from "@mantine/core";
+import { Group, Stack } from "@mantine/core";
 import {
   Alert,
   Button,
@@ -20,6 +20,7 @@ import { getProjectEnvVariables } from "~/shared/projectEnvVariables";
 import { useTranslation } from "react-i18next";
 import { OidcAuthFlows } from "~/models/oidc";
 import { useLoginMutation } from "~/hooks/mutations/auth/useLoginMutation";
+import { useResendConfirmationEmailMutation } from "~/hooks/mutations/auth/useResendConfirmationEmailMutation";
 
 interface LoginProps {
   setLoginCardState: React.Dispatch<React.SetStateAction<LoginCardState>>;
@@ -39,6 +40,7 @@ const Login = (props: LoginProps): React.ReactNode => {
   } = useAuth();
   const queryClient = useQueryClient();
   const loginMutation = useLoginMutation();
+  const resendConfirmationEmailMutation = useResendConfirmationEmailMutation();
 
   const { envVariables } = getProjectEnvVariables();
 
@@ -165,18 +167,37 @@ const Login = (props: LoginProps): React.ReactNode => {
               {t("login")}
             </Button>
             {emailRecoveryEnabled && (
-              <Group justify="center" w="100%">
+              <Group gap="0.25rem" w="100%">
                 <Button
                   variant="ghost"
                   color="primary"
                   size="compact-sm"
+                  type="button"
+                  flex="1"
                   onClick={() =>
-                    props.setLoginCardState(
-                      LoginCardState.RequestPasswordReset,
-                    )
+                    props.setLoginCardState(LoginCardState.RequestPasswordReset)
                   }
                 >
                   {t("reset_password")}
+                </Button>
+                <Button
+                  variant="ghost"
+                  color="primary"
+                  size="compact-sm"
+                  loading={resendConfirmationEmailMutation.isPending}
+                  type="button"
+                  flex="1"
+                  onClick={() => {
+                    usernameField.validate();
+                    const username = usernameField.getValue().trim();
+                    if (!username || usernameField.error) {
+                      return;
+                    }
+
+                    resendConfirmationEmailMutation.mutate(username);
+                  }}
+                >
+                  {t("resend_confirmation_email")}
                 </Button>
               </Group>
             )}

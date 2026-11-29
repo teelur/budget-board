@@ -134,12 +134,20 @@ public class OidcController(
 
             if (provisioningResult.Succeeded)
             {
-                return Ok(new OidcCallbackResponse { Success = true });
+                return Ok(
+                    new OidcCallbackResponse
+                    {
+                        Success = true,
+                        EmailConfirmationRequired =
+                            provisioningResult.EmailConfirmationRequired,
+                    }
+                );
             }
 
             if (
                 provisioningResult.ErrorCode is "UsernameRequired"
                     or "UsernameTooLong"
+                    or "InvalidUsername"
                     or "InvalidRecoveryEmail"
             )
             {

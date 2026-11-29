@@ -202,4 +202,97 @@ public sealed class LocalUsernameLoginTests
                 await usernameLogin.Content.ReadAsStringAsync()
             );
     }
+
+    [Fact]
+    public async Task ResendConfirmationEmail_SendsOnlyForUnconfirmedUsers()
+    {
+        var builder = WebApplication.CreateBuilder();
+        var databaseName = Guid.NewGuid().ToString();
+        var emailSender = new Mock<IEmailSender<ApplicationUser>>();
+        emailSender
+            .Setup(sender =>
+                sender.SendConfirmationLinkAsync(
+                    It.IsAny<ApplicationUser>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string>()
+                )
+            )
+            .Returns(Task.CompletedTask);
+        builder.Services.AddDbContext<UserDataContext>(options =>
+            options.UseInMemoryDatabase(databaseName)
+        );
+        builder.Services.AddDataProtection();
+        builder.Services.AddBudgetBoardAuthentication();
+        builder
+            .Services.AddIdentityCore<ApplicationUser>(options =>
+            {
+                options.SignIn.RequireConfirmedEmail = false;
+            })
+            .AddEntityFrameworkStores<UserDataContext>()
+            .AddApiEndpoints();
+        builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton(emailSender.Object);
+        builder.Services.AddSingleton(TestHelper.CreateMockLocalizer<ApiResponseStrings>());
+        builder.Services.AddSingleton(TestHelper.CreateMockLocalizer<ApiLogStrings>());
+
+        await using var app = builder.Build();
+        app.MyMapIdentityApi<ApplicationUser>(
+            new IdentityApiEndpointRouteBuilderOptions
+            {
+                ExcludeRegisterPost = true,
+                ExcludeLoginPost = true,
+                ExcludeForgotPasswordPost = true,
+                ExcludeResetPasswordPost = true,
+                ExcludeManageGroup = true,
+            }
+        );
+        app.Urls.Add("http://127.0.0.1:0");
+
+        using (var scope = app.Services.CreateScope())
+        {
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var user = new ApplicationUser
+            {
+                UserName = "local-user",
+                Email = "local-user@example.com",
+                EmailConfirmed = false,
+            };
+            (await userManager.CreateAsync(user)).Succeeded.Should().BeTrue();
+        }
+
+        await app.StartAsync();
+        var server = app.Services.GetRequiredService<IServer>();
+        var serverAddress = server.Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+        using var client = new HttpClient { BaseAddress = new Uri(serverAddress) };
+
+        var resendResponse = await client.PostAsJsonAsync(
+            "/api/resendConfirmationEmail",
+            new { username = "local-user" }
+        );
+        resendResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        emailSender.Verify(
+            sender =>
+                sender.SendConfirmationLinkAsync(
+                    It.Is<ApplicationUser>(user => user.UserName == "local-user"),
+                    "local-user@example.com",
+                    It.IsAny<string>()
+                ),
+            Times.Once
+        );
+
+        var unknownUserResponse = await client.PostAsJsonAsync(
+            "/api/resendConfirmationEmail",
+            new { username = "missing-user" }
+        );
+        unknownUserResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        emailSender.Verify(
+            sender =>
+                sender.SendConfirmationLinkAsync(
+                    It.IsAny<ApplicationUser>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string>()
+                ),
+            Times.Once
+        );
+    }
 }

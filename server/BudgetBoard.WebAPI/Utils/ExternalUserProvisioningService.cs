@@ -148,6 +148,15 @@ namespace BudgetBoard.Utils
                 return ExternalUserProvisioningResult.Failed("UsernameTooLong");
             }
 
+            var allowedUsernameCharacters = _userManager.Options.User.AllowedUserNameCharacters;
+            if (
+                !string.IsNullOrEmpty(allowedUsernameCharacters)
+                && username.Any(character => !allowedUsernameCharacters.Contains(character))
+            )
+            {
+                return ExternalUserProvisioningResult.Failed("InvalidUsername");
+            }
+
             recoveryEmail = string.IsNullOrWhiteSpace(recoveryEmail)
                 ? null
                 : recoveryEmail.Trim();
@@ -348,7 +357,9 @@ namespace BudgetBoard.Utils
                 new AuthenticationProperties { IsPersistent = isPersistent }
             );
 
-            return ExternalUserProvisioningResult.Success();
+            return ExternalUserProvisioningResult.Success(
+                !string.IsNullOrWhiteSpace(user.Email) && !user.EmailConfirmed
+            );
         }
 
         private static bool IsProviderEmailVerified(ClaimsPrincipal principal) =>
@@ -357,6 +368,11 @@ namespace BudgetBoard.Utils
 
         private static string? MapIdentityError(IdentityResult result)
         {
+            if (result.Errors.Any(error => error.Code == "InvalidUserName"))
+            {
+                return "InvalidUsername";
+            }
+
             if (result.Errors.Any(error => error.Code == "DuplicateUserName"))
             {
                 return "UsernameAlreadyTaken";

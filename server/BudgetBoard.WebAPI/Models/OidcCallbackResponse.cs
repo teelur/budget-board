@@ -15,6 +15,9 @@ namespace BudgetBoard.WebAPI.Models
         [JsonPropertyName("suggestedRecoveryEmail")]
         public string? SuggestedRecoveryEmail { get; set; }
 
+        [JsonPropertyName("emailConfirmationRequired")]
+        public bool EmailConfirmationRequired { get; set; }
+
         public string? Error { get; set; }
     }
 }

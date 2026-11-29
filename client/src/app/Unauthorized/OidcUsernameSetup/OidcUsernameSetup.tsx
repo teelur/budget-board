@@ -15,6 +15,7 @@ import { useTranslation } from "react-i18next";
 import { translateAxiosError } from "~/helpers/requests";
 import { NotificationType, showNotification } from "~/helpers/notifications";
 import { useOidcProvisionMutation } from "~/hooks/mutations/oidc/useOidcProvisionMutation";
+import { useResendConfirmationEmailMutation } from "~/hooks/mutations/auth/useResendConfirmationEmailMutation";
 import { useAuth } from "~/providers/AuthProvider/AuthProvider";
 
 interface OidcUsernameSetupProps {
@@ -28,6 +29,8 @@ const OidcUsernameSetup = (props: OidcUsernameSetupProps): React.ReactNode => {
   const { t } = useTranslation();
   const { emailRecoveryEnabled, loading: authLoading } = useAuth();
   const provisionMutation = useOidcProvisionMutation();
+  const resendConfirmationEmailMutation =
+    useResendConfirmationEmailMutation();
   const usernameField = useField<string>({
     initialValue: "",
     validate: (value) => {
@@ -72,13 +75,23 @@ const OidcUsernameSetup = (props: OidcUsernameSetupProps): React.ReactNode => {
       });
 
       if (response.data?.success) {
+        if (
+          emailRecoveryEnabled &&
+          response.data.emailConfirmationRequired
+        ) {
+          resendConfirmationEmailMutation.mutate(
+            usernameField.getValue().trim(),
+          );
+        }
         props.onComplete();
       }
     } catch (error) {
       const axiosError = error as AxiosError<{ detail?: string }>;
       const detail = axiosError.response?.data?.detail;
       const message =
-        detail === "UsernameAlreadyTaken"
+        detail === "InvalidUsername"
+          ? t("invalid_username_message")
+          : detail === "UsernameAlreadyTaken"
           ? t("username_already_taken")
           : detail === "UsernameTooLong"
             ? t("username_too_long")

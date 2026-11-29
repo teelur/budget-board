@@ -512,6 +512,7 @@ app.MyMapIdentityApi<ApplicationUser>(
             builder.Configuration.GetValue<bool>("DISABLE_NEW_USERS") || disableLocalAuth,
         ExcludeLoginPost = disableLocalAuth,
         ExcludeLogoutPost = false, // Keep logout available even with OIDC
+        ExcludeResendConfirmationEmailPost = disableLocalAuth || !smtpConfigured,
         ExcludeForgotPasswordPost = disableLocalAuth || !smtpConfigured,
         ExcludeResetPasswordPost = disableLocalAuth || !smtpConfigured,
         ExcludeConfirmEmailGet = disableLocalAuth || !smtpConfigured,

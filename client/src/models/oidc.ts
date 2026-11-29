@@ -36,6 +36,7 @@ export interface IOidcCallbackResponse {
   requiresUsername?: boolean;
   provisioningToken?: string;
   suggestedRecoveryEmail?: string;
+  emailConfirmationRequired?: boolean;
 }
 
 export interface IOidcProvisionRequest {
