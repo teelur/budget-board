@@ -593,40 +593,6 @@ public static class IdentityApiEndpointRouteBuilderExtensions
                 });
         }
 
-        if (!configureOptions.ExcludeResendConfirmationEmailPost)
-        {
-            routeGroup.MapPost(
-                "/resendConfirmationEmail",
-                async Task<Ok> (
-                    [FromBody] ResendConfirmationEmailRequest resendRequest,
-                    HttpContext context,
-                    [FromServices] IServiceProvider sp
-                ) =>
-                {
-                    var userManager = sp.GetRequiredService<UserManager<TUser>>();
-                    var user = await userManager.FindByEmailAsync(resendRequest.Email);
-                    if (user is null)
-                    {
-                        return TypedResults.Ok();
-                    }
-
-                    var email = await userManager.GetEmailAsync(user);
-                    if (string.IsNullOrWhiteSpace(email))
-                    {
-                        return TypedResults.Ok();
-                    }
-
-                    await SendConfirmationEmailAsync(
-                        user,
-                        userManager,
-                        context,
-                        email
-                    );
-                    return TypedResults.Ok();
-                }
-            );
-        }
-
         if (!configureOptions.ExcludeForgotPasswordPost)
         {
             routeGroup.MapPost(

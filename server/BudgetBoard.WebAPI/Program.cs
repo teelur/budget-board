@@ -515,7 +515,6 @@ app.MyMapIdentityApi<ApplicationUser>(
         ExcludeForgotPasswordPost = disableLocalAuth,
         ExcludeResetPasswordPost = disableLocalAuth || !smtpConfigured,
         ExcludeConfirmEmailGet = disableLocalAuth || !smtpConfigured,
-        ExcludeResendConfirmationEmailPost = disableLocalAuth || !smtpConfigured,
     }
 );
 
