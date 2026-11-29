@@ -4,14 +4,21 @@ namespace BudgetBoard.Utils
 {
     public sealed record ExternalUserProvisioningResult(
         bool Succeeded,
-        bool RequiresExplicitLinking
+        bool RequiresUsername,
+        string? ProvisioningToken = null,
+        string? SuggestedRecoveryEmail = null,
+        string? ErrorCode = null
     )
     {
         public static ExternalUserProvisioningResult Success() => new(true, false);
 
-        public static ExternalUserProvisioningResult Failed() => new(false, false);
+        public static ExternalUserProvisioningResult RequiresUsernameSelection(
+            string provisioningToken,
+            string? suggestedRecoveryEmail
+        ) => new(false, true, provisioningToken, suggestedRecoveryEmail);
 
-        public static ExternalUserProvisioningResult ExplicitLinkingRequired() => new(false, true);
+        public static ExternalUserProvisioningResult Failed(string? errorCode = null) =>
+            new(false, false, ErrorCode: errorCode);
     }
 
     public interface IExternalUserProvisioningService
@@ -19,13 +26,20 @@ namespace BudgetBoard.Utils
         /// <summary>
         /// Ensures a local ApplicationUser exists for the external identity, associates the external login,
         /// and signs the user into the application cookie.
-        /// Returns a result describing success/failure and whether explicit account linking is required.
+        /// Returns a result describing success or the need for local username onboarding.
         /// </summary>
         Task<ExternalUserProvisioningResult> ProvisionExternalUserAsync(
             ClaimsPrincipal principal,
             HttpContext httpContext,
             string schemeName,
             bool isPersistent = false
+        );
+
+        Task<ExternalUserProvisioningResult> CompleteExternalUserProvisioningAsync(
+            string provisioningToken,
+            string username,
+            string? recoveryEmail,
+            HttpContext httpContext
         );
     }
 }

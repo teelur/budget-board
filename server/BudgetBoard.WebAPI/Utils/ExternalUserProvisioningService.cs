@@ -1,11 +1,16 @@
-﻿using System.Security.Claims;
+﻿using System.ComponentModel.DataAnnotations;
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text.Json;
 using BudgetBoard.Database.Models;
 using BudgetBoard.Service.Helpers;
 using BudgetBoard.Service.Interfaces;
 using BudgetBoard.Service.Models;
+using BudgetBoard.WebAPI.Overrides;
 using BudgetBoard.WebAPI.Resources;
 using BudgetBoard.WebAPI.Services;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Localization;
@@ -17,10 +22,12 @@ namespace BudgetBoard.Utils
         IConfiguration configuration,
         IWidgetSettingsService widgetSettingsService,
         ISuperuserService superuserService,
+        IDataProtectionProvider dataProtectionProvider,
         ILogger<ExternalUserProvisioningService> logger,
         IStringLocalizer<ApiLogStrings> logLocalizer
     ) : IExternalUserProvisioningService
     {
+        private static readonly TimeSpan ProvisioningTokenLifetime = TimeSpan.FromMinutes(10);
         private readonly UserManager<ApplicationUser> _userManager =
             userManager ?? throw new ArgumentNullException(nameof(userManager));
         private readonly IConfiguration _configuration =
@@ -29,6 +36,9 @@ namespace BudgetBoard.Utils
             widgetSettingsService ?? throw new ArgumentNullException(nameof(widgetSettingsService));
         private readonly ISuperuserService _superuserService =
             superuserService ?? throw new ArgumentNullException(nameof(superuserService));
+        private readonly IDataProtector _handoffProtector =
+            (dataProtectionProvider ?? throw new ArgumentNullException(nameof(dataProtectionProvider)))
+                .CreateProtector("BudgetBoard.OidcUsernameProvisioning.v1");
         private readonly ILogger<ExternalUserProvisioningService> _logger =
             logger ?? throw new ArgumentNullException(nameof(logger));
         private readonly IStringLocalizer<ApiLogStrings> _logLocalizer = logLocalizer;
@@ -42,83 +52,277 @@ namespace BudgetBoard.Utils
         {
             ArgumentNullException.ThrowIfNull(principal);
             ArgumentNullException.ThrowIfNull(httpContext);
-            ArgumentNullException.ThrowIfNull(schemeName);
+            ArgumentException.ThrowIfNullOrWhiteSpace(schemeName);
 
-            // Stable identifier from provider and email
             var providerKey =
                 principal.FindFirst(ClaimTypes.NameIdentifier)?.Value
                 ?? principal.FindFirst("sub")?.Value;
-            var email =
-                principal.FindFirst(ClaimTypes.Email)?.Value ?? principal.FindFirst("email")?.Value;
-
-            if (string.IsNullOrEmpty(providerKey) || string.IsNullOrEmpty(email))
+            if (string.IsNullOrWhiteSpace(providerKey))
             {
                 _logger.LogWarning(
                     "{LogMessage}",
-                    _logLocalizer["ExternalProviderClaimsMissingLog"]
+                    _logLocalizer["OidcSubjectClaimMissingLog"]
                 );
                 return ExternalUserProvisioningResult.Failed();
             }
 
-            // Find or create local user. A missing user is re-checked inside the
-            // transaction-scoped bootstrap lock to coordinate with local registration.
-            var user = await _userManager.FindByEmailAsync(email);
-            if (user == null)
+            var user = await _userManager.FindByLoginAsync(schemeName, providerKey);
+            if (user is not null)
             {
-                // Check if new user creation is disabled
-                var disableNewUsers = _configuration.GetValue<bool>("DISABLE_NEW_USERS");
-                if (disableNewUsers)
-                {
-                    _logger.LogWarning("{LogMessage}", _logLocalizer["NewUserCreationDisabledLog"]);
-                    return ExternalUserProvisioningResult.Failed();
-                }
-                ProvisioningState provisioningState;
-                try
-                {
-                    provisioningState = await _superuserService.ExecuteFirstUserBootstrapAsync(
-                        () => CreateOrCompleteUserAsync(email, providerKey, schemeName),
-                        httpContext.RequestAborted
-                    );
-                }
-                catch (DbUpdateException exception)
-                    when (IdentityEmailUniqueness.IsDuplicateEmailViolation(exception))
-                {
-                    _logger.LogWarning(
-                        "External user provisioning rejected because the email is already in use."
-                    );
-                    return ExternalUserProvisioningResult.Failed();
-                }
-
-                if (!provisioningState.Result.Succeeded)
-                {
-                    return provisioningState.Result;
-                }
-
-                user = provisioningState.User!;
+                return await SignInUserAsync(user, httpContext, isPersistent);
             }
-            else
+
+            if (_configuration.GetValue<bool>("DISABLE_NEW_USERS"))
             {
-                var provisioningState = await CompleteUserProvisioningAsync(
-                    user,
-                    false,
-                    providerKey,
-                    schemeName
+                _logger.LogWarning("{LogMessage}", _logLocalizer["NewUserCreationDisabledLog"]);
+                return ExternalUserProvisioningResult.Failed();
+            }
+
+            var providerEmail =
+                principal.FindFirst(ClaimTypes.Email)?.Value ?? principal.FindFirst("email")?.Value;
+            if (string.IsNullOrWhiteSpace(providerEmail))
+            {
+                providerEmail = null;
+            }
+
+            var handoff = new ExternalProvisioningHandoff(
+                schemeName,
+                providerKey,
+                isPersistent,
+                providerEmail,
+                IsProviderEmailVerified(principal),
+                DateTimeOffset.UtcNow.Add(ProvisioningTokenLifetime)
+            );
+            var token = _handoffProtector.Protect(JsonSerializer.Serialize(handoff));
+
+            return ExternalUserProvisioningResult.RequiresUsernameSelection(token, providerEmail);
+        }
+
+        public async Task<ExternalUserProvisioningResult> CompleteExternalUserProvisioningAsync(
+            string provisioningToken,
+            string username,
+            string? recoveryEmail,
+            HttpContext httpContext
+        )
+        {
+            ArgumentNullException.ThrowIfNull(httpContext);
+            if (string.IsNullOrWhiteSpace(provisioningToken))
+            {
+                return ExternalUserProvisioningResult.Failed();
+            }
+
+            ExternalProvisioningHandoff? handoff;
+            try
+            {
+                handoff = JsonSerializer.Deserialize<ExternalProvisioningHandoff>(
+                    _handoffProtector.Unprotect(provisioningToken)
                 );
-                if (!provisioningState.Result.Succeeded)
-                {
-                    return provisioningState.Result;
-                }
-
-                user = provisioningState.User!;
+            }
+            catch (CryptographicException)
+            {
+                return ExternalUserProvisioningResult.Failed();
+            }
+            catch (JsonException)
+            {
+                return ExternalUserProvisioningResult.Failed();
             }
 
-            // Sign into application cookie
+            if (
+                handoff is null
+                || handoff.ExpiresAt <= DateTimeOffset.UtcNow
+                || handoff.SchemeName != IdentityApiEndpointRouteBuilderConstants.OidcLoginProvider
+                || string.IsNullOrWhiteSpace(handoff.ProviderKey)
+            )
+            {
+                return ExternalUserProvisioningResult.Failed();
+            }
+
+            username = username?.Trim() ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(username))
+            {
+                return ExternalUserProvisioningResult.Failed("UsernameRequired");
+            }
+
+            if (username.Length > 256)
+            {
+                return ExternalUserProvisioningResult.Failed("UsernameTooLong");
+            }
+
+            recoveryEmail = string.IsNullOrWhiteSpace(recoveryEmail)
+                ? null
+                : recoveryEmail.Trim();
+            if (
+                recoveryEmail is not null
+                && !new EmailAddressAttribute().IsValid(recoveryEmail)
+            )
+            {
+                return ExternalUserProvisioningResult.Failed("InvalidRecoveryEmail");
+            }
+
+            if (_configuration.GetValue<bool>("DISABLE_NEW_USERS"))
+            {
+                _logger.LogWarning("{LogMessage}", _logLocalizer["NewUserCreationDisabledLog"]);
+                return ExternalUserProvisioningResult.Failed();
+            }
+
+            ProvisioningState provisioningState;
+            try
+            {
+                provisioningState = await _superuserService.ExecuteFirstUserBootstrapAsync(
+                    async () =>
+                    {
+                        var existingUser = await _userManager.FindByLoginAsync(
+                            handoff.SchemeName,
+                            handoff.ProviderKey
+                        );
+                        if (existingUser is not null)
+                        {
+                            return ProvisioningState.Succeeded(existingUser);
+                        }
+
+                        var user = new ApplicationUser
+                        {
+                            UserName = username,
+                            Email = recoveryEmail,
+                            EmailConfirmed =
+                                recoveryEmail is not null
+                                && handoff.ProviderEmailVerified
+                                && string.Equals(
+                                    recoveryEmail,
+                                    handoff.ProviderEmail,
+                                    StringComparison.OrdinalIgnoreCase
+                                ),
+                        };
+
+                        var createResult = await _userManager.CreateAsync(user);
+                        if (!createResult.Succeeded)
+                        {
+                            _logger.LogWarning(
+                                "{LogMessage}",
+                                _logLocalizer[
+                                    "UserCreationErrorLog",
+                                    string.Join(", ", createResult.Errors.Select(error => error.Code))
+                                ]
+                            );
+                            return ProvisioningState.Failed(MapIdentityError(createResult));
+                        }
+
+                        try
+                        {
+                            foreach (var layout in WidgetSettingsHelpers.DefaultLayouts)
+                            {
+                                await _widgetSettingsService.CreateWidgetSettingsAsync(
+                                    user.Id,
+                                    new WidgetSettingsCreateRequest
+                                    {
+                                        WidgetType = layout.WidgetType,
+                                        LgX = layout.LgX,
+                                        LgY = layout.LgY,
+                                        LgW = layout.LgW,
+                                        LgH = layout.LgH,
+                                        SmY = layout.SmY,
+                                        SmH = layout.SmH,
+                                    }
+                                );
+                            }
+                        }
+                        catch (Exception exception)
+                        {
+                            _logger.LogError(
+                                "{LogMessage}",
+                                _logLocalizer[
+                                    "DefaultWidgetSeedingFailedLog",
+                                    user.Id,
+                                    exception.Message
+                                ]
+                            );
+                        }
+
+                        var addLoginResult = await _userManager.AddLoginAsync(
+                            user,
+                            new UserLoginInfo(
+                                handoff.SchemeName,
+                                handoff.ProviderKey,
+                                handoff.SchemeName
+                            )
+                        );
+                        if (!addLoginResult.Succeeded)
+                        {
+                            var alreadyLinkedUser = await _userManager.FindByLoginAsync(
+                                handoff.SchemeName,
+                                handoff.ProviderKey
+                            );
+                            var deleteResult = await _userManager.DeleteAsync(user);
+                            if (!deleteResult.Succeeded)
+                            {
+                                _logger.LogError(
+                                    "{LogMessage}",
+                                    _logLocalizer[
+                                        "OidcProvisioningRollbackFailedLog",
+                                        user.Id,
+                                        string.Join(
+                                            ", ",
+                                            deleteResult.Errors.Select(error => error.Code)
+                                        )
+                                    ]
+                                );
+                            }
+
+                            return alreadyLinkedUser is not null
+                                ? ProvisioningState.Succeeded(alreadyLinkedUser)
+                                : ProvisioningState.Failed();
+                        }
+
+                        await _superuserService.EnsureFirstUserSuperuserAsync(
+                            user,
+                            httpContext.RequestAborted
+                        );
+                        _logger.LogInformation("{LogMessage}", _logLocalizer["UserProvisionedLog"]);
+                        return ProvisioningState.Succeeded(user);
+                    },
+                    httpContext.RequestAborted
+                );
+            }
+            catch (DbUpdateException exception)
+                when (IdentityEmailUniqueness.IsDuplicateEmailViolation(exception))
+            {
+                return ExternalUserProvisioningResult.Failed("RecoveryEmailAlreadyInUse");
+            }
+
+            if (provisioningState.User is null)
+            {
+                return ExternalUserProvisioningResult.Failed(provisioningState.ErrorCode);
+            }
+
+            return await SignInUserAsync(
+                provisioningState.User,
+                httpContext,
+                handoff.IsPersistent
+            );
+        }
+
+        private async Task<ExternalUserProvisioningResult> SignInUserAsync(
+            ApplicationUser user,
+            HttpContext httpContext,
+            bool isPersistent
+        )
+        {
+            if (user.IsDisabled)
+            {
+                _logger.LogWarning("OIDC login rejected for disabled user {UserId}.", user.Id);
+                return ExternalUserProvisioningResult.Failed();
+            }
+
             var claims = new List<Claim>
             {
                 new(ClaimTypes.NameIdentifier, user.Id.ToString()),
-                new(ClaimTypes.Name, user.UserName ?? email),
-                new(ClaimTypes.Email, user.Email ?? email),
+                new(ClaimTypes.Name, user.UserName ?? string.Empty),
             };
+            if (!string.IsNullOrWhiteSpace(user.Email))
+            {
+                claims.Add(new Claim(ClaimTypes.Email, user.Email));
+            }
+
             var securityStamp = await _userManager.GetSecurityStampAsync(user);
             if (!string.IsNullOrEmpty(securityStamp))
             {
@@ -129,6 +333,7 @@ namespace BudgetBoard.Utils
                     )
                 );
             }
+
             claims.AddRange(
                 (await _userManager.GetRolesAsync(user)).Select(role => new Claim(
                     ClaimTypes.Role,
@@ -146,143 +351,37 @@ namespace BudgetBoard.Utils
             return ExternalUserProvisioningResult.Success();
         }
 
-        private async Task<ProvisioningState> CreateOrCompleteUserAsync(
-            string email,
-            string providerKey,
-            string schemeName
-        )
+        private static bool IsProviderEmailVerified(ClaimsPrincipal principal) =>
+            bool.TryParse(principal.FindFirst("email_verified")?.Value, out var verified)
+            && verified;
+
+        private static string? MapIdentityError(IdentityResult result)
         {
-            var user = await _userManager.FindByEmailAsync(email);
-            if (user is null)
+            if (result.Errors.Any(error => error.Code == "DuplicateUserName"))
             {
-                user = new ApplicationUser
-                {
-                    UserName = email,
-                    Email = email,
-                    EmailConfirmed = true,
-                };
-
-                var createResult = await _userManager.CreateAsync(user);
-                if (!createResult.Succeeded)
-                {
-                    _logger.LogWarning(
-                        "{LogMessage}",
-                        _logLocalizer[
-                            "UserCreationErrorLog",
-                            string.Join(", ", createResult.Errors.Select(e => e.Description))
-                        ]
-                    );
-                    return ProvisioningState.Failed();
-                }
-
-                try
-                {
-                    foreach (var layout in WidgetSettingsHelpers.DefaultLayouts)
-                    {
-                        await _widgetSettingsService.CreateWidgetSettingsAsync(
-                            user.Id,
-                            new WidgetSettingsCreateRequest
-                            {
-                                WidgetType = layout.WidgetType,
-                                LgX = layout.LgX,
-                                LgY = layout.LgY,
-                                LgW = layout.LgW,
-                                LgH = layout.LgH,
-                                SmY = layout.SmY,
-                                SmH = layout.SmH,
-                            }
-                        );
-                    }
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError(
-                        "{LogMessage}",
-                        _logLocalizer["DefaultWidgetSeedingFailedLog", user.Id, ex.Message]
-                    );
-                }
-
-                await _superuserService.EnsureFirstUserSuperuserAsync(user);
-                _logger.LogInformation("{LogMessage}", _logLocalizer["UserProvisionedLog"]);
-                return await CompleteUserProvisioningAsync(
-                    user,
-                    true,
-                    providerKey,
-                    schemeName
-                );
+                return "UsernameAlreadyTaken";
             }
 
-            return await CompleteUserProvisioningAsync(user, false, providerKey, schemeName);
+            return result.Errors.Any(error => error.Code == "DuplicateEmail")
+                ? "RecoveryEmailAlreadyInUse"
+                : null;
         }
 
-        private async Task<ProvisioningState> CompleteUserProvisioningAsync(
-            ApplicationUser user,
-            bool wasUserCreated,
-            string providerKey,
-            string schemeName
-        )
+        private sealed record ExternalProvisioningHandoff(
+            string SchemeName,
+            string ProviderKey,
+            bool IsPersistent,
+            string? ProviderEmail,
+            bool ProviderEmailVerified,
+            DateTimeOffset ExpiresAt
+        );
+
+        private sealed record ProvisioningState(ApplicationUser? User, string? ErrorCode)
         {
-            if (user.IsDisabled)
-            {
-                _logger.LogWarning("OIDC login rejected for disabled user {UserId}.", user.Id);
-                return ProvisioningState.Failed();
-            }
+            public static ProvisioningState Succeeded(ApplicationUser user) => new(user, null);
 
-            if (!wasUserCreated)
-            {
-                _logger.LogInformation("{LogMessage}", _logLocalizer["UserFoundLog"]);
-            }
-
-            var userLogins = await _userManager.GetLoginsAsync(user);
-            var hasLogin = userLogins.Any(l =>
-                l.LoginProvider == schemeName && l.ProviderKey == providerKey
-            );
-            if (hasLogin)
-            {
-                return ProvisioningState.Succeeded(user);
-            }
-
-            // Existing local accounts must link OIDC explicitly through the authenticated settings flow.
-            if (!wasUserCreated)
-            {
-                _logger.LogInformation(
-                    "{LogMessage}",
-                    _logLocalizer["OidcExplicitLinkRequiredLog", user.Id]
-                );
-                return ProvisioningState.ExplicitLinkingRequired();
-            }
-
-            var loginInfo = new UserLoginInfo(schemeName, providerKey, schemeName);
-            var addLoginResult = await _userManager.AddLoginAsync(user, loginInfo);
-            if (!addLoginResult.Succeeded)
-            {
-                _logger.LogWarning(
-                    "{LogMessage}",
-                    _logLocalizer[
-                        "AddingLoginErrorLog",
-                        user.Id,
-                        string.Join(", ", addLoginResult.Errors.Select(e => e.Description))
-                    ]
-                );
-                return ProvisioningState.Failed();
-            }
-
-            return ProvisioningState.Succeeded(user);
-        }
-
-        private sealed record ProvisioningState(
-            ApplicationUser? User,
-            ExternalUserProvisioningResult Result
-        )
-        {
-            public static ProvisioningState Succeeded(ApplicationUser user) =>
-                new(user, ExternalUserProvisioningResult.Success());
-
-            public static ProvisioningState Failed() =>
-                new(null, ExternalUserProvisioningResult.Failed());
-
-            public static ProvisioningState ExplicitLinkingRequired() =>
-                new(null, ExternalUserProvisioningResult.ExplicitLinkingRequired());
+            public static ProvisioningState Failed(string? errorCode = null) =>
+                new(null, errorCode);
         }
     }
 }

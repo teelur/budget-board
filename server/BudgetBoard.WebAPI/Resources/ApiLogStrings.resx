@@ -166,8 +166,14 @@
     <data name="OidcProvisioningFailedLog" xml:space="preserve">
         <value>User provisioning failed.</value>
     </data>
+    <data name="OidcProvisioningRollbackFailedLog" xml:space="preserve">
+        <value>Failed to remove an incomplete OIDC-provisioned user {0}: {1}</value>
+    </data>
     <data name="OidcProvisioningSucceededLog" xml:space="preserve">
         <value>User provisioning succeeded.</value>
+    </data>
+    <data name="OidcSubjectClaimMissingLog" xml:space="preserve">
+        <value>The OIDC provider did not provide a subject claim.</value>
     </data>
     <data name="OidcRequiredClaimsMissingLog" xml:space="preserve">
         <value>Required claims (sub and email) were not found in the ID token.</value>

@@ -37,6 +37,7 @@ public class ApplicationUserServiceTests
 
         // Assert
         result.Should().BeEquivalentTo(new ApplicationUserResponse(helper.demoUser, false, false));
+        result.Username.Should().Be(helper.demoUser.UserName);
     }
 
     [Fact]

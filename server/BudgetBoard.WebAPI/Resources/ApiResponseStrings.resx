@@ -172,6 +172,9 @@
     <data name="UsernameOrEmailRequired" xml:space="preserve">
         <value>A username or email address is required.</value>
     </data>
+    <data name="UsernameRequired" xml:space="preserve">
+        <value>A username is required.</value>
+    </data>
     <data name="FirstUserPromotionFailed" xml:space="preserve">
         <value>Unable to promote the first user: {0}</value>
     </data>

@@ -105,16 +105,12 @@ public static class IdentityApiEndpointRouteBuilderExtensions
                         email = null;
                     }
                     var username = registration.Username?.Trim();
-                    if (string.IsNullOrWhiteSpace(username))
-                    {
-                        username = email;
-                    }
 
                     if (string.IsNullOrWhiteSpace(username))
                     {
                         return CreateValidationProblem(
                             "UsernameRequired",
-                            localizer["UsernameOrEmailRequired"].Value
+                            localizer["UsernameRequired"].Value
                         );
                     }
 
@@ -309,32 +305,18 @@ public static class IdentityApiEndpointRouteBuilderExtensions
                 {
                     var signInManager = sp.GetRequiredService<SignInManager<TUser>>();
                     var userManager = signInManager.UserManager;
-                    var basicEmailSender = sp.GetService<Identity.UI.Services.IEmailSender>();
-                    var configuration = sp.GetRequiredService<IConfiguration>();
-                    var requiresEmailConfirmation =
-                        !string.IsNullOrWhiteSpace(configuration["EMAIL_SENDER"])
-                        && !string.IsNullOrWhiteSpace(configuration["EMAIL_SMTP_HOST"]);
 
                     var isPersistent = rememberMe ?? false;
-                    var identifier = login.GetIdentifier();
-
-                    // Check if user exists and verify password manually first
-                    // This allows us to differentiate between wrong password vs unverified email
-                    var user =
-                        !string.IsNullOrWhiteSpace(identifier)
-                        && _emailAddressAttribute.IsValid(identifier)
-                            ? await userManager.FindByEmailAsync(identifier)
-                            : null;
-                    if (user is null)
-                    {
-                        user = await userManager.FindByNameAsync(identifier);
-                    }
+                    var username = login.Username?.Trim();
+                    var user = string.IsNullOrWhiteSpace(username)
+                        ? null
+                        : await userManager.FindByNameAsync(username);
                     if (user != null)
                     {
                         if (user is ApplicationUser { IsDisabled: true })
                         {
                             return TypedResults.Problem(
-                                "InvalidEmailOrPasswordError",
+                                "InvalidUsernameOrPasswordError",
                                 statusCode: StatusCodes.Status401Unauthorized
                             );
                         }
@@ -343,7 +325,7 @@ public static class IdentityApiEndpointRouteBuilderExtensions
                         if (await userManager.IsLockedOutAsync(user))
                         {
                             return TypedResults.Problem(
-                                "InvalidEmailOrPasswordError",
+                                "InvalidUsernameOrPasswordError",
                                 statusCode: StatusCodes.Status401Unauthorized
                             );
                         }
@@ -358,33 +340,8 @@ public static class IdentityApiEndpointRouteBuilderExtensions
                             // Increment failed login attempts for lockout
                             await userManager.AccessFailedAsync(user);
 
-                            // Check if the account just became locked (send email only once)
-                            if (await userManager.IsLockedOutAsync(user))
-                            {
-                                var email = await userManager.GetEmailAsync(user);
-                                if (!string.IsNullOrEmpty(email) && basicEmailSender != null)
-                                {
-                                    var subject = localizer["AccountLockedOutEmailSubject"];
-                                    var message = localizer["AccountLockedOutEmailBody"];
-                                    // Fire and forget - send email asynchronously
-                                    _ = basicEmailSender.SendEmailAsync(email, subject, message);
-                                }
-                            }
-
                             return TypedResults.Problem(
-                                "InvalidEmailOrPasswordError",
-                                statusCode: StatusCodes.Status401Unauthorized
-                            );
-                        }
-
-                        if (
-                            !await userManager.IsEmailConfirmedAsync(user)
-                            && requiresEmailConfirmation
-                            && !string.IsNullOrEmpty(await userManager.GetEmailAsync(user))
-                        )
-                        {
-                            return TypedResults.Problem(
-                                "EmailNotVerifiedError",
+                                "InvalidUsernameOrPasswordError",
                                 statusCode: StatusCodes.Status401Unauthorized
                             );
                         }
@@ -394,7 +351,7 @@ public static class IdentityApiEndpointRouteBuilderExtensions
                     if (user is null)
                     {
                         return TypedResults.Problem(
-                            "InvalidEmailOrPasswordError",
+                            "InvalidUsernameOrPasswordError",
                             statusCode: StatusCodes.Status401Unauthorized
                         );
                     }
@@ -432,7 +389,7 @@ public static class IdentityApiEndpointRouteBuilderExtensions
                     {
                         // If we get here and user doesn't exist, return generic error
                         return TypedResults.Problem(
-                            "InvalidEmailOrPasswordError",
+                            "InvalidUsernameOrPasswordError",
                             statusCode: StatusCodes.Status401Unauthorized
                         );
                     }
@@ -647,9 +604,7 @@ public static class IdentityApiEndpointRouteBuilderExtensions
                 ) =>
                 {
                     var userManager = sp.GetRequiredService<UserManager<TUser>>();
-                    var user =
-                        await userManager.FindByEmailAsync(resendRequest.Email)
-                        ?? await userManager.FindByNameAsync(resendRequest.Email);
+                    var user = await userManager.FindByEmailAsync(resendRequest.Email);
                     if (user is null)
                     {
                         return TypedResults.Ok();

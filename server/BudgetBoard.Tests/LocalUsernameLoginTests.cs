@@ -1,0 +1,92 @@
+using System.Net;
+using BudgetBoard.Database.Data;
+using BudgetBoard.Database.Models;
+using BudgetBoard.Overrides;
+using BudgetBoard.WebAPI.Extensions;
+using BudgetBoard.WebAPI.Resources;
+using FluentAssertions;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Localization;
+using Moq;
+
+namespace BudgetBoard.IntegrationTests;
+
+public sealed class LocalUsernameLoginTests
+{
+    [Fact]
+    public async Task Login_UsesUsernameOnly_AndAllowsUnconfirmedEmail()
+    {
+        var builder = WebApplication.CreateBuilder();
+        var databaseName = Guid.NewGuid().ToString();
+        builder.Services.AddDbContext<UserDataContext>(options =>
+            options.UseInMemoryDatabase(databaseName)
+        );
+        builder.Services.AddDataProtection();
+        builder.Services.AddBudgetBoardAuthentication();
+        builder
+            .Services.AddIdentityCore<ApplicationUser>(options =>
+            {
+                options.Password.RequiredLength = 3;
+                options.Password.RequiredUniqueChars = 0;
+                options.Password.RequireNonAlphanumeric = false;
+                options.Password.RequireDigit = false;
+                options.Password.RequireUppercase = false;
+                options.Password.RequireLowercase = false;
+                options.SignIn.RequireConfirmedAccount = false;
+                options.SignIn.RequireConfirmedEmail = false;
+            })
+            .AddEntityFrameworkStores<UserDataContext>()
+            .AddApiEndpoints();
+        builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton(Mock.Of<IEmailSender<ApplicationUser>>());
+        builder.Services.AddSingleton(TestHelper.CreateMockLocalizer<ApiResponseStrings>());
+        builder.Services.AddSingleton(TestHelper.CreateMockLocalizer<ApiLogStrings>());
+
+        await using var app = builder.Build();
+        app.MyMapIdentityApi<ApplicationUser>(new IdentityApiEndpointRouteBuilderOptions());
+        app.UseAuthentication();
+        app.Urls.Add("http://127.0.0.1:0");
+
+        using var scope = app.Services.CreateScope();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var user = new ApplicationUser
+        {
+            UserName = "local-user",
+            Email = "local-user@example.com",
+            EmailConfirmed = false,
+        };
+        (await userManager.CreateAsync(user, "password")).Succeeded.Should().BeTrue();
+        var storedUser = await userManager.FindByNameAsync("local-user");
+        storedUser.Should().NotBeNull();
+        (await userManager.CheckPasswordAsync(storedUser!, "password")).Should().BeTrue();
+
+        await app.StartAsync();
+        var server = app.Services.GetRequiredService<IServer>();
+        var serverAddress = server.Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+        using var client = new HttpClient { BaseAddress = new Uri(serverAddress) };
+
+        var emailLogin = await client.PostAsJsonAsync(
+            "/api/login",
+            new { username = "local-user@example.com", password = "password" }
+        );
+        emailLogin.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        var usernameLogin = await client.PostAsJsonAsync(
+            "/api/login",
+            new { username = "local-user", password = "password" }
+        );
+        usernameLogin
+            .StatusCode.Should()
+            .Be(
+                HttpStatusCode.OK,
+                "response body was {0}",
+                await usernameLogin.Content.ReadAsStringAsync()
+            );
+    }
+}
