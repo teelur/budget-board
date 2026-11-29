@@ -10,6 +10,7 @@ import React from "react";
 import { LoginCardState } from "../Welcome";
 import { useTranslation } from "react-i18next";
 import { useRegisterMutation } from "~/hooks/mutations/auth/useRegisterMutation";
+import { useAuth } from "~/providers/AuthProvider/AuthProvider";
 
 interface RegisterProps {
   setLoginCardState: React.Dispatch<React.SetStateAction<LoginCardState>>;
@@ -17,6 +18,7 @@ interface RegisterProps {
 
 const Register = (props: RegisterProps): React.ReactNode => {
   const { t } = useTranslation();
+  const { emailRecoveryEnabled } = useAuth();
   const registerMutation = useRegisterMutation();
 
   const usernameField = useField<string>({
@@ -54,11 +56,13 @@ const Register = (props: RegisterProps): React.ReactNode => {
             w="100%"
             {...usernameField.getInputProps()}
           />
-          <TextInput
-            label={t("email_address_optional")}
-            w="100%"
-            {...emailField.getInputProps()}
-          />
+          {emailRecoveryEnabled && (
+            <TextInput
+              label={t("email_address_optional")}
+              w="100%"
+              {...emailField.getInputProps()}
+            />
+          )}
           <PasswordInput
             label={t("password")}
             w="100%"
@@ -88,13 +92,15 @@ const Register = (props: RegisterProps): React.ReactNode => {
             loading={registerMutation.isPending}
             onClick={() => {
               usernameField.validate();
-              emailField.validate();
+              if (emailRecoveryEnabled) {
+                emailField.validate();
+              }
               passwordField.validate();
               confirmPasswordField.validate();
 
               if (
                 usernameField.error ||
-                emailField.error ||
+                (emailRecoveryEnabled && emailField.error) ||
                 passwordField.error ||
                 confirmPasswordField.error
               ) {
@@ -104,7 +110,9 @@ const Register = (props: RegisterProps): React.ReactNode => {
               registerMutation.mutate(
                 {
                   username: usernameField.getValue(),
-                  email: emailField.getValue() || undefined,
+                  email: emailRecoveryEnabled
+                    ? emailField.getValue() || undefined
+                    : undefined,
                   password: passwordField.getValue(),
                 },
                 {

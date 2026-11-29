@@ -31,7 +31,12 @@ interface LoginProps {
 
 const Login = (props: LoginProps): React.ReactNode => {
   const { t } = useTranslation();
-  const { setIsUserAuthenticated, startOidcLogin, oidcLoading } = useAuth();
+  const {
+    setIsUserAuthenticated,
+    startOidcLogin,
+    oidcLoading,
+    emailRecoveryEnabled,
+  } = useAuth();
   const queryClient = useQueryClient();
   const loginMutation = useLoginMutation();
 
@@ -159,18 +164,22 @@ const Login = (props: LoginProps): React.ReactNode => {
             >
               {t("login")}
             </Button>
-            <Group justify="center" w="100%">
-              <Button
-                variant="ghost"
-                color="primary"
-                size="compact-sm"
-                onClick={() =>
-                  props.setLoginCardState(LoginCardState.RequestPasswordReset)
-                }
-              >
-                {t("reset_password")}
-              </Button>
-            </Group>
+            {emailRecoveryEnabled && (
+              <Group justify="center" w="100%">
+                <Button
+                  variant="ghost"
+                  color="primary"
+                  size="compact-sm"
+                  onClick={() =>
+                    props.setLoginCardState(
+                      LoginCardState.RequestPasswordReset,
+                    )
+                  }
+                >
+                  {t("reset_password")}
+                </Button>
+              </Group>
+            )}
           </Stack>
         </Card.Section>
       )}

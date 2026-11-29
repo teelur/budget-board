@@ -15,6 +15,7 @@ import { useTranslation } from "react-i18next";
 import { translateAxiosError } from "~/helpers/requests";
 import { NotificationType, showNotification } from "~/helpers/notifications";
 import { useOidcProvisionMutation } from "~/hooks/mutations/oidc/useOidcProvisionMutation";
+import { useAuth } from "~/providers/AuthProvider/AuthProvider";
 
 interface OidcUsernameSetupProps {
   provisioningToken: string;
@@ -25,6 +26,7 @@ interface OidcUsernameSetupProps {
 
 const OidcUsernameSetup = (props: OidcUsernameSetupProps): React.ReactNode => {
   const { t } = useTranslation();
+  const { emailRecoveryEnabled, loading: authLoading } = useAuth();
   const provisionMutation = useOidcProvisionMutation();
   const usernameField = useField<string>({
     initialValue: "",
@@ -45,9 +47,18 @@ const OidcUsernameSetup = (props: OidcUsernameSetupProps): React.ReactNode => {
   });
 
   const submit = async (): Promise<void> => {
+    if (authLoading) {
+      return;
+    }
+
     usernameField.validate();
-    recoveryEmailField.validate();
-    if (usernameField.error || recoveryEmailField.error) {
+    if (emailRecoveryEnabled) {
+      recoveryEmailField.validate();
+    }
+    if (
+      usernameField.error ||
+      (emailRecoveryEnabled && recoveryEmailField.error)
+    ) {
       return;
     }
 
@@ -55,7 +66,9 @@ const OidcUsernameSetup = (props: OidcUsernameSetupProps): React.ReactNode => {
       const response = await provisionMutation.mutateAsync({
         provisioningToken: props.provisioningToken,
         username: usernameField.getValue().trim(),
-        recoveryEmail: recoveryEmailField.getValue().trim() || undefined,
+        recoveryEmail: emailRecoveryEnabled
+          ? recoveryEmailField.getValue().trim() || undefined
+          : undefined,
       });
 
       if (response.data?.success) {
@@ -109,13 +122,15 @@ const OidcUsernameSetup = (props: OidcUsernameSetupProps): React.ReactNode => {
                 autoComplete="username"
                 w="100%"
               />
-              <TextInput
-                {...recoveryEmailField.getInputProps()}
-                label={t("email_address_optional")}
-                type="email"
-                autoComplete="email"
-                w="100%"
-              />
+              {emailRecoveryEnabled && (
+                <TextInput
+                  {...recoveryEmailField.getInputProps()}
+                  label={t("email_address_optional")}
+                  type="email"
+                  autoComplete="email"
+                  w="100%"
+                />
+              )}
               <Group wrap="nowrap" gap="0.5rem" w="100%">
                 <Button
                   variant="filled"
@@ -133,6 +148,7 @@ const OidcUsernameSetup = (props: OidcUsernameSetupProps): React.ReactNode => {
                   size="compact-sm"
                   flex="1 1 0"
                   loading={provisionMutation.isPending}
+                  disabled={authLoading}
                   type="submit"
                 >
                   {t("register")}

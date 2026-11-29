@@ -5,6 +5,7 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import { useCreateManagedUserMutation } from "~/hooks/mutations/useManagedUserMutations";
 import type { IManagedUserOperationResponse } from "~/models/managedUser";
+import { useAuth } from "~/providers/AuthProvider/AuthProvider";
 
 interface CreateManagedUserModalProps {
   opened: boolean;
@@ -18,6 +19,7 @@ const CreateManagedUserModal = ({
   onTemporaryPassword,
 }: CreateManagedUserModalProps): React.ReactNode => {
   const { t } = useTranslation();
+  const { emailRecoveryEnabled } = useAuth();
   const createUserMutation = useCreateManagedUserMutation();
   const usernameField = useField<string>({
     initialValue: "",
@@ -33,7 +35,7 @@ const CreateManagedUserModal = ({
     createUserMutation.mutate(
       {
         username: usernameField.getValue().trim(),
-        email: emailField.getValue().trim() || null,
+        email: emailRecoveryEnabled ? emailField.getValue().trim() || null : null,
       },
       {
         onSuccess: (response) => {
@@ -57,12 +59,14 @@ const CreateManagedUserModal = ({
           label={t("username")}
           autoComplete="off"
         />
-        <TextInput
-          {...emailField.getInputProps()}
-          label={t("email")}
-          type="email"
-          autoComplete="off"
-        />
+        {emailRecoveryEnabled && (
+          <TextInput
+            {...emailField.getInputProps()}
+            label={t("email")}
+            type="email"
+            autoComplete="off"
+          />
+        )}
         <Button
           variant="filled"
           color="primary"

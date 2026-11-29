@@ -6,8 +6,8 @@ using BudgetBoard.Overrides;
 using BudgetBoard.WebAPI.Extensions;
 using BudgetBoard.WebAPI.Resources;
 using FluentAssertions;
-using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
@@ -53,7 +53,13 @@ public sealed class LocalUsernameLoginTests
         builder.Services.AddSingleton(TestHelper.CreateMockLocalizer<ApiLogStrings>());
 
         await using var app = builder.Build();
-        app.MyMapIdentityApi<ApplicationUser>(new IdentityApiEndpointRouteBuilderOptions());
+        app.MyMapIdentityApi<ApplicationUser>(
+            new IdentityApiEndpointRouteBuilderOptions
+            {
+                ExcludeForgotPasswordPost = true,
+                ExcludeResetPasswordPost = true,
+            }
+        );
         app.MapGet(
             "/test/sign-in",
             async (HttpContext context, UserManager<ApplicationUser> userManager) =>
@@ -145,7 +151,13 @@ public sealed class LocalUsernameLoginTests
         builder.Services.AddSingleton(TestHelper.CreateMockLocalizer<ApiLogStrings>());
 
         await using var app = builder.Build();
-        app.MyMapIdentityApi<ApplicationUser>(new IdentityApiEndpointRouteBuilderOptions());
+        app.MyMapIdentityApi<ApplicationUser>(
+            new IdentityApiEndpointRouteBuilderOptions
+            {
+                ExcludeForgotPasswordPost = true,
+                ExcludeResetPasswordPost = true,
+            }
+        );
         app.UseAuthentication();
         app.Urls.Add("http://127.0.0.1:0");
 
@@ -166,6 +178,11 @@ public sealed class LocalUsernameLoginTests
         var server = app.Services.GetRequiredService<IServer>();
         var serverAddress = server.Features.Get<IServerAddressesFeature>()!.Addresses.Single();
         using var client = new HttpClient { BaseAddress = new Uri(serverAddress) };
+
+        var authenticationStatus = await client.GetFromJsonAsync<IsAuthenticatedResponse>(
+            "/api/isAuthenticated"
+        );
+        authenticationStatus!.EmailRecoveryEnabled.Should().BeFalse();
 
         var emailLogin = await client.PostAsJsonAsync(
             "/api/login",

@@ -466,7 +466,13 @@ public static class IdentityApiEndpointRouteBuilderExtensions
 
                     var isAuthenticated = context.User?.Identity?.IsAuthenticated ?? false;
                     return TypedResults.Ok(
-                        new IsAuthenticatedResponse { IsAuthenticated = isAuthenticated }
+                        new IsAuthenticatedResponse
+                        {
+                            IsAuthenticated = isAuthenticated,
+                            EmailRecoveryEnabled =
+                                !configureOptions.ExcludeForgotPasswordPost
+                                && !configureOptions.ExcludeResetPasswordPost,
+                        }
                     );
                 }
             );
