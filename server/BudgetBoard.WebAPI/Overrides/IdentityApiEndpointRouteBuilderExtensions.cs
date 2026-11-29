@@ -20,6 +20,7 @@ using Microsoft.AspNetCore.Authentication.BearerToken;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.AspNetCore.Identity.Data;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
@@ -339,6 +340,39 @@ public static class IdentityApiEndpointRouteBuilderExtensions
                         {
                             // Increment failed login attempts for lockout
                             await userManager.AccessFailedAsync(user);
+
+                            if (await userManager.IsLockedOutAsync(user))
+                            {
+                                var email = await userManager.GetEmailAsync(user);
+                                var basicEmailSender = sp.GetService<IEmailSender>();
+                                if (!string.IsNullOrWhiteSpace(email) && basicEmailSender is not null)
+                                {
+                                    var logger = sp.GetRequiredService<ILoggerFactory>()
+                                        .CreateLogger("IdentityApiEndpointRouteBuilderExtensions");
+                                    var userId = await userManager.GetUserIdAsync(user);
+                                    var sendStartedAt = Stopwatch.GetTimestamp();
+                                    try
+                                    {
+                                        await basicEmailSender
+                                            .SendEmailAsync(
+                                                email,
+                                                localizer["AccountLockedOutEmailSubject"].Value,
+                                                localizer["AccountLockedOutEmailBody"].Value
+                                            )
+                                            .WaitAsync(TimeSpan.FromSeconds(3));
+                                    }
+                                    catch (Exception exception)
+                                    {
+                                        logger.LogWarning(
+                                            "Failed to send account lockout email for user {UserId} after {ElapsedMilliseconds} ms due to {ExceptionType}.",
+                                            userId,
+                                            Stopwatch.GetElapsedTime(sendStartedAt)
+                                                .TotalMilliseconds,
+                                            exception.GetType().Name
+                                        );
+                                    }
+                                }
+                            }
 
                             return TypedResults.Problem(
                                 "InvalidUsernameOrPasswordError",

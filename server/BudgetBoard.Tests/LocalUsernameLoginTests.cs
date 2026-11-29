@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -258,6 +259,13 @@ public sealed class LocalUsernameLoginTests
                 EmailConfirmed = false,
             };
             (await userManager.CreateAsync(user)).Succeeded.Should().BeTrue();
+            var confirmedUser = new ApplicationUser
+            {
+                UserName = "confirmed-user",
+                Email = "confirmed-user@example.com",
+                EmailConfirmed = true,
+            };
+            (await userManager.CreateAsync(confirmedUser)).Succeeded.Should().BeTrue();
         }
 
         await app.StartAsync();
@@ -280,6 +288,21 @@ public sealed class LocalUsernameLoginTests
             Times.Once
         );
 
+        var confirmedUserResponse = await client.PostAsJsonAsync(
+            "/api/resendConfirmationEmail",
+            new { username = "confirmed-user" }
+        );
+        confirmedUserResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        emailSender.Verify(
+            sender =>
+                sender.SendConfirmationLinkAsync(
+                    It.IsAny<ApplicationUser>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string>()
+                ),
+            Times.Once
+        );
+
         var unknownUserResponse = await client.PostAsJsonAsync(
             "/api/resendConfirmationEmail",
             new { username = "missing-user" }
@@ -289,6 +312,108 @@ public sealed class LocalUsernameLoginTests
             sender =>
                 sender.SendConfirmationLinkAsync(
                     It.IsAny<ApplicationUser>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string>()
+                ),
+            Times.Once
+        );
+    }
+
+    [Fact]
+    public async Task Login_SendsLockoutEmailWhenFailedAttemptLocksAccount()
+    {
+        var builder = WebApplication.CreateBuilder();
+        var databaseName = Guid.NewGuid().ToString();
+        var emailSender = new Mock<IEmailSender>();
+        emailSender
+            .Setup(sender =>
+                sender.SendEmailAsync(
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string>()
+                )
+            )
+            .Returns(Task.CompletedTask);
+        builder.Services.AddDbContext<UserDataContext>(options =>
+            options.UseInMemoryDatabase(databaseName)
+        );
+        builder.Services.AddDataProtection();
+        builder.Services.AddBudgetBoardAuthentication();
+        builder
+            .Services.AddIdentityCore<ApplicationUser>(options =>
+            {
+                options.Password.RequiredLength = 3;
+                options.Password.RequiredUniqueChars = 0;
+                options.Password.RequireNonAlphanumeric = false;
+                options.Password.RequireDigit = false;
+                options.Password.RequireUppercase = false;
+                options.Password.RequireLowercase = false;
+                options.Lockout.AllowedForNewUsers = true;
+                options.Lockout.MaxFailedAccessAttempts = 1;
+                options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(5);
+                options.SignIn.RequireConfirmedEmail = false;
+            })
+            .AddEntityFrameworkStores<UserDataContext>()
+            .AddApiEndpoints();
+        builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton(Mock.Of<IEmailSender<ApplicationUser>>());
+        builder.Services.AddSingleton(emailSender.Object);
+        builder.Services.AddSingleton(TestHelper.CreateMockLocalizer<ApiResponseStrings>());
+        builder.Services.AddSingleton(TestHelper.CreateMockLocalizer<ApiLogStrings>());
+
+        await using var app = builder.Build();
+        app.MyMapIdentityApi<ApplicationUser>(
+            new IdentityApiEndpointRouteBuilderOptions
+            {
+                ExcludeRegisterPost = true,
+                ExcludeForgotPasswordPost = true,
+                ExcludeResetPasswordPost = true,
+                ExcludeManageGroup = true,
+            }
+        );
+        app.UseAuthentication();
+        app.Urls.Add("http://127.0.0.1:0");
+
+        using (var scope = app.Services.CreateScope())
+        {
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var user = new ApplicationUser
+            {
+                UserName = "locked-user",
+                Email = "locked-user@example.com",
+            };
+            (await userManager.CreateAsync(user, "password")).Succeeded.Should().BeTrue();
+        }
+
+        await app.StartAsync();
+        var server = app.Services.GetRequiredService<IServer>();
+        var serverAddress = server.Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+        using var client = new HttpClient { BaseAddress = new Uri(serverAddress) };
+
+        var failedLogin = await client.PostAsJsonAsync(
+            "/api/login",
+            new { username = "locked-user", password = "wrong-password" }
+        );
+        failedLogin.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        emailSender.Verify(
+            sender =>
+                sender.SendEmailAsync(
+                    "locked-user@example.com",
+                    "AccountLockedOutEmailSubject",
+                    "AccountLockedOutEmailBody"
+                ),
+            Times.Once
+        );
+
+        var lockedLogin = await client.PostAsJsonAsync(
+            "/api/login",
+            new { username = "locked-user", password = "wrong-password" }
+        );
+        lockedLogin.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        emailSender.Verify(
+            sender =>
+                sender.SendEmailAsync(
+                    It.IsAny<string>(),
                     It.IsAny<string>(),
                     It.IsAny<string>()
                 ),

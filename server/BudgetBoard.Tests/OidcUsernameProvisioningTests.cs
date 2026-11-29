@@ -1,15 +1,22 @@
 using System.Security.Claims;
+using BudgetBoard.Database.Data;
 using BudgetBoard.Database.Models;
 using BudgetBoard.Service.Interfaces;
+using BudgetBoard.Service.Models;
 using BudgetBoard.Utils;
 using BudgetBoard.WebAPI.Overrides;
 using BudgetBoard.WebAPI.Resources;
 using BudgetBoard.WebAPI.Services;
 using FluentAssertions;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
@@ -107,5 +114,93 @@ public sealed class OidcUsernameProvisioningTests
             manager => manager.CreateAsync(It.IsAny<ApplicationUser>()),
             Times.Never
         );
+    }
+
+    [Fact]
+    public async Task CompleteExternalUserProvisioningAsync_CreatesAndSignsInUserWithUnconfirmedRecoveryEmail()
+    {
+        var builder = WebApplication.CreateBuilder();
+        var widgetSettingsService = new Mock<IWidgetSettingsService>();
+        widgetSettingsService
+            .Setup(service =>
+                service.CreateWidgetSettingsAsync(
+                    It.IsAny<Guid>(),
+                    It.IsAny<IWidgetSettingsCreateRequest>()
+                )
+            )
+            .Returns(Task.CompletedTask);
+        builder.Services.AddDbContext<UserDataContext>(options =>
+            options.UseInMemoryDatabase(Guid.NewGuid().ToString())
+        );
+        builder.Services.AddDataProtection();
+        builder.Services.AddHttpContextAccessor();
+        builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme)
+            .AddCookie(IdentityConstants.ApplicationScheme);
+        builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton<IWidgetSettingsService>(widgetSettingsService.Object);
+        builder.Services.AddSingleton(TestHelper.CreateMockLocalizer<ApiLogStrings>());
+        builder.Services.AddSingleton(TestHelper.CreateMockLocalizer<ApiResponseStrings>());
+        builder
+            .Services.AddIdentityCore<ApplicationUser>(options =>
+            {
+                options.User.RequireUniqueEmail = false;
+                options.SignIn.RequireConfirmedEmail = false;
+            })
+            .AddRoles<IdentityRole<Guid>>()
+            .AddEntityFrameworkStores<UserDataContext>();
+        builder.Services.AddScoped<ISuperuserService, SuperuserService>();
+
+        await using var app = builder.Build();
+        using var scope = app.Services.CreateScope();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var superuserService = scope.ServiceProvider.GetRequiredService<ISuperuserService>();
+        await superuserService.EnsureRoleAsync();
+
+        var service = new ExternalUserProvisioningService(
+            userManager,
+            app.Configuration,
+            widgetSettingsService.Object,
+            superuserService,
+            DataProtectionProvider.Create("OidcUsernameProvisioningSuccessTests"),
+            NullLogger<ExternalUserProvisioningService>.Instance,
+            TestHelper.CreateMockLocalizer<ApiLogStrings>()
+        );
+        var httpContext = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+        var principal = new ClaimsPrincipal(
+            new ClaimsIdentity(
+                [
+                    new Claim("sub", "provider-user-id"),
+                    new Claim("email", "provider@example.com"),
+                    new Claim("email_verified", "false"),
+                ],
+                "oidc"
+            )
+        );
+
+        var handoff = await service.ProvisionExternalUserAsync(
+            principal,
+            httpContext,
+            IdentityApiEndpointRouteBuilderConstants.OidcLoginProvider
+        );
+
+        var result = await service.CompleteExternalUserProvisioningAsync(
+            handoff.ProvisioningToken!,
+            "oidc-user",
+            "recovery@example.com",
+            httpContext
+        );
+
+        result.Succeeded.Should().BeTrue();
+        result.EmailConfirmationRequired.Should().BeTrue();
+        var user = await userManager.FindByNameAsync("oidc-user");
+        user.Should().NotBeNull();
+        user!.Email.Should().Be("recovery@example.com");
+        user.EmailConfirmed.Should().BeFalse();
+        var logins = await userManager.GetLoginsAsync(user);
+        logins.Should().ContainSingle(login =>
+            login.LoginProvider == IdentityApiEndpointRouteBuilderConstants.OidcLoginProvider
+            && login.ProviderKey == "provider-user-id"
+        );
+        httpContext.Response.Headers.Should().ContainKey("Set-Cookie");
     }
 }
