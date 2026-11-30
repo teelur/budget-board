@@ -273,17 +273,36 @@ public static class IdentityApiEndpointRouteBuilderExtensions
                     {
                         var logger = sp.GetRequiredService<ILoggerFactory>()
                             .CreateLogger("IdentityApiEndpointRouteBuilderExtensions");
-                        var userId = await userManager.GetUserIdAsync(userForConfirmation);
                         var sendStartedAt = Stopwatch.GetTimestamp();
+                        var emailSendTimeout = TimeSpan.FromSeconds(3);
                         try
                         {
-                            await SendConfirmationEmailAsync(
-                                    userForConfirmation,
-                                    userManager,
-                                    context,
-                                    email
-                                )
-                                .WaitAsync(TimeSpan.FromSeconds(3));
+                            var sendTask = SendConfirmationEmailAsync(
+                                userForConfirmation,
+                                userManager,
+                                context,
+                                email
+                            );
+                            try
+                            {
+                                await sendTask.WaitAsync(emailSendTimeout);
+                            }
+                            catch (TimeoutException)
+                            {
+                                if (!sendTask.IsCompleted)
+                                {
+                                    logger.LogWarning(
+                                        "{LogMessage}",
+                                        logLocalizer[
+                                            "LocalRegistrationConfirmationEmailPendingLog",
+                                            (int)emailSendTimeout.TotalMilliseconds
+                                        ]
+                                    );
+                                }
+
+                                await sendTask;
+                            }
+
                             if (registrationResponse is not null)
                             {
                                 registrationResponse.EmailConfirmationSent = true;
@@ -292,11 +311,13 @@ public static class IdentityApiEndpointRouteBuilderExtensions
                         catch (Exception exception)
                         {
                             logger.LogWarning(
-                                "Failed to send confirmation email for user {UserId} after {ElapsedMilliseconds} ms due to {ExceptionType}: {ExceptionMessage}",
-                                userId,
-                                Stopwatch.GetElapsedTime(sendStartedAt).TotalMilliseconds,
-                                exception.GetType().Name,
-                                exception.GetBaseException().Message.ReplaceLineEndings(" ")
+                                "{LogMessage}",
+                                logLocalizer[
+                                    "LocalRegistrationConfirmationEmailFailedLog",
+                                    Stopwatch.GetElapsedTime(sendStartedAt).TotalMilliseconds,
+                                    exception.GetType().Name,
+                                    exception.GetBaseException().Message.ReplaceLineEndings(" ")
+                                ]
                             );
                         }
                     }

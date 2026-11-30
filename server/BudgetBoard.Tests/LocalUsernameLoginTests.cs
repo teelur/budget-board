@@ -132,6 +132,120 @@ public sealed class LocalUsernameLoginTests
     }
 
     [Fact]
+    public async Task Register_WaitsForSlowConfirmationEmailBeforeReturning()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.Configuration["EMAIL_SENDER"] = "sender@example.com";
+        builder.Configuration["EMAIL_SMTP_HOST"] = "smtp.example.com";
+        var databaseName = Guid.NewGuid().ToString();
+
+        var sendStarted = new TaskCompletionSource<bool>(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+        var finishSend = new TaskCompletionSource<bool>(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+        var emailSender = new Mock<IEmailSender<ApplicationUser>>();
+        emailSender
+            .Setup(sender =>
+                sender.SendConfirmationLinkAsync(
+                    It.IsAny<ApplicationUser>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string>()
+                )
+            )
+            .Returns((ApplicationUser user, string email, string link) =>
+            {
+                sendStarted.TrySetResult(true);
+                return finishSend.Task;
+            });
+        var widgetSettingsService = new Mock<IWidgetSettingsService>();
+        widgetSettingsService
+            .Setup(service =>
+                service.CreateWidgetSettingsAsync(
+                    It.IsAny<Guid>(),
+                    It.IsAny<IWidgetSettingsCreateRequest>()
+                )
+            )
+            .Returns(Task.CompletedTask);
+
+        builder.Services.AddDbContext<UserDataContext>(options =>
+            options.UseInMemoryDatabase(databaseName)
+        );
+        builder.Services.AddDataProtection();
+        builder.Services.AddHttpContextAccessor();
+        builder.Services.AddAuthorization();
+        builder.Services.AddBudgetBoardAuthentication();
+        builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton<IEmailSender<ApplicationUser>>(emailSender.Object);
+        builder.Services.AddSingleton<IWidgetSettingsService>(widgetSettingsService.Object);
+        builder.Services.AddSingleton(TestHelper.CreateMockLocalizer<ApiResponseStrings>());
+        builder.Services.AddSingleton(TestHelper.CreateMockLocalizer<ApiLogStrings>());
+        builder
+            .Services.AddIdentityCore<ApplicationUser>(options =>
+            {
+                options.SignIn.RequireConfirmedEmail = false;
+            })
+            .AddRoles<IdentityRole<Guid>>()
+            .AddEntityFrameworkStores<UserDataContext>()
+            .AddApiEndpoints();
+        builder.Services.AddScoped<ISuperuserService, SuperuserService>();
+
+        await using var app = builder.Build();
+        app.MyMapIdentityApi<ApplicationUser>(
+            new IdentityApiEndpointRouteBuilderOptions
+            {
+                ExcludeForgotPasswordPost = true,
+                ExcludeResetPasswordPost = true,
+            }
+        );
+        app.UseAuthentication();
+        app.UseAuthorization();
+        app.Urls.Add("http://127.0.0.1:0");
+
+        using (var scope = app.Services.CreateScope())
+        {
+            var superuserService = scope.ServiceProvider.GetRequiredService<ISuperuserService>();
+            await superuserService.EnsureRoleAsync();
+        }
+
+        await app.StartAsync();
+        var server = app.Services.GetRequiredService<IServer>();
+        var serverAddress = server.Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+        using var client = new HttpClient { BaseAddress = new Uri(serverAddress) };
+
+        var registrationTask = client.PostAsJsonAsync(
+            "/api/register",
+            new
+            {
+                username = "slow-email-user",
+                email = "slow-email-user@example.com",
+                password = "Password1!",
+            }
+        );
+        await sendStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await Task.Delay(TimeSpan.FromMilliseconds(3200));
+        registrationTask.IsCompleted.Should().BeFalse();
+
+        finishSend.TrySetResult(true);
+        var response = await registrationTask.WaitAsync(TimeSpan.FromSeconds(5));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var registrationResponse = await response.Content.ReadFromJsonAsync<RegisterResponse>();
+        registrationResponse.Should().NotBeNull();
+        registrationResponse!.EmailConfirmationSent.Should().BeTrue();
+        emailSender.Verify(
+            sender =>
+                sender.SendConfirmationLinkAsync(
+                    It.IsAny<ApplicationUser>(),
+                    "slow-email-user@example.com",
+                    It.IsAny<string>()
+                ),
+            Times.Once
+        );
+    }
+
+    [Fact]
     public async Task CreatingPasswordForOidcUser_KeepsTheUserAuthenticated()
     {
         var builder = WebApplication.CreateBuilder();
