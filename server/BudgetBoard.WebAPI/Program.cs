@@ -498,8 +498,11 @@ if (app.Environment.IsDevelopment())
 
 app.UseForwardedHeaders();
 
-//Add support to logging request with SERILOG
-app.UseSerilogRequestLogging();
+// Keep health probes out of request logs while logging all other requests.
+app.UseWhen(
+    context => !context.Request.Path.Equals("/health", StringComparison.OrdinalIgnoreCase),
+    branch => branch.UseSerilogRequestLogging()
+);
 
 // Create routes for the identity endpoints
 var smtpConfigured =
