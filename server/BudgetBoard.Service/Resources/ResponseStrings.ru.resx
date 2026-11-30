@@ -595,4 +595,13 @@
   <data name="NotificationRecurringReminderDetail" xml:space="preserve">
     <value>{0} — {1}: {2}</value>
   </data>
+  <data name="AddOidcFailedError" xml:space="preserve">
+    <value>Unable to link the OIDC account. Please try again.</value>
+  </data>
+  <data name="OidcLoginAlreadyExistsError" xml:space="preserve">
+    <value>This Budget Board account already has an OIDC login linked.</value>
+  </data>
+  <data name="OidcLoginLinkedToAnotherUserError" xml:space="preserve">
+    <value>This OIDC account is already linked to another Budget Board account. Sign in to that account, or use a different OIDC account.</value>
+  </data>
 </root>
