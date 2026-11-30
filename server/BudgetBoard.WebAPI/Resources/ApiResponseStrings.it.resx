@@ -259,4 +259,7 @@
   <data name="NotificationDestinationLimitReached" xml:space="preserve">
     <value>You can configure up to 10 notification destinations per user.</value>
   </data>
+  <data name="UsernameRequired" xml:space="preserve">
+    <value>A username is required.</value>
+  </data>
 </root>
