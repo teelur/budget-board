@@ -29,7 +29,8 @@ public sealed class OidcUsernameProvisioningTests
     public async Task ProvisionExternalUserAsync_WhenSubjectHasNoEmail_RequiresUsernameWithoutRecoveryEmail()
     {
         var userManager = CreateUserManager();
-        var service = CreateService(userManager.Object);
+        await using var dbContext = CreateUserDataContext();
+        var service = CreateService(userManager.Object, dbContext);
         var principal = new ClaimsPrincipal(
             new ClaimsIdentity([new Claim("sub", "provider-user-id")], "oidc")
         );
@@ -51,10 +52,12 @@ public sealed class OidcUsernameProvisioningTests
     }
 
     private static ExternalUserProvisioningService CreateService(
-        UserManager<ApplicationUser> userManager
+        UserManager<ApplicationUser> userManager,
+        UserDataContext dbContext
     ) =>
         new(
             userManager,
+            dbContext,
             new ConfigurationBuilder().Build(),
             Mock.Of<IWidgetSettingsService>(),
             Mock.Of<ISuperuserService>(),
@@ -62,6 +65,16 @@ public sealed class OidcUsernameProvisioningTests
             NullLogger<ExternalUserProvisioningService>.Instance,
             TestHelper.CreateMockLocalizer<ApiLogStrings>()
         );
+
+    private static UserDataContext CreateUserDataContext()
+    {
+        var options = new DbContextOptionsBuilder<UserDataContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options;
+        var dbContext = new UserDataContext(options);
+        dbContext.Database.EnsureCreated();
+        return dbContext;
+    }
 
     private static Mock<UserManager<ApplicationUser>> CreateUserManager()
     {
@@ -91,7 +104,8 @@ public sealed class OidcUsernameProvisioningTests
                 )
             )
             .ReturnsAsync((ApplicationUser?)null);
-        var service = CreateService(userManager.Object);
+        await using var dbContext = CreateUserDataContext();
+        var service = CreateService(userManager.Object, dbContext);
         var principal = new ClaimsPrincipal(
             new ClaimsIdentity([new Claim("sub", "provider-user-id")], "oidc")
         );
@@ -158,6 +172,7 @@ public sealed class OidcUsernameProvisioningTests
 
         var service = new ExternalUserProvisioningService(
             userManager,
+            scope.ServiceProvider.GetRequiredService<UserDataContext>(),
             app.Configuration,
             widgetSettingsService.Object,
             superuserService,
@@ -182,6 +197,11 @@ public sealed class OidcUsernameProvisioningTests
             httpContext,
             IdentityApiEndpointRouteBuilderConstants.OidcLoginProvider
         );
+        var concurrentHandoff = await service.ProvisionExternalUserAsync(
+            principal,
+            httpContext,
+            IdentityApiEndpointRouteBuilderConstants.OidcLoginProvider
+        );
 
         var result = await service.CompleteExternalUserProvisioningAsync(
             handoff.ProvisioningToken!,
@@ -192,6 +212,29 @@ public sealed class OidcUsernameProvisioningTests
 
         result.Succeeded.Should().BeTrue();
         result.EmailConfirmationRequired.Should().BeTrue();
+        var replayResult = await service.CompleteExternalUserProvisioningAsync(
+            handoff.ProvisioningToken!,
+            "oidc-user",
+            "recovery@example.com",
+            httpContext
+        );
+        replayResult.Succeeded.Should().BeFalse();
+
+        var concurrentResult = await service.CompleteExternalUserProvisioningAsync(
+            concurrentHandoff.ProvisioningToken!,
+            "oidc-user",
+            "recovery@example.com",
+            httpContext
+        );
+        concurrentResult.Succeeded.Should().BeTrue();
+
+        var concurrentReplayResult = await service.CompleteExternalUserProvisioningAsync(
+            concurrentHandoff.ProvisioningToken!,
+            "oidc-user",
+            "recovery@example.com",
+            httpContext
+        );
+        concurrentReplayResult.Succeeded.Should().BeFalse();
         var user = await userManager.FindByNameAsync("oidc-user");
         user.Should().NotBeNull();
         user!.Email.Should().Be("recovery@example.com");

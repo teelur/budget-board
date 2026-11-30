@@ -1,7 +1,9 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using System.Security.Claims;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
+using BudgetBoard.Database.Data;
 using BudgetBoard.Database.Models;
 using BudgetBoard.Service.Helpers;
 using BudgetBoard.Service.Interfaces;
@@ -14,11 +16,13 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Localization;
+using Npgsql;
 
 namespace BudgetBoard.Utils
 {
     public class ExternalUserProvisioningService(
         UserManager<ApplicationUser> userManager,
+        UserDataContext userDataContext,
         IConfiguration configuration,
         IWidgetSettingsService widgetSettingsService,
         ISuperuserService superuserService,
@@ -28,8 +32,12 @@ namespace BudgetBoard.Utils
     ) : IExternalUserProvisioningService
     {
         private static readonly TimeSpan ProvisioningTokenLifetime = TimeSpan.FromMinutes(10);
+        private const string ConsumedProvisioningNoncePrimaryKeyName =
+            "PK_ConsumedExternalProvisioningNonce";
         private readonly UserManager<ApplicationUser> _userManager =
             userManager ?? throw new ArgumentNullException(nameof(userManager));
+        private readonly UserDataContext _userDataContext =
+            userDataContext ?? throw new ArgumentNullException(nameof(userDataContext));
         private readonly IConfiguration _configuration =
             configuration ?? throw new ArgumentNullException(nameof(configuration));
         private readonly IWidgetSettingsService _widgetSettingsService =
@@ -91,6 +99,7 @@ namespace BudgetBoard.Utils
                 isPersistent,
                 providerEmail,
                 IsProviderEmailVerified(principal),
+                Convert.ToHexString(RandomNumberGenerator.GetBytes(32)),
                 DateTimeOffset.UtcNow.Add(ProvisioningTokenLifetime)
             );
             var token = _handoffProtector.Protect(JsonSerializer.Serialize(handoff));
@@ -132,6 +141,7 @@ namespace BudgetBoard.Utils
                 || handoff.ExpiresAt <= DateTimeOffset.UtcNow
                 || handoff.SchemeName != IdentityApiEndpointRouteBuilderConstants.OidcLoginProvider
                 || string.IsNullOrWhiteSpace(handoff.ProviderKey)
+                || string.IsNullOrWhiteSpace(handoff.Nonce)
             )
             {
                 return ExternalUserProvisioningResult.Failed();
@@ -180,12 +190,28 @@ namespace BudgetBoard.Utils
                 provisioningState = await _superuserService.ExecuteFirstUserBootstrapAsync(
                     async () =>
                     {
+                        var nonceHash = HashProvisioningNonce(handoff.Nonce);
+                        if (
+                            await _userDataContext.ConsumedExternalProvisioningNonces.AnyAsync(
+                                nonce => nonce.NonceHash == nonceHash,
+                                httpContext.RequestAborted
+                            )
+                        )
+                        {
+                            return ProvisioningState.Failed();
+                        }
+
                         var existingUser = await _userManager.FindByLoginAsync(
                             handoff.SchemeName,
                             handoff.ProviderKey
                         );
                         if (existingUser is not null)
                         {
+                            await ConsumeProvisioningNonceAsync(
+                                nonceHash,
+                                handoff.ExpiresAt,
+                                httpContext.RequestAborted
+                            );
                             return ProvisioningState.Succeeded(existingUser);
                         }
 
@@ -286,6 +312,11 @@ namespace BudgetBoard.Utils
                             user,
                             httpContext.RequestAborted
                         );
+                        await ConsumeProvisioningNonceAsync(
+                            nonceHash,
+                            handoff.ExpiresAt,
+                            httpContext.RequestAborted
+                        );
                         _logger.LogInformation("{LogMessage}", _logLocalizer["UserProvisionedLog"]);
                         return ProvisioningState.Succeeded(user);
                     },
@@ -296,6 +327,11 @@ namespace BudgetBoard.Utils
                 when (IdentityEmailUniqueness.IsDuplicateEmailViolation(exception))
             {
                 return ExternalUserProvisioningResult.Failed("RecoveryEmailAlreadyInUse");
+            }
+            catch (DbUpdateException exception)
+                when (IsDuplicateProvisioningNonceViolation(exception))
+            {
+                return ExternalUserProvisioningResult.Failed();
             }
 
             if (provisioningState.User is null)
@@ -366,6 +402,49 @@ namespace BudgetBoard.Utils
             bool.TryParse(principal.FindFirst("email_verified")?.Value, out var verified)
             && verified;
 
+        private async Task ConsumeProvisioningNonceAsync(
+            string nonceHash,
+            DateTimeOffset expiresAt,
+            CancellationToken cancellationToken
+        )
+        {
+            var now = DateTimeOffset.UtcNow;
+            var expiredNonces = await _userDataContext
+                .ConsumedExternalProvisioningNonces.Where(nonce => nonce.ExpiresAt <= now)
+                .ToListAsync(cancellationToken);
+            _userDataContext.ConsumedExternalProvisioningNonces.RemoveRange(expiredNonces);
+            _userDataContext.ConsumedExternalProvisioningNonces.Add(
+                new ConsumedExternalProvisioningNonce
+                {
+                    NonceHash = nonceHash,
+                    ExpiresAt = expiresAt,
+                }
+            );
+            await _userDataContext.SaveChangesAsync(cancellationToken);
+        }
+
+        private static string HashProvisioningNonce(string nonce) =>
+            Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(nonce)));
+
+        private static bool IsDuplicateProvisioningNonceViolation(DbUpdateException exception)
+        {
+            for (Exception? cause = exception; cause is not null; cause = cause.InnerException)
+            {
+                if (
+                    cause is PostgresException
+                    {
+                        SqlState: PostgresErrorCodes.UniqueViolation,
+                        ConstraintName: ConsumedProvisioningNoncePrimaryKeyName,
+                    }
+                )
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         private static string? MapIdentityError(IdentityResult result)
         {
             if (result.Errors.Any(error => error.Code == "InvalidUserName"))
@@ -389,6 +468,7 @@ namespace BudgetBoard.Utils
             bool IsPersistent,
             string? ProviderEmail,
             bool ProviderEmailVerified,
+            string Nonce,
             DateTimeOffset ExpiresAt
         );
 
