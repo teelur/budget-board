@@ -81,7 +81,7 @@ public class OidcController(
                 _logLocalizer["OidcExchangeSucceededLog", principal.Claims?.Count() ?? 0]
             );
 
-            // Provision the user in our system
+            // Sign in known identities or request a username before creating a new account.
             var provisioningResult = await _provisioner.ProvisionExternalUserAsync(
                 principal,
                 HttpContext,
@@ -89,13 +89,16 @@ public class OidcController(
                 request.RememberMe
             );
 
-            if (provisioningResult.RequiresExplicitLinking)
+            if (provisioningResult.RequiresUsername)
             {
-                _logger.LogInformation(
-                    "{LogMessage}",
-                    _logLocalizer["OidcExplicitLinkRequiredControllerLog"]
+                return Ok(
+                    new OidcCallbackResponse
+                    {
+                        RequiresUsername = true,
+                        ProvisioningToken = provisioningResult.ProvisioningToken,
+                        SuggestedRecoveryEmail = provisioningResult.SuggestedRecoveryEmail,
+                    }
                 );
-                return Conflict(_responseLocalizer["OidcExplicitLinkRequiredError"].Value);
             }
 
             if (!provisioningResult.Succeeded)
@@ -112,6 +115,63 @@ public class OidcController(
         catch (Exception ex)
         {
             _logger.LogError(ex, "{LogMessage}", _logLocalizer["OidcCallbackErrorLog"]);
+            return StatusCode(500, _responseLocalizer["AuthFailed"].Value);
+        }
+    }
+
+    [AllowAnonymous]
+    [HttpPost("provision")]
+    public async Task<IActionResult> Provision([FromBody] OidcProvisionRequest request)
+    {
+        try
+        {
+            var provisioningResult = await _provisioner.CompleteExternalUserProvisioningAsync(
+                request.ProvisioningToken,
+                request.Username,
+                request.RecoveryEmail,
+                HttpContext
+            );
+
+            if (provisioningResult.Succeeded)
+            {
+                return Ok(
+                    new OidcCallbackResponse
+                    {
+                        Success = true,
+                        EmailConfirmationRequired =
+                            provisioningResult.EmailConfirmationRequired,
+                    }
+                );
+            }
+
+            if (
+                provisioningResult.ErrorCode is "UsernameRequired"
+                    or "UsernameTooLong"
+                    or "InvalidUsername"
+                    or "InvalidRecoveryEmail"
+            )
+            {
+                return BadRequest(new ProblemDetails { Detail = provisioningResult.ErrorCode });
+            }
+
+            if (
+                provisioningResult.ErrorCode is "UsernameAlreadyTaken"
+                    or "RecoveryEmailAlreadyInUse"
+            )
+            {
+                return Conflict(new ProblemDetails { Detail = provisioningResult.ErrorCode });
+            }
+
+            _logger.LogWarning("{LogMessage}", _logLocalizer["OidcProvisioningFailedLog"]);
+            return StatusCode(500, _responseLocalizer["LoginFailed"].Value);
+        }
+        catch (Exception exception)
+        {
+            _logger.LogError(
+                exception,
+                "{LogMessage}",
+                _logLocalizer["OidcCallbackErrorLog"]
+            );
             return StatusCode(500, _responseLocalizer["AuthFailed"].Value);
         }
     }

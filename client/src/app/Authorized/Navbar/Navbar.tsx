@@ -7,7 +7,11 @@ import {
   Stack,
   useComputedColorScheme,
 } from "@mantine/core";
-import { ActionIcon, NavbarLink, Tooltip } from "@teelur/budget-board-ui";
+import {
+  ActionIcon,
+  NavbarLink,
+  Tooltip,
+} from "@teelur/budget-board-ui";
 import { darkTextPrimaryGhostActionIconStyle } from "./darkActionIconStyles";
 import {
   getNavbarBurgerColor,
@@ -271,7 +275,10 @@ const Navbar = (props: NavbarProps) => {
             showLabel={showExpandedNav}
             onClick={() => logoutMutation.mutate()}
           />
-          <NavbarFooter showExpandedNav={showExpandedNav} />
+          <NavbarFooter
+            showExpandedNav={showExpandedNav}
+            username={applicationUserQuery.data?.username}
+          />
         </Stack>
       </Stack>
     </ScrollArea>

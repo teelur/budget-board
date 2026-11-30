@@ -22,6 +22,7 @@ public class ApplicationUserUpdateRequest : IApplicationUserUpdateRequest
 public interface IApplicationUserResponse
 {
     Guid ID { get; }
+    string? Username { get; }
     bool SimpleFinAccessToken { get; }
     bool LunchFlowApiKey { get; }
     DateTime LastSync { get; }
@@ -39,6 +40,7 @@ public class ApplicationUserResponse(
 ) : IApplicationUserResponse
 {
     public Guid ID { get; set; } = user.Id;
+    public string? Username { get; set; } = user.UserName;
     public bool SimpleFinAccessToken { get; set; } = user.SimpleFinAccessToken != string.Empty;
     public bool LunchFlowApiKey { get; set; } = user.LunchFlowApiKey != string.Empty;
     public DateTime LastSync { get; set; } = user.LastSync;

@@ -1,4 +1,5 @@
 import { AxiosError } from "axios";
+import i18n from "~/i18n/config";
 
 export const accountsQueryKey: string = "accounts";
 export const accountTypesQueryKey: string = "accountTypes";
@@ -78,11 +79,16 @@ const translateStructuredError = (data: unknown): string | undefined => {
  * @param error - The AxiosError object to translate.
  * @returns A string describing the error, based on the error's response, request, or setup.
  *
+ * - If the server responds with a 5xx status, returns a generic server error message.
  * - If the server responded with an error message (as a string), that message is returned.
  * - If the request was made but no response was received, a generic message is returned.
  * - If the error occurred during request setup, a setup error message is returned.
  */
 export const translateAxiosError = (error: AxiosError): string => {
+  if (error.response && error.response.status >= 500) {
+    return i18n.t("unexpected_server_error_message");
+  }
+
   if (error.response?.data) {
     if (typeof error.response.data === "string") {
       // The request was made and the server responded with a status code

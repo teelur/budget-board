@@ -218,8 +218,7 @@ builder
         // The custom validator keeps email addresses unique when supplied while allowing
         // username-only local accounts.
         opt.User.RequireUniqueEmail = false;
-        // Email is optional for username-based accounts. The endpoint enforces confirmation
-        // for accounts that actually have an email when complete SMTP configuration is present.
+        // Email is optional for username-based accounts and is only used for password recovery.
         opt.SignIn.RequireConfirmedEmail = false;
     })
     .AddRoles<IdentityRole<Guid>>()
@@ -243,6 +242,7 @@ builder.Host.UseSerilog(
 );
 
 builder.Services.AddMemoryCache();
+builder.Services.AddDataProtection();
 builder.Services.AddHttpClient();
 builder.Services.AddHttpClient(NotificationWebhookSender.ClientName)
     .RemoveAllLoggers()
@@ -512,10 +512,10 @@ app.MyMapIdentityApi<ApplicationUser>(
             builder.Configuration.GetValue<bool>("DISABLE_NEW_USERS") || disableLocalAuth,
         ExcludeLoginPost = disableLocalAuth,
         ExcludeLogoutPost = false, // Keep logout available even with OIDC
-        ExcludeForgotPasswordPost = disableLocalAuth,
+        ExcludeResendConfirmationEmailPost = disableLocalAuth || !smtpConfigured,
+        ExcludeForgotPasswordPost = disableLocalAuth || !smtpConfigured,
         ExcludeResetPasswordPost = disableLocalAuth || !smtpConfigured,
         ExcludeConfirmEmailGet = disableLocalAuth || !smtpConfigured,
-        ExcludeResendConfirmationEmailPost = disableLocalAuth || !smtpConfigured,
     }
 );
 

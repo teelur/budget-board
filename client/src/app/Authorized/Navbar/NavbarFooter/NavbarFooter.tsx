@@ -1,7 +1,11 @@
 import classes from "../Navbar.module.css";
 
 import { Group, Stack } from "@mantine/core";
-import { ArrowUpRightIcon, CircleArrowUpIcon } from "lucide-react";
+import {
+  ArrowUpRightIcon,
+  CircleArrowUpIcon,
+  CircleUserRoundIcon,
+} from "lucide-react";
 import { SiGithub } from "@icons-pack/react-simple-icons";
 import {
   ActionIcon,
@@ -18,10 +22,12 @@ import { useAppUpdateQuery } from "~/hooks/queries/useAppUpdateQuery";
 
 interface NavbarFooterProps {
   showExpandedNav: boolean;
+  username?: string | null;
 }
 
 const NavbarFooter = ({
   showExpandedNav,
+  username,
 }: NavbarFooterProps): React.ReactNode => {
   const { t } = useTranslation();
   const { data: update } = useAppUpdateQuery();
@@ -31,6 +37,7 @@ const NavbarFooter = ({
     ? t("update_available", { version: update.latestVersion })
     : undefined;
   const currentVersionLabel = t("current_version", { version });
+  const usernameLabel = username ? t("signed_in_as", { username }) : "";
   const versionTextRef = React.useRef<HTMLDivElement>(null);
   const [isVersionTruncated, setIsVersionTruncated] = React.useState(false);
   const openExternalLink = (url: string) => {
@@ -54,11 +61,40 @@ const NavbarFooter = ({
     return () => observer.disconnect();
   }, [currentVersionLabel, showExpandedNav]);
 
+  const currentUser = username ? (
+    <Tooltip label={usernameLabel} position="right">
+      <Group
+        className={`${classes.currentUser} ${showExpandedNav ? "" : classes.currentUserCollapsed}`}
+        gap="0.5rem"
+        justify={showExpandedNav ? "flex-start" : "center"}
+        wrap="nowrap"
+        role="group"
+        aria-label={usernameLabel}
+      >
+        <CircleUserRoundIcon
+          color="currentColor"
+          size="1.25rem"
+          aria-hidden="true"
+        />
+        {showExpandedNav && (
+          <BodyText
+            className={classes.currentUserLabel}
+            size="xs"
+            fw={500}
+            truncate
+          >
+            {username}
+          </BodyText>
+        )}
+      </Group>
+    </Tooltip>
+  ) : null;
+
   if (!showExpandedNav) {
     return (
       <Stack
         className={`${classes.footer} ${classes.footerCollapsed}`}
-        gap="xs"
+        gap="0.5rem"
       >
         <Divider w="100%" />
         {update && updateLabel && (
@@ -74,6 +110,7 @@ const NavbarFooter = ({
             </ActionIcon>
           </Tooltip>
         )}
+        {currentUser}
         <Tooltip
           label={currentVersionLabel}
           position="right"
@@ -98,7 +135,7 @@ const NavbarFooter = ({
   }
 
   return (
-    <Stack className={classes.footer} gap="xs">
+    <Stack className={classes.footer} gap="0.5rem">
       <Divider w="100%" />
       {update && updateLabel && (
         <a
@@ -122,6 +159,7 @@ const NavbarFooter = ({
           </Group>
         </a>
       )}
+      {currentUser}
       <Group
         className={classes.versionRow}
         gap="xs"

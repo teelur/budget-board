@@ -17,6 +17,7 @@ namespace BudgetBoard.WebAPI.Controllers;
 public class ApplicationUserController(
     ILogger<ApplicationUserController> logger,
     UserManager<ApplicationUser> userManager,
+    SignInManager<ApplicationUser> signInManager,
     IApplicationUserService applicationUserService,
     IOidcTokenService oidcTokenService,
     IStringLocalizer<ApiLogStrings> logLocalizer,
@@ -79,7 +80,14 @@ public class ApplicationUserController(
                 return Unauthorized();
             }
 
+            var user = await userManager.FindByIdAsync(parsedUserId.ToString());
+            if (user is null)
+            {
+                return NotFound(ResponseLocalizer["UserNotFound"].Value);
+            }
+
             await applicationUserService.DisconnectOidcLoginAsync(parsedUserId, userManager);
+            await signInManager.RefreshSignInAsync(user);
             return Ok();
         });
     }
@@ -113,27 +121,9 @@ public class ApplicationUserController(
                 return StatusCode(500, ResponseLocalizer["AuthFailed"].Value);
             }
 
-            var oidcEmail =
-                principal.FindFirst(ClaimTypes.Email)?.Value ?? principal.FindFirst("email")?.Value;
-            if (string.IsNullOrWhiteSpace(oidcEmail))
-            {
-                Logger.LogWarning("{LogMessage}", LogLocalizer["OidcConnectEmailClaimMissingLog"]);
-                return BadRequest(ResponseLocalizer["OidcEmailClaimMissingError"].Value);
-            }
-
-            var currentUser = await userManager.FindByIdAsync(parsedUserId.ToString());
-            if (currentUser == null)
+            if (await userManager.FindByIdAsync(parsedUserId.ToString()) is null)
             {
                 return NotFound(ResponseLocalizer["UserNotFound"].Value);
-            }
-
-            if (
-                string.IsNullOrWhiteSpace(currentUser.Email)
-                || !string.Equals(currentUser.Email, oidcEmail, StringComparison.OrdinalIgnoreCase)
-            )
-            {
-                Logger.LogWarning("{LogMessage}", LogLocalizer["OidcConnectEmailMismatchLog"]);
-                return Conflict(ResponseLocalizer["OidcEmailMismatchError"].Value);
             }
 
             var providerKey =

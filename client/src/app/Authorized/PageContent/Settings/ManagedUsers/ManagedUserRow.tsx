@@ -3,6 +3,7 @@ import { Badge, BodyText, Button, Table } from "@teelur/budget-board-ui";
 import React from "react";
 import { useTranslation } from "react-i18next";
 import type { IManagedUserResponse } from "~/models/managedUser";
+import { useAuth } from "~/providers/AuthProvider/AuthProvider";
 
 interface ManagedUserRowProps {
   user: IManagedUserResponse;
@@ -26,6 +27,7 @@ const ManagedUserRow = ({
   onTransferSuperuser,
 }: ManagedUserRowProps): React.ReactNode => {
   const { t } = useTranslation();
+  const { emailRecoveryEnabled } = useAuth();
   const loginMethods = [
     user.hasPassword ? t("local_login") : null,
     user.hasOidcLogin ? t("oidc_login") : null,
@@ -38,7 +40,7 @@ const ManagedUserRow = ({
           <BodyText tone="primary" size="sm" fw={600}>
             {user.username}
           </BodyText>
-          {user.email && (
+          {emailRecoveryEnabled && user.email && (
             <BodyText size="xs" tone="secondary">
               {user.email}
             </BodyText>
