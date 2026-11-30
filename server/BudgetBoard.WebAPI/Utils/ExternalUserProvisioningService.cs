@@ -301,11 +301,22 @@ namespace BudgetBoard.Utils
                                         )
                                     ]
                                 );
+                                throw new InvalidOperationException(
+                                    "Failed to roll back partially provisioned OIDC user."
+                                );
                             }
 
-                            return alreadyLinkedUser is not null
-                                ? ProvisioningState.Succeeded(alreadyLinkedUser)
-                                : ProvisioningState.Failed();
+                            if (alreadyLinkedUser is null)
+                            {
+                                return ProvisioningState.Failed();
+                            }
+
+                            await ConsumeProvisioningNonceAsync(
+                                nonceHash,
+                                handoff.ExpiresAt,
+                                httpContext.RequestAborted
+                            );
+                            return ProvisioningState.Succeeded(alreadyLinkedUser);
                         }
 
                         await _superuserService.EnsureFirstUserSuperuserAsync(

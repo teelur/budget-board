@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Security.Claims;
 using BudgetBoard.Database.Data;
 using BudgetBoard.Database.Models;
@@ -66,10 +67,10 @@ public sealed class OidcUsernameProvisioningTests
             TestHelper.CreateMockLocalizer<ApiLogStrings>()
         );
 
-    private static UserDataContext CreateUserDataContext()
+    private static UserDataContext CreateUserDataContext(string? databaseName = null)
     {
         var options = new DbContextOptionsBuilder<UserDataContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .UseInMemoryDatabase(databaseName ?? Guid.NewGuid().ToString())
             .Options;
         var dbContext = new UserDataContext(options);
         dbContext.Database.EnsureCreated();
@@ -128,6 +129,293 @@ public sealed class OidcUsernameProvisioningTests
             manager => manager.CreateAsync(It.IsAny<ApplicationUser>()),
             Times.Never
         );
+    }
+
+    [Fact]
+    public async Task CompleteExternalUserProvisioningAsync_WhenRollbackDeleteFails_Throws()
+    {
+        var providerKey = "provider-user-id";
+        var existingUser = new ApplicationUser { UserName = "already-linked" };
+        var userManager = CreateUserManager();
+        userManager
+            .SetupSequence(manager =>
+                manager.FindByLoginAsync(
+                    IdentityApiEndpointRouteBuilderConstants.OidcLoginProvider,
+                    providerKey
+                )
+            )
+            .ReturnsAsync((ApplicationUser?)null)
+            .ReturnsAsync((ApplicationUser?)null)
+            .ReturnsAsync(existingUser);
+        userManager
+            .Setup(manager => manager.CreateAsync(It.IsAny<ApplicationUser>()))
+            .ReturnsAsync(IdentityResult.Success);
+        userManager
+            .Setup(manager =>
+                manager.AddLoginAsync(
+                    It.IsAny<ApplicationUser>(),
+                    It.IsAny<UserLoginInfo>()
+                )
+            )
+            .ReturnsAsync(IdentityResult.Failed(new IdentityError { Code = "LoginAddFailed" }));
+        userManager
+            .Setup(manager => manager.DeleteAsync(It.IsAny<ApplicationUser>()))
+            .ReturnsAsync(IdentityResult.Failed(new IdentityError { Code = "DeleteFailed" }));
+
+        await using var dbContext = CreateUserDataContext();
+        var widgetSettingsService = new Mock<IWidgetSettingsService>();
+        widgetSettingsService
+            .Setup(service =>
+                service.CreateWidgetSettingsAsync(
+                    It.IsAny<Guid>(),
+                    It.IsAny<IWidgetSettingsCreateRequest>()
+                )
+            )
+            .Returns(Task.CompletedTask);
+        var superuserService = new SuperuserService(
+            null!,
+            null!,
+            dbContext,
+            null!,
+            null!,
+            null!,
+            NullLogger<SuperuserService>.Instance,
+            null!,
+            null!
+        );
+        var service = new ExternalUserProvisioningService(
+            userManager.Object,
+            dbContext,
+            new ConfigurationBuilder().Build(),
+            widgetSettingsService.Object,
+            superuserService,
+            DataProtectionProvider.Create("OidcProvisioningRollbackFailureTests"),
+            NullLogger<ExternalUserProvisioningService>.Instance,
+            TestHelper.CreateMockLocalizer<ApiLogStrings>()
+        );
+        var httpContext = new DefaultHttpContext();
+        var principal = new ClaimsPrincipal(
+            new ClaimsIdentity([new Claim("sub", providerKey)], "oidc")
+        );
+
+        var handoff = await service.ProvisionExternalUserAsync(
+            principal,
+            httpContext,
+            IdentityApiEndpointRouteBuilderConstants.OidcLoginProvider
+        );
+
+        var completion = () =>
+            service.CompleteExternalUserProvisioningAsync(
+                handoff.ProvisioningToken!,
+                "new-user",
+                null,
+                httpContext
+            );
+
+        await completion.Should()
+            .ThrowAsync<InvalidOperationException>()
+            .WithMessage("Failed to roll back partially provisioned OIDC user.");
+        userManager.Verify(manager => manager.DeleteAsync(It.IsAny<ApplicationUser>()), Times.Once);
+        (await dbContext.ConsumedExternalProvisioningNonces.ToListAsync()).Should().BeEmpty();
+        httpContext.Response.Headers.Should().NotContainKey("Set-Cookie");
+    }
+
+    [Fact]
+    public async Task CompleteExternalUserProvisioningAsync_WhenTwoRequestsRaceToAddSameLogin_ConsumesBothNonces()
+    {
+        const string providerKey = "provider-user-id";
+        var loginLookupCount = 0;
+        var addLoginCount = 0;
+        ApplicationUser? linkedUser = null;
+        var firstLoginLookupsComplete = new TaskCompletionSource<bool>(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+        var createdUsers = new ConcurrentBag<ApplicationUser>();
+        var deletedUsers = new ConcurrentBag<ApplicationUser>();
+        var addedLogins = new ConcurrentBag<(ApplicationUser User, UserLoginInfo Login)>();
+        var userManager = CreateUserManager();
+        userManager
+            .Setup(manager =>
+                manager.FindByLoginAsync(
+                    IdentityApiEndpointRouteBuilderConstants.OidcLoginProvider,
+                    providerKey
+                )
+            )
+            .Returns(async () =>
+            {
+                var lookupNumber = Interlocked.Increment(ref loginLookupCount);
+                if (lookupNumber <= 2)
+                {
+                    return null;
+                }
+
+                if (lookupNumber <= 4)
+                {
+                    if (lookupNumber == 4)
+                    {
+                        firstLoginLookupsComplete.TrySetResult(true);
+                    }
+
+                    await firstLoginLookupsComplete.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                    return null;
+                }
+
+                return Volatile.Read(ref linkedUser);
+            });
+        userManager
+            .Setup(manager => manager.CreateAsync(It.IsAny<ApplicationUser>()))
+            .Returns<ApplicationUser>(user =>
+            {
+                createdUsers.Add(user);
+                return Task.FromResult(IdentityResult.Success);
+            });
+        userManager
+            .Setup(manager =>
+                manager.AddLoginAsync(
+                    It.IsAny<ApplicationUser>(),
+                    It.IsAny<UserLoginInfo>()
+                )
+            )
+            .Returns<ApplicationUser, UserLoginInfo>(
+                (user, login) =>
+                {
+                    if (Interlocked.Increment(ref addLoginCount) == 1)
+                    {
+                        Volatile.Write(ref linkedUser, user);
+                        addedLogins.Add((user, login));
+                        return Task.FromResult(IdentityResult.Success);
+                    }
+
+                    return Task.FromResult(
+                        IdentityResult.Failed(new IdentityError { Code = "LoginAddFailed" })
+                    );
+                }
+            );
+        userManager
+            .Setup(manager => manager.DeleteAsync(It.IsAny<ApplicationUser>()))
+            .Returns<ApplicationUser>(user =>
+            {
+                deletedUsers.Add(user);
+                return Task.FromResult(IdentityResult.Success);
+            });
+        userManager
+            .Setup(manager => manager.GetSecurityStampAsync(It.IsAny<ApplicationUser>()))
+            .ReturnsAsync(string.Empty);
+        userManager
+            .Setup(manager => manager.GetRolesAsync(It.IsAny<ApplicationUser>()))
+            .ReturnsAsync(new List<string>());
+        userManager
+            .Setup(manager => manager.GetUsersInRoleAsync(It.IsAny<string>()))
+            .ReturnsAsync(new List<ApplicationUser>
+            {
+                new() { UserName = "existing-superuser" },
+            });
+
+        var databaseName = Guid.NewGuid().ToString();
+        await using var firstDbContext = CreateUserDataContext(databaseName);
+        await using var secondDbContext = CreateUserDataContext(databaseName);
+        var widgetSettingsService = new Mock<IWidgetSettingsService>();
+        widgetSettingsService
+            .Setup(service =>
+                service.CreateWidgetSettingsAsync(
+                    It.IsAny<Guid>(),
+                    It.IsAny<IWidgetSettingsCreateRequest>()
+                )
+            )
+            .Returns(Task.CompletedTask);
+        var builder = WebApplication.CreateBuilder();
+        builder.Services.AddDataProtection();
+        builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme)
+            .AddCookie(IdentityConstants.ApplicationScheme);
+        await using var app = builder.Build();
+        var firstHttpContext = new DefaultHttpContext { RequestServices = app.Services };
+        var secondHttpContext = new DefaultHttpContext { RequestServices = app.Services };
+        var dataProtectionProvider = DataProtectionProvider.Create(
+            "OidcProvisioningConcurrentLoginTests"
+        );
+
+        ExternalUserProvisioningService CreateService(UserDataContext dbContext) =>
+            new(
+                userManager.Object,
+                dbContext,
+                app.Configuration,
+                widgetSettingsService.Object,
+                new SuperuserService(
+                    userManager.Object,
+                    null!,
+                    dbContext,
+                    null!,
+                    null!,
+                    null!,
+                    NullLogger<SuperuserService>.Instance,
+                    null!,
+                    null!
+                ),
+                dataProtectionProvider,
+                NullLogger<ExternalUserProvisioningService>.Instance,
+                TestHelper.CreateMockLocalizer<ApiLogStrings>()
+            );
+
+        var firstService = CreateService(firstDbContext);
+        var secondService = CreateService(secondDbContext);
+        var principal = new ClaimsPrincipal(
+            new ClaimsIdentity([new Claim("sub", providerKey)], "oidc")
+        );
+
+        var firstHandoff = await firstService.ProvisionExternalUserAsync(
+            principal,
+            firstHttpContext,
+            IdentityApiEndpointRouteBuilderConstants.OidcLoginProvider
+        );
+        var secondHandoff = await secondService.ProvisionExternalUserAsync(
+            principal,
+            secondHttpContext,
+            IdentityApiEndpointRouteBuilderConstants.OidcLoginProvider
+        );
+
+        var firstCompletion = firstService.CompleteExternalUserProvisioningAsync(
+            firstHandoff.ProvisioningToken!,
+            "new-user",
+            null,
+            firstHttpContext
+        );
+        var secondCompletion = secondService.CompleteExternalUserProvisioningAsync(
+            secondHandoff.ProvisioningToken!,
+            "new-user",
+            null,
+            secondHttpContext
+        );
+        var results = await Task.WhenAll(firstCompletion, secondCompletion);
+
+        results.Should().OnlyContain(result => result.Succeeded);
+        createdUsers.Should().HaveCount(2);
+        deletedUsers.Should().ContainSingle();
+        var persistedUsers = createdUsers.Except(deletedUsers).ToArray();
+        persistedUsers.Should().ContainSingle();
+        persistedUsers[0].Should().BeSameAs(Volatile.Read(ref linkedUser));
+        addedLogins.Should().ContainSingle(login =>
+            login.User == persistedUsers[0]
+            && login.Login.LoginProvider
+                == IdentityApiEndpointRouteBuilderConstants.OidcLoginProvider
+            && login.Login.ProviderKey == providerKey
+        );
+        userManager.Verify(manager => manager.DeleteAsync(It.IsAny<ApplicationUser>()), Times.Once);
+        (await firstDbContext.ConsumedExternalProvisioningNonces.ToListAsync()).Should().HaveCount(2);
+
+        var firstReplay = await firstService.CompleteExternalUserProvisioningAsync(
+            firstHandoff.ProvisioningToken!,
+            "new-user",
+            null,
+            firstHttpContext
+        );
+        var secondReplay = await secondService.CompleteExternalUserProvisioningAsync(
+            secondHandoff.ProvisioningToken!,
+            "new-user",
+            null,
+            secondHttpContext
+        );
+        firstReplay.Succeeded.Should().BeFalse();
+        secondReplay.Succeeded.Should().BeFalse();
     }
 
     [Fact]
@@ -197,12 +485,6 @@ public sealed class OidcUsernameProvisioningTests
             httpContext,
             IdentityApiEndpointRouteBuilderConstants.OidcLoginProvider
         );
-        var concurrentHandoff = await service.ProvisionExternalUserAsync(
-            principal,
-            httpContext,
-            IdentityApiEndpointRouteBuilderConstants.OidcLoginProvider
-        );
-
         var result = await service.CompleteExternalUserProvisioningAsync(
             handoff.ProvisioningToken!,
             "oidc-user",
@@ -220,21 +502,14 @@ public sealed class OidcUsernameProvisioningTests
         );
         replayResult.Succeeded.Should().BeFalse();
 
-        var concurrentResult = await service.CompleteExternalUserProvisioningAsync(
-            concurrentHandoff.ProvisioningToken!,
-            "oidc-user",
-            "recovery@example.com",
-            httpContext
+        var freshSignInResult = await service.ProvisionExternalUserAsync(
+            principal,
+            httpContext,
+            IdentityApiEndpointRouteBuilderConstants.OidcLoginProvider
         );
-        concurrentResult.Succeeded.Should().BeTrue();
-
-        var concurrentReplayResult = await service.CompleteExternalUserProvisioningAsync(
-            concurrentHandoff.ProvisioningToken!,
-            "oidc-user",
-            "recovery@example.com",
-            httpContext
-        );
-        concurrentReplayResult.Succeeded.Should().BeFalse();
+        freshSignInResult.Succeeded.Should().BeTrue();
+        freshSignInResult.RequiresUsername.Should().BeFalse();
+        freshSignInResult.ProvisioningToken.Should().BeNull();
         var user = await userManager.FindByNameAsync("oidc-user");
         user.Should().NotBeNull();
         user!.Email.Should().Be("recovery@example.com");
