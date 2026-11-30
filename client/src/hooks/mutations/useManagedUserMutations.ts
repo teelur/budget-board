@@ -60,7 +60,10 @@ export const useUpdateManagedUserUsernameMutation = () => {
       });
     },
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: [managedUsersQueryKey] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: [managedUsersQueryKey] }),
+        queryClient.invalidateQueries({ queryKey: [applicationUserQueryKey] }),
+      ]);
       showNotification({
         type: NotificationType.Success,
         message: t("managed_user_username_updated_successfully"),

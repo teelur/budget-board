@@ -124,6 +124,7 @@ public static class IdentityApiEndpointRouteBuilderExtensions
 
                     var superuserService = sp.GetRequiredService<ISuperuserService>();
                     TUser? userForConfirmation = null;
+                    RegisterResponse? registrationResponse = null;
                     Func<Task<Results<Ok<RegisterResponse>, ValidationProblem>>> registerOperation =
                         async () =>
                         {
@@ -236,14 +237,13 @@ public static class IdentityApiEndpointRouteBuilderExtensions
                             }
 
                             userForConfirmation = user;
-                            return TypedResults.Ok(
-                                new RegisterResponse
-                                {
-                                    EmailConfirmationRequired = userManager
-                                        .Options.SignIn.RequireConfirmedEmail
-                                        || (!string.IsNullOrEmpty(email) && smtpConfigured),
-                                }
-                            );
+                            registrationResponse = new RegisterResponse
+                            {
+                                EmailConfirmationRequired = userManager
+                                    .Options.SignIn.RequireConfirmedEmail
+                                    || (!string.IsNullOrEmpty(email) && smtpConfigured),
+                            };
+                            return TypedResults.Ok(registrationResponse);
                         };
 
                     Results<Ok<RegisterResponse>, ValidationProblem> registrationResult;
@@ -271,12 +271,34 @@ public static class IdentityApiEndpointRouteBuilderExtensions
                         && smtpConfigured
                     )
                     {
-                        await SendConfirmationEmailAsync(
-                            userForConfirmation,
-                            userManager,
-                            context,
-                            email
-                        );
+                        var logger = sp.GetRequiredService<ILoggerFactory>()
+                            .CreateLogger("IdentityApiEndpointRouteBuilderExtensions");
+                        var userId = await userManager.GetUserIdAsync(userForConfirmation);
+                        var sendStartedAt = Stopwatch.GetTimestamp();
+                        try
+                        {
+                            await SendConfirmationEmailAsync(
+                                    userForConfirmation,
+                                    userManager,
+                                    context,
+                                    email
+                                )
+                                .WaitAsync(TimeSpan.FromSeconds(3));
+                            if (registrationResponse is not null)
+                            {
+                                registrationResponse.EmailConfirmationSent = true;
+                            }
+                        }
+                        catch (Exception exception)
+                        {
+                            logger.LogWarning(
+                                "Failed to send confirmation email for user {UserId} after {ElapsedMilliseconds} ms due to {ExceptionType}: {ExceptionMessage}",
+                                userId,
+                                Stopwatch.GetElapsedTime(sendStartedAt).TotalMilliseconds,
+                                exception.GetType().Name,
+                                exception.GetBaseException().Message.ReplaceLineEndings(" ")
+                            );
+                        }
                     }
 
                     return registrationResult;
@@ -901,6 +923,8 @@ public static class IdentityApiEndpointRouteBuilderExtensions
                                 );
                             }
                         }
+
+                        await signInManager.RefreshSignInAsync(user);
 
                         return TypedResults.Ok(
                             new TwoFactorResponse

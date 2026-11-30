@@ -16,6 +16,7 @@ namespace BudgetBoard.WebAPI.Controllers;
 public sealed class SuperuserController(
     ISuperuserService superuserService,
     UserManager<Database.Models.ApplicationUser> userManager,
+    SignInManager<Database.Models.ApplicationUser> signInManager,
     IStringLocalizer<ApiResponseStrings> localizer
 ) : ControllerBase
 {
@@ -69,14 +70,26 @@ public sealed class SuperuserController(
             return Unauthorized();
         }
 
-        return ToActionResult(
-            await superuserService.UpdateUsernameAsync(
-                userId,
-                request,
-                actorId.Value,
-                cancellationToken
-            )
+        var result = await superuserService.UpdateUsernameAsync(
+            userId,
+            request,
+            actorId.Value,
+            cancellationToken
         );
+        if (result.Succeeded && userId == actorId.Value)
+        {
+            var user = await userManager.FindByIdAsync(actorId.Value.ToString());
+            if (user is null)
+            {
+                throw new InvalidOperationException(
+                    "The acting user was not found after a successful username update."
+                );
+            }
+
+            await signInManager.RefreshSignInAsync(user);
+        }
+
+        return ToActionResult(result);
     }
 
     [HttpPost("users/{userId:guid}/reset-password")]

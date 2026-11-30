@@ -2,9 +2,12 @@ using System.Net;
 using System.Security.Claims;
 using BudgetBoard.Database.Data;
 using BudgetBoard.Database.Models;
+using BudgetBoard.Service.Interfaces;
+using BudgetBoard.Service.Models;
 using BudgetBoard.Overrides;
 using BudgetBoard.WebAPI.Extensions;
 using BudgetBoard.WebAPI.Resources;
+using BudgetBoard.WebAPI.Services;
 using FluentAssertions;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
@@ -23,6 +26,111 @@ namespace BudgetBoard.IntegrationTests;
 
 public sealed class LocalUsernameLoginTests
 {
+    [Fact]
+    public async Task Register_ReturnsCreatedAccountWhenConfirmationEmailFails()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.Configuration["EMAIL_SENDER"] = "sender@example.com";
+        builder.Configuration["EMAIL_SMTP_HOST"] = "smtp.example.com";
+
+        var databaseName = Guid.NewGuid().ToString();
+        var emailSender = new Mock<IEmailSender<ApplicationUser>>();
+        emailSender
+            .Setup(sender =>
+                sender.SendConfirmationLinkAsync(
+                    It.IsAny<ApplicationUser>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string>()
+                )
+            )
+            .ThrowsAsync(new InvalidOperationException("SMTP unavailable"));
+        var widgetSettingsService = new Mock<IWidgetSettingsService>();
+        widgetSettingsService
+            .Setup(service =>
+                service.CreateWidgetSettingsAsync(
+                    It.IsAny<Guid>(),
+                    It.IsAny<IWidgetSettingsCreateRequest>()
+                )
+            )
+            .Returns(Task.CompletedTask);
+
+        builder.Services.AddDbContext<UserDataContext>(options =>
+            options.UseInMemoryDatabase(databaseName)
+        );
+        builder.Services.AddDataProtection();
+        builder.Services.AddHttpContextAccessor();
+        builder.Services.AddAuthorization();
+        builder.Services.AddBudgetBoardAuthentication();
+        builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton<IEmailSender<ApplicationUser>>(emailSender.Object);
+        builder.Services.AddSingleton<IWidgetSettingsService>(widgetSettingsService.Object);
+        builder.Services.AddSingleton(TestHelper.CreateMockLocalizer<ApiResponseStrings>());
+        builder.Services.AddSingleton(TestHelper.CreateMockLocalizer<ApiLogStrings>());
+        builder
+            .Services.AddIdentityCore<ApplicationUser>(options =>
+            {
+                options.SignIn.RequireConfirmedEmail = false;
+            })
+            .AddRoles<IdentityRole<Guid>>()
+            .AddEntityFrameworkStores<UserDataContext>()
+            .AddApiEndpoints();
+        builder.Services.AddScoped<ISuperuserService, SuperuserService>();
+
+        await using var app = builder.Build();
+        app.MyMapIdentityApi<ApplicationUser>(
+            new IdentityApiEndpointRouteBuilderOptions
+            {
+                ExcludeForgotPasswordPost = true,
+                ExcludeResetPasswordPost = true,
+            }
+        );
+        app.UseAuthentication();
+        app.UseAuthorization();
+        app.Urls.Add("http://127.0.0.1:0");
+
+        using (var scope = app.Services.CreateScope())
+        {
+            var superuserService = scope.ServiceProvider.GetRequiredService<ISuperuserService>();
+            await superuserService.EnsureRoleAsync();
+        }
+
+        await app.StartAsync();
+        var server = app.Services.GetRequiredService<IServer>();
+        var serverAddress = server.Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+        using var client = new HttpClient { BaseAddress = new Uri(serverAddress) };
+
+        var response = await client.PostAsJsonAsync(
+            "/api/register",
+            new
+            {
+                username = "local-user",
+                email = "local-user@example.com",
+                password = "Password1!",
+            }
+        );
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var registrationResponse = await response.Content.ReadFromJsonAsync<RegisterResponse>();
+        registrationResponse.Should().NotBeNull();
+        registrationResponse!.EmailConfirmationRequired.Should().BeTrue();
+        registrationResponse.EmailConfirmationSent.Should().BeFalse();
+        emailSender.Verify(
+            sender =>
+                sender.SendConfirmationLinkAsync(
+                    It.IsAny<ApplicationUser>(),
+                    "local-user@example.com",
+                    It.IsAny<string>()
+                ),
+            Times.Once
+        );
+
+        using var resultScope = app.Services.CreateScope();
+        var userManager = resultScope.ServiceProvider.GetRequiredService<
+            UserManager<ApplicationUser>
+        >();
+        (await userManager.FindByNameAsync("local-user")).Should().NotBeNull();
+    }
+
     [Fact]
     public async Task CreatingPasswordForOidcUser_KeepsTheUserAuthenticated()
     {
@@ -123,7 +231,7 @@ public sealed class LocalUsernameLoginTests
     }
 
     [Fact]
-    public async Task Login_UsesUsernameOnly_AndAllowsUnconfirmedEmail()
+    public async Task ChangingPasswordForUnconfirmedUser_KeepsTheUserAuthenticated()
     {
         var builder = WebApplication.CreateBuilder();
         var databaseName = Guid.NewGuid().ToString();
@@ -131,6 +239,7 @@ public sealed class LocalUsernameLoginTests
             options.UseInMemoryDatabase(databaseName)
         );
         builder.Services.AddDataProtection();
+        builder.Services.AddAuthorization();
         builder.Services.AddBudgetBoardAuthentication();
         builder
             .Services.AddIdentityCore<ApplicationUser>(options =>
@@ -160,6 +269,7 @@ public sealed class LocalUsernameLoginTests
             }
         );
         app.UseAuthentication();
+        app.UseAuthorization();
         app.Urls.Add("http://127.0.0.1:0");
 
         using var scope = app.Services.CreateScope();
@@ -202,6 +312,135 @@ public sealed class LocalUsernameLoginTests
                 "response body was {0}",
                 await usernameLogin.Content.ReadAsStringAsync()
             );
+
+        var passwordChangeResponse = await client.PostAsJsonAsync(
+            "/api/manage/info",
+            new { oldPassword = "password", newPassword = "updated-password" }
+        );
+        passwordChangeResponse
+            .StatusCode.Should()
+            .Be(
+                HttpStatusCode.OK,
+                "response body was {0}",
+                await passwordChangeResponse.Content.ReadAsStringAsync()
+            );
+        (await client.GetAsync("/api/manage/info")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using var verificationScope = app.Services.CreateScope();
+        var verificationUserManager =
+            verificationScope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var updatedUser = await verificationUserManager.FindByNameAsync("local-user");
+        updatedUser.Should().NotBeNull();
+        updatedUser!.EmailConfirmed.Should().BeFalse();
+        (
+            await verificationUserManager.CheckPasswordAsync(updatedUser, "updated-password")
+        ).Should().BeTrue();
+        (
+            await verificationUserManager.CheckPasswordAsync(updatedUser, "password")
+        ).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task DisablingTwoFactorAuthentication_KeepsTheUserAuthenticated()
+    {
+        var builder = WebApplication.CreateBuilder();
+        var databaseName = Guid.NewGuid().ToString();
+        builder.Services.AddDbContext<UserDataContext>(options =>
+            options.UseInMemoryDatabase(databaseName)
+        );
+        builder.Services.AddDataProtection();
+        builder.Services.AddAuthorization();
+        builder.Services.AddBudgetBoardAuthentication();
+        builder
+            .Services.AddIdentityCore<ApplicationUser>(options =>
+            {
+                options.Password.RequiredLength = 3;
+                options.Password.RequiredUniqueChars = 0;
+                options.Password.RequireNonAlphanumeric = false;
+                options.Password.RequireDigit = false;
+                options.Password.RequireUppercase = false;
+                options.Password.RequireLowercase = false;
+                options.SignIn.RequireConfirmedAccount = false;
+                options.SignIn.RequireConfirmedEmail = false;
+            })
+            .AddEntityFrameworkStores<UserDataContext>()
+            .AddApiEndpoints();
+        builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton(Mock.Of<IEmailSender<ApplicationUser>>());
+        builder.Services.AddSingleton(TestHelper.CreateMockLocalizer<ApiResponseStrings>());
+        builder.Services.AddSingleton(TestHelper.CreateMockLocalizer<ApiLogStrings>());
+
+        await using var app = builder.Build();
+        app.MyMapIdentityApi<ApplicationUser>(
+            new IdentityApiEndpointRouteBuilderOptions
+            {
+                ExcludeForgotPasswordPost = true,
+                ExcludeResetPasswordPost = true,
+            }
+        );
+        app.MapGet(
+            "/test/sign-in",
+            async (HttpContext context, UserManager<ApplicationUser> userManager) =>
+            {
+                var user = await userManager.FindByNameAsync("local-user");
+                var claims = new List<Claim>
+                {
+                    new(ClaimTypes.NameIdentifier, user!.Id.ToString()),
+                    new(ClaimTypes.Name, user.UserName!),
+                    new(
+                        new IdentityOptions().ClaimsIdentity.SecurityStampClaimType,
+                        await userManager.GetSecurityStampAsync(user)
+                    ),
+                };
+                var identity = new ClaimsIdentity(claims, IdentityConstants.ApplicationScheme);
+                await context.SignInAsync(
+                    IdentityConstants.ApplicationScheme,
+                    new ClaimsPrincipal(identity),
+                    new AuthenticationProperties { IsPersistent = true }
+                );
+                return TypedResults.Ok();
+            }
+        );
+        app.UseAuthentication();
+        app.UseAuthorization();
+        app.Urls.Add("http://127.0.0.1:0");
+
+        using (var scope = app.Services.CreateScope())
+        {
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var user = new ApplicationUser { UserName = "local-user" };
+            (await userManager.CreateAsync(user, "password")).Succeeded.Should().BeTrue();
+            (await userManager.SetTwoFactorEnabledAsync(user, true)).Succeeded.Should().BeTrue();
+        }
+
+        await app.StartAsync();
+        var server = app.Services.GetRequiredService<IServer>();
+        var serverAddress = server.Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+        var cookieContainer = new CookieContainer();
+        using var handler = new HttpClientHandler { CookieContainer = cookieContainer };
+        using var client = new HttpClient(handler) { BaseAddress = new Uri(serverAddress) };
+
+        (await client.GetAsync("/test/sign-in")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await client.GetAsync("/api/manage/info")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var disableTwoFactorResponse = await client.PostAsJsonAsync(
+            "/api/manage/2fa",
+            new { enable = false }
+        );
+        disableTwoFactorResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using (var verificationScope = app.Services.CreateScope())
+        {
+            var userManager =
+                verificationScope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var updatedUser = await userManager.FindByNameAsync("local-user");
+            updatedUser.Should().NotBeNull();
+            (await userManager.GetTwoFactorEnabledAsync(updatedUser!)).Should().BeFalse();
+        }
+
+        (await client.GetAsync("/api/manage/info"))
+            .StatusCode.Should()
+            .Be(HttpStatusCode.OK);
     }
 
     [Fact]
@@ -348,7 +587,6 @@ public sealed class LocalUsernameLoginTests
                 options.Password.RequireDigit = false;
                 options.Password.RequireUppercase = false;
                 options.Password.RequireLowercase = false;
-                options.Lockout.AllowedForNewUsers = true;
                 options.Lockout.MaxFailedAccessAttempts = 1;
                 options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(5);
                 options.SignIn.RequireConfirmedEmail = false;
@@ -383,6 +621,7 @@ public sealed class LocalUsernameLoginTests
                 Email = "locked-user@example.com",
             };
             (await userManager.CreateAsync(user, "password")).Succeeded.Should().BeTrue();
+            user.LockoutEnabled.Should().BeTrue();
         }
 
         await app.StartAsync();

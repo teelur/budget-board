@@ -28,12 +28,20 @@ export const useRegisterMutation = () => {
         },
       }),
     onSuccess: async (res: AxiosResponse) => {
+      const registrationResponse = res.data as RegisterResponse;
+      const confirmationEmailFailed =
+        registrationResponse.emailConfirmationRequired &&
+        !registrationResponse.emailConfirmationSent;
       showNotification({
-        type: NotificationType.Success,
+        type: confirmationEmailFailed
+          ? NotificationType.Warning
+          : NotificationType.Success,
         message: `${t("account_created_message")}${
-          (res.data as RegisterResponse).emailConfirmationRequired
-            ? t("account_created_check_your_email_message")
-            : ""
+          confirmationEmailFailed
+            ? t("account_created_confirmation_email_failed_message")
+            : registrationResponse.emailConfirmationRequired
+              ? t("account_created_check_your_email_message")
+              : ""
         }`,
       });
     },
