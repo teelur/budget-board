@@ -110,10 +110,10 @@
         <value>An error occurred while validating the ID token.</value>
     </data>
     <data name="LocalRegistrationConfirmationEmailFailedLog" xml:space="preserve">
-        <value>Failed to send confirmation email after {0} ms due to {1}: {2}</value>
+        <value>Confirmation email could not be sent.</value>
     </data>
     <data name="LocalRegistrationConfirmationEmailPendingLog" xml:space="preserve">
-        <value>Confirmation email is still pending after {0} ms; waiting for it to finish before responding.</value>
+        <value>Confirmation email is taking longer than expected; waiting for it to finish.</value>
     </data>
     <data name="LocalRegistrationDefaultWidgetSeedingFailedLog" xml:space="preserve">
         <value>Failed to seed default widget settings for locally registered user {0}. Error: {1}</value>

@@ -273,7 +273,6 @@ public static class IdentityApiEndpointRouteBuilderExtensions
                     {
                         var logger = sp.GetRequiredService<ILoggerFactory>()
                             .CreateLogger("IdentityApiEndpointRouteBuilderExtensions");
-                        var sendStartedAt = Stopwatch.GetTimestamp();
                         var emailSendTimeout = TimeSpan.FromSeconds(3);
                         try
                         {
@@ -293,10 +292,7 @@ public static class IdentityApiEndpointRouteBuilderExtensions
                                 {
                                     logger.LogWarning(
                                         "{LogMessage}",
-                                        logLocalizer[
-                                            "LocalRegistrationConfirmationEmailPendingLog",
-                                            (int)emailSendTimeout.TotalMilliseconds
-                                        ]
+                                        logLocalizer["LocalRegistrationConfirmationEmailPendingLog"]
                                     );
                                 }
 
@@ -308,16 +304,11 @@ public static class IdentityApiEndpointRouteBuilderExtensions
                                 registrationResponse.EmailConfirmationSent = true;
                             }
                         }
-                        catch (Exception exception)
+                        catch (Exception)
                         {
                             logger.LogWarning(
                                 "{LogMessage}",
-                                logLocalizer[
-                                    "LocalRegistrationConfirmationEmailFailedLog",
-                                    Stopwatch.GetElapsedTime(sendStartedAt).TotalMilliseconds,
-                                    exception.GetType().Name,
-                                    exception.GetBaseException().Message.ReplaceLineEndings(" ")
-                                ]
+                                logLocalizer["LocalRegistrationConfirmationEmailFailedLog"]
                             );
                         }
                     }
