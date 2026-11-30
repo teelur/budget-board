@@ -2,8 +2,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useAuth } from "~/providers/AuthProvider/AuthProvider";
 
 export type LoginData = {
-  identifier?: string;
-  email?: string;
+  username: string;
   password: string;
   rememberMe: boolean;
   twoFactorCode?: string;
@@ -19,8 +18,7 @@ export const useLoginMutation = () => {
         url: "/api/login",
         method: "POST",
         data: {
-          identifier: loginData.identifier,
-          email: loginData.email ?? loginData.identifier,
+          username: loginData.username,
           password: loginData.password,
           twoFactorCode: loginData.twoFactorCode,
           recoveryCode: loginData.recoveryCode,

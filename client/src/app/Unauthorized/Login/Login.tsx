@@ -1,4 +1,4 @@
-import { Stack, Group } from "@mantine/core";
+import { Group, Stack } from "@mantine/core";
 import {
   Alert,
   Button,
@@ -8,7 +8,7 @@ import {
   TextInput,
 } from "@teelur/budget-board-ui";
 import { Info } from "lucide-react";
-import { hasLength, isEmail, useField } from "@mantine/form";
+import { hasLength, useField } from "@mantine/form";
 import React from "react";
 import { LoginCardState } from "../Welcome";
 import { useAuth } from "~/providers/AuthProvider/AuthProvider";
@@ -21,11 +21,10 @@ import { useTranslation } from "react-i18next";
 import { OidcAuthFlows } from "~/models/oidc";
 import { useLoginMutation } from "~/hooks/mutations/auth/useLoginMutation";
 import { useResendConfirmationEmailMutation } from "~/hooks/mutations/auth/useResendConfirmationEmailMutation";
-import { useForgotPasswordMutation } from "~/hooks/mutations/auth/useForgotPasswordMutation";
 
 interface LoginProps {
   setLoginCardState: React.Dispatch<React.SetStateAction<LoginCardState>>;
-  setUserEmail: React.Dispatch<React.SetStateAction<string>>;
+  setUserName: React.Dispatch<React.SetStateAction<string>>;
   setUserPassword: React.Dispatch<React.SetStateAction<string>>;
   rememberMe: boolean;
   setRememberMe: React.Dispatch<React.SetStateAction<boolean>>;
@@ -33,11 +32,15 @@ interface LoginProps {
 
 const Login = (props: LoginProps): React.ReactNode => {
   const { t } = useTranslation();
-  const { setIsUserAuthenticated, startOidcLogin, oidcLoading } = useAuth();
+  const {
+    setIsUserAuthenticated,
+    startOidcLogin,
+    oidcLoading,
+    emailRecoveryEnabled,
+  } = useAuth();
   const queryClient = useQueryClient();
   const loginMutation = useLoginMutation();
   const resendConfirmationEmailMutation = useResendConfirmationEmailMutation();
-  const forgotPasswordMutation = useForgotPasswordMutation();
 
   const { envVariables } = getProjectEnvVariables();
 
@@ -47,9 +50,9 @@ const Login = (props: LoginProps): React.ReactNode => {
   const isOidcEnabled =
     envVariables.VITE_OIDC_ENABLED?.toLowerCase() === "true";
 
-  const identifierField = useField<string>({
+  const usernameField = useField<string>({
     initialValue: isDemoMode ? "demo@example.com" : "",
-    validate: hasLength({ min: 1 }, t("username_or_email_required_message")),
+    validate: hasLength({ min: 1 }, t("username_required_message")),
   });
 
   const passwordMinLength = 3;
@@ -64,19 +67,19 @@ const Login = (props: LoginProps): React.ReactNode => {
   });
 
   const doLogin = (): void => {
-    identifierField.validate();
+    usernameField.validate();
     passwordField.validate();
 
-    if (identifierField.error || passwordField.error) {
+    if (usernameField.error || passwordField.error) {
       return;
     }
 
-    const identifier = identifierField.getValue();
+    const username = usernameField.getValue();
     const password = passwordField.getValue();
 
     loginMutation.mutate(
       {
-        identifier,
+        username,
         password,
         rememberMe: props.rememberMe,
       },
@@ -84,7 +87,7 @@ const Login = (props: LoginProps): React.ReactNode => {
         onSuccess: (response) => {
           if (response.data === "RequiresTwoFactor") {
             props.setLoginCardState(LoginCardState.LoginWith2fa);
-            props.setUserEmail(identifier);
+            props.setUserName(username);
             props.setUserPassword(password);
             return;
           }
@@ -96,31 +99,7 @@ const Login = (props: LoginProps): React.ReactNode => {
 
           if (
             (axiosError.response?.data as any)?.detail ===
-            "EmailNotVerifiedError"
-          ) {
-            showNotification({
-              type: NotificationType.Error,
-              message: (
-                <Group gap="1rem" wrap="nowrap">
-                  <div>{t("login_account_not_verified_message")}</div>
-                  <Button
-                    variant="filled"
-                    color="primary"
-                    size="xs"
-                    loading={resendConfirmationEmailMutation.isPending}
-                    onClick={() =>
-                      resendConfirmationEmailMutation.mutate(identifier)
-                    }
-                  >
-                    {t("resend")}
-                  </Button>
-                </Group>
-              ),
-              autoClose: 10000,
-            });
-          } else if (
-            (axiosError.response?.data as any)?.detail ===
-            "InvalidEmailOrPasswordError"
+            "InvalidUsernameOrPasswordError"
           ) {
             showNotification({
               type: NotificationType.Error,
@@ -168,8 +147,8 @@ const Login = (props: LoginProps): React.ReactNode => {
             gap="0.75rem"
           >
             <TextInput
-              {...identifierField.getInputProps()}
-              label={t("username_or_email")}
+              {...usernameField.getInputProps()}
+              label={t("username")}
               w="100%"
             />
             <PasswordInput
@@ -187,43 +166,41 @@ const Login = (props: LoginProps): React.ReactNode => {
             >
               {t("login")}
             </Button>
-            <Group justify="center" w="100%">
-              <Button
-                variant="ghost"
-                color="primary"
-                size="compact-sm"
-                loading={forgotPasswordMutation.isPending}
-                onClick={() => {
-                  const email = identifierField.getValue().trim();
-                  if (email) {
-                    const emailError = isEmail(t("invalid_email_message"))(
-                      email,
-                    );
-                    if (emailError) {
-                      showNotification({
-                        type: NotificationType.Error,
-                        message: emailError,
-                      });
+            {emailRecoveryEnabled && (
+              <Group gap="0.25rem" w="100%">
+                <Button
+                  variant="ghost"
+                  color="primary"
+                  size="compact-sm"
+                  type="button"
+                  flex="1"
+                  onClick={() =>
+                    props.setLoginCardState(LoginCardState.RequestPasswordReset)
+                  }
+                >
+                  {t("reset_password")}
+                </Button>
+                <Button
+                  variant="ghost"
+                  color="primary"
+                  size="compact-sm"
+                  loading={resendConfirmationEmailMutation.isPending}
+                  type="button"
+                  flex="1"
+                  onClick={() => {
+                    usernameField.validate();
+                    const username = usernameField.getValue().trim();
+                    if (!username || usernameField.error) {
                       return;
                     }
 
-                    forgotPasswordMutation.mutate(email, {
-                      onSuccess: () => {
-                        props.setLoginCardState(LoginCardState.ResetPassword);
-                        props.setUserEmail(email);
-                      },
-                    });
-                  } else {
-                    showNotification({
-                      type: NotificationType.Error,
-                      message: t("reset_password_missing_email_message"),
-                    });
-                  }
-                }}
-              >
-                {t("reset_password")}
-              </Button>
-            </Group>
+                    resendConfirmationEmailMutation.mutate(username);
+                  }}
+                >
+                  {t("resend_confirmation_email")}
+                </Button>
+              </Group>
+            )}
           </Stack>
         </Card.Section>
       )}

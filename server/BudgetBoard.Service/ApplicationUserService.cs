@@ -92,6 +92,21 @@ public class ApplicationUserService(
                     string.Join(", ", result.Errors.Select(e => e.Description))
                 ]
             );
+
+            var loginAlreadyAssociatedErrorCode =
+                userManager.ErrorDescriber?.LoginAlreadyAssociated().Code
+                ?? nameof(IdentityErrorDescriber.LoginAlreadyAssociated);
+            if (
+                result.Errors.Any(error =>
+                    error.Code == loginAlreadyAssociatedErrorCode
+                )
+            )
+            {
+                throw new BudgetBoardServiceException(
+                    responseLocalizer["OidcLoginLinkedToAnotherUserError"]
+                );
+            }
+
             throw new BudgetBoardServiceException(responseLocalizer["AddOidcFailedError"]);
         }
 

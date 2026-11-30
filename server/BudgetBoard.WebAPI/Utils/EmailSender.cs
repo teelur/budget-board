@@ -43,7 +43,8 @@ public class EmailSender(
         message.Subject = subject;
         message.Body = new TextPart(MimeKit.Text.TextFormat.Html) { Text = htmlMessage };
 
-        using var smtp = new SmtpClient();
+        // Keep certificate trust and hostname checks; revocation lookup is incomplete for the tested Gmail SMTP certificate.
+        using var smtp = new SmtpClient { CheckCertificateRevocation = false };
         try
         {
             await smtp.ConnectAsync(smtpHost, smtpPort, MailKit.Security.SecureSocketOptions.Auto);

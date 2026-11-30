@@ -23,6 +23,7 @@ public class UserDataContext(DbContextOptions<UserDataContext> options)
 
     public DbSet<ApplicationUser> ApplicationUsers { get; set; }
     public DbSet<AuthenticationAdminAuditEvent> AuthenticationAdminAuditEvents { get; set; }
+    public DbSet<ConsumedExternalProvisioningNonce> ConsumedExternalProvisioningNonces { get; set; }
     public DbSet<Account> Accounts { get; set; }
     public DbSet<AccountType> AccountTypes { get; set; }
     public DbSet<Transaction> Transactions { get; set; }
@@ -109,6 +110,15 @@ public class UserDataContext(DbContextOptions<UserDataContext> options)
             audit.HasIndex(e => e.CreatedAt);
             audit.HasIndex(e => e.TargetUserId);
             audit.ToTable("AuthenticationAdminAuditEvent");
+        });
+
+        modelBuilder.Entity<ConsumedExternalProvisioningNonce>(nonce =>
+        {
+            nonce.HasKey(e => e.NonceHash).HasName("PK_ConsumedExternalProvisioningNonce");
+            nonce.Property(e => e.NonceHash).HasMaxLength(64).IsRequired();
+            nonce.Property(e => e.ExpiresAt).IsRequired();
+            nonce.HasIndex(e => e.ExpiresAt);
+            nonce.ToTable("ConsumedExternalProvisioningNonce");
         });
 
         modelBuilder.Entity<Account>(

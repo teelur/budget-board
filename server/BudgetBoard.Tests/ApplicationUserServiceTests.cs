@@ -37,6 +37,7 @@ public class ApplicationUserServiceTests
 
         // Assert
         result.Should().BeEquivalentTo(new ApplicationUserResponse(helper.demoUser, false, false));
+        result.Username.Should().Be(helper.demoUser.UserName);
     }
 
     [Fact]
@@ -283,6 +284,37 @@ public class ApplicationUserServiceTests
         await act.Should()
             .ThrowAsync<BudgetBoardServiceException>()
             .WithMessage("AddOidcFailedError");
+    }
+
+    [Fact]
+    public async Task ConnectOidcLoginAsync_WhenLoginIsLinkedToAnotherUser_ThrowsSpecificError()
+    {
+        var helper = new TestHelper();
+        var applicationUserService = new ApplicationUserService(
+            Mock.Of<ILogger<IApplicationUserService>>(),
+            helper.UserDataContext,
+            TestHelper.CreateMockLocalizer<ResponseStrings>(),
+            TestHelper.CreateMockLocalizer<LogStrings>()
+        );
+
+        var mockUserManager = MockUserManager(
+            helper.demoUser,
+            [new("local", "localUserId", "local")],
+            addLoginResult: IdentityResult.Failed(
+                new IdentityErrorDescriber().LoginAlreadyAssociated()
+            )
+        );
+
+        Func<Task> act = async () =>
+            await applicationUserService.ConnectOidcLoginAsync(
+                helper.demoUser.Id,
+                "oidc-provider-user-123",
+                mockUserManager.Object
+            );
+
+        await act.Should()
+            .ThrowAsync<BudgetBoardServiceException>()
+            .WithMessage("OidcLoginLinkedToAnotherUserError");
     }
 
     [Fact]

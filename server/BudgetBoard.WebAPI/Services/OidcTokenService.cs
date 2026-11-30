@@ -262,7 +262,7 @@ public class OidcTokenService(
                 out SecurityToken validatedToken
             );
 
-            // Ensure we have the required claims for user provisioning
+            // The provider subject is the external identity; email is only optional recovery data.
             var subClaim = principal.FindFirst(c =>
                 c.Type == "sub" || c.Type == ClaimTypes.NameIdentifier
             );
@@ -270,9 +270,9 @@ public class OidcTokenService(
                 c.Type == "email" || c.Type == ClaimTypes.Email
             );
 
-            if (subClaim == null || emailClaim == null)
+            if (subClaim is null || string.IsNullOrWhiteSpace(subClaim.Value))
             {
-                _logger.LogError("{LogMessage}", _logLocalizer["OidcRequiredClaimsMissingLog"]);
+                _logger.LogError("{LogMessage}", _logLocalizer["OidcSubjectClaimMissingLog"]);
                 return null;
             }
 
@@ -283,7 +283,11 @@ public class OidcTokenService(
                 identity.AddClaim(new Claim(ClaimTypes.NameIdentifier, subClaim.Value));
             }
 
-            if (!principal.HasClaim(c => c.Type == ClaimTypes.Email))
+            if (
+                emailClaim is not null
+                && !string.IsNullOrWhiteSpace(emailClaim.Value)
+                && !principal.HasClaim(c => c.Type == ClaimTypes.Email)
+            )
             {
                 identity.AddClaim(new Claim(ClaimTypes.Email, emailClaim.Value));
             }

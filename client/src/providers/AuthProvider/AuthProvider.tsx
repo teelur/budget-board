@@ -13,6 +13,7 @@ import { useTranslation } from "react-i18next";
 export interface AuthContextValue {
   isUserAuthenticated: boolean;
   setIsUserAuthenticated: (isLoggedIn: boolean) => void;
+  emailRecoveryEnabled: boolean;
   loading: boolean;
   request: ({ ...options }) => Promise<AxiosResponse>;
   startOidcLogin?: (rememberMe: boolean, flow?: OidcAuthFlow) => void;
@@ -22,6 +23,7 @@ export interface AuthContextValue {
 export const AuthContext = createContext<AuthContextValue>({
   isUserAuthenticated: false,
   setIsUserAuthenticated: () => {},
+  emailRecoveryEnabled: false,
   loading: false,
   request: async () => {
     return {} as AxiosResponse;
@@ -38,6 +40,8 @@ export const AuthProvider = ({
   const cachedAuth = localStorage.getItem("isAuthenticated") === "true";
   const [isUserAuthenticated, setIsUserAuthenticated] =
     useState<boolean>(cachedAuth);
+  const [emailRecoveryEnabled, setEmailRecoveryEnabled] =
+    useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
   const [oidcLoading, setOidcLoading] = useState<boolean>(false);
 
@@ -80,10 +84,12 @@ export const AuthProvider = ({
     })
       .then((res: AxiosResponse) => {
         const authed = res.data?.isAuthenticated ?? false;
+        setEmailRecoveryEnabled(res.data?.emailRecoveryEnabled ?? false);
         localStorage.setItem("isAuthenticated", String(authed));
         setIsUserAuthenticated(authed);
       })
       .catch(() => {
+        setEmailRecoveryEnabled(false);
         showNotification({
           message: t("failed_to_check_authentication_status"),
           type: NotificationType.Error,
@@ -172,6 +178,7 @@ export const AuthProvider = ({
   const authValue: AuthContextValue = {
     isUserAuthenticated,
     setIsUserAuthenticated,
+    emailRecoveryEnabled,
     loading,
     request,
     startOidcLogin,

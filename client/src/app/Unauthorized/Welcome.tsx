@@ -4,6 +4,7 @@ import { Stack, Group, useComputedColorScheme } from "@mantine/core";
 import Register from "./Register/Register";
 import Login from "./Login/Login";
 import ResetPassword from "./ResetPassword/ResetPassword";
+import RequestPasswordReset from "./RequestPasswordReset/RequestPasswordReset";
 import LoginWith2fa from "./LoginWith2fa/LoginWith2fa";
 import LoginWithRecovery from "./LoginWithRecovery/LoginWithRecovery";
 import { getProjectEnvVariables } from "~/shared/projectEnvVariables";
@@ -20,6 +21,7 @@ export enum LoginCardState {
   Login,
   LoginWith2fa,
   LoginWithRecovery,
+  RequestPasswordReset,
   ResetPassword,
   Register,
 }
@@ -28,7 +30,8 @@ const Welcome = (): React.ReactNode => {
   const [loginCardState, setLoginCardState] = React.useState<LoginCardState>(
     LoginCardState.Login,
   );
-  const [userEmail, setUserEmail] = React.useState<string>("");
+  const [userName, setUserName] = React.useState<string>("");
+  const [recoveryEmail, setRecoveryEmail] = React.useState<string>("");
   const [userPassword, setUserPassword] = React.useState<string>("");
   const [rememberMe, setRememberMe] = React.useState<boolean>(false);
 
@@ -44,7 +47,7 @@ const Welcome = (): React.ReactNode => {
         return (
           <Login
             setLoginCardState={setLoginCardState}
-            setUserEmail={setUserEmail}
+            setUserName={setUserName}
             setUserPassword={setUserPassword}
             rememberMe={rememberMe}
             setRememberMe={setRememberMe}
@@ -54,7 +57,7 @@ const Welcome = (): React.ReactNode => {
         return (
           <LoginWith2fa
             setLoginCardState={setLoginCardState}
-            userEmail={userEmail}
+            userName={userName}
             userPassword={userPassword}
             rememberMe={rememberMe}
           />
@@ -63,7 +66,7 @@ const Welcome = (): React.ReactNode => {
         return (
           <LoginWithRecovery
             setLoginCardState={setLoginCardState}
-            userEmail={userEmail}
+            userName={userName}
             userPassword={userPassword}
             rememberMe={rememberMe}
           />
@@ -72,7 +75,14 @@ const Welcome = (): React.ReactNode => {
         return (
           <ResetPassword
             setLoginCardState={setLoginCardState}
-            email={userEmail}
+            email={recoveryEmail}
+          />
+        );
+      case LoginCardState.RequestPasswordReset:
+        return (
+          <RequestPasswordReset
+            setLoginCardState={setLoginCardState}
+            setRecoveryEmail={setRecoveryEmail}
           />
         );
       case LoginCardState.Register:
