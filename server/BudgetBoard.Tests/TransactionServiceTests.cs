@@ -153,6 +153,66 @@ public class TransactionServiceTests
     }
 
     [Fact]
+    public async Task CreateTransactionAsync_WhenTransactionIsFutureDated_ShouldUpdateOnlyFutureBalances()
+    {
+        // Arrange
+        var helper = new TestHelper();
+        var today = new DateOnly(2026, 11, 30);
+        var transactionDate = today.AddDays(2);
+        var laterDate = today.AddDays(5);
+
+        var transactionService = new TransactionService(
+            Mock.Of<ILogger<ITransactionService>>(),
+            helper.UserDataContext,
+            Mock.Of<INowProvider>(),
+            Mock.Of<IAutomaticTransactionCategorizerService>(),
+            TestHelper.CreateMockLocalizer<ResponseStrings>(),
+            TestHelper.CreateMockLocalizer<LogStrings>(),
+            CreateTagService(helper),
+            Mock.Of<IRecurringRuleService>()
+        );
+
+        var account = new AccountFaker(helper.demoUser.Id).Generate();
+        account.Source = AccountSource.Manual;
+        account.Balances =
+        [
+            new Balance { AccountID = account.ID, Date = today, Amount = 500 },
+            new Balance { AccountID = account.ID, Date = laterDate, Amount = 700 },
+        ];
+        helper.UserDataContext.Accounts.Add(account);
+        helper.UserDataContext.SaveChanges();
+
+        var transaction = new TransactionCreateRequest
+        {
+            Amount = -75,
+            Date = transactionDate,
+            Category = "TestCategory",
+            Subcategory = "TestSubcategory",
+            MerchantName = "TestMerchant",
+            AccountID = account.ID,
+        };
+
+        // Act
+        await transactionService.CreateTransactionAsync(helper.demoUser.Id, transaction);
+
+        // Assert
+        helper
+            .UserDataContext.Balances.Single(b => b.AccountID == account.ID && b.Date == today)
+            .Amount.Should()
+            .Be(500);
+        helper
+            .UserDataContext.Balances.Single(b =>
+                b.AccountID == account.ID && b.Date == transactionDate
+            )
+            .Amount.Should()
+            .Be(425);
+        helper
+            .UserDataContext.Balances.Single(b => b.AccountID == account.ID && b.Date == laterDate)
+            .Amount.Should()
+            .Be(625);
+    }
+
+    [Fact]
     public async Task CreateTransactionAsync_WhenNewTransactionIsNotLatest_ShouldUpdateAllSubsequentBalances()
     {
         // Arrange

@@ -76,7 +76,7 @@ public class GoalResponse : IGoalResponse
     public IEnumerable<IAccountResponse> Accounts { get; set; } = [];
     public Guid UserID { get; set; } = Guid.NewGuid();
 
-    public GoalResponse(Goal goal)
+    public GoalResponse(Goal goal, DateOnly asOfDate)
     {
         ID = goal.ID;
         Name = goal.Name;
@@ -90,7 +90,7 @@ public class GoalResponse : IGoalResponse
         InterestRate = null;
         Completed = goal.Completed;
         PercentComplete = 0.0M;
-        Accounts = goal.Accounts.Select(a => new AccountResponse(a));
+        Accounts = goal.Accounts.Select(a => new AccountResponse(a, asOfDate));
         UserID = goal.UserID;
     }
 }
