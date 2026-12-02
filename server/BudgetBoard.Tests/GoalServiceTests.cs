@@ -50,11 +50,16 @@ public class GoalServiceTests
             var olderBalance = balanceFaker.Generate();
             olderBalance.AccountID = account.ID;
             olderBalance.Date = aMonthAgo;
+
+            var futureBalance = balanceFaker.Generate();
+            futureBalance.AccountID = account.ID;
+            futureBalance.Date = today.AddDays(1);
+            futureBalance.Amount = latestBalance.Amount + 1000;
             account.Balances.Add(latestBalance);
             account.Balances.Add(olderBalance);
+            account.Balances.Add(futureBalance);
 
-            helper.UserDataContext.Balances.Add(latestBalance);
-            helper.UserDataContext.Balances.Add(olderBalance);
+            helper.UserDataContext.Balances.AddRange(latestBalance, olderBalance, futureBalance);
         }
 
         helper.UserDataContext.Accounts.AddRange(accounts);
@@ -485,7 +490,8 @@ public class GoalServiceTests
         readGoal.IsMonthlyContributionEditable.Should().Be(false);
         readGoal.InterestRate.Should().Be(0);
         readGoal.Completed.Should().Be(goal.Completed);
-        readGoal.Accounts.Should().BeEquivalentTo(accounts.Select(a => new AccountResponse(a)));
+        readGoal.Accounts.Should()
+            .BeEquivalentTo(accounts.Select(a => new AccountResponse(a, fakeNowProvider.Today)));
         readGoal.UserID.Should().Be(goal.UserID);
     }
 
@@ -523,10 +529,15 @@ public class GoalServiceTests
 
         var balance0 = balanceFaker.Generate();
         balance0.Amount = balance;
+        balance0.Date = fakeNowProvider.Today;
 
-        account.Balances = [balance0];
+        var futureBalance = balanceFaker.Generate();
+        futureBalance.Amount = balance + 100000;
+        futureBalance.Date = fakeNowProvider.Today.AddDays(1);
 
-        helper.UserDataContext.Balances.Add(balance0);
+        account.Balances = [balance0, futureBalance];
+
+        helper.UserDataContext.Balances.AddRange(balance0, futureBalance);
         helper.UserDataContext.Accounts.Add(account);
 
         var goalFaker = new GoalFaker(helper.demoUser.Id);
@@ -591,10 +602,15 @@ public class GoalServiceTests
 
         var balance0 = balanceFaker.Generate();
         balance0.Amount = balance;
+        balance0.Date = fakeNowProvider.Today;
 
-        account.Balances = [balance0];
+        var futureBalance = balanceFaker.Generate();
+        futureBalance.Amount = balance + 100000;
+        futureBalance.Date = fakeNowProvider.Today.AddDays(1);
 
-        helper.UserDataContext.Balances.Add(balance0);
+        account.Balances = [balance0, futureBalance];
+
+        helper.UserDataContext.Balances.AddRange(balance0, futureBalance);
         helper.UserDataContext.Accounts.Add(account);
 
         var goalFaker = new GoalFaker(helper.demoUser.Id);
@@ -621,7 +637,7 @@ public class GoalServiceTests
     {
         // Arrange
         var helper = new TestHelper();
-        var fakeNowProvider = CreateNowProviderMock();
+        var fakeNowProvider = CreateNowProviderMock(new DateTime(2026, 11, 15));
         var goalService = new GoalService(
             Mock.Of<ILogger<IGoalService>>(),
             helper.UserDataContext,
@@ -640,6 +656,11 @@ public class GoalServiceTests
         transaction.Date = fakeNowProvider.Today;
         transaction.Amount = 3000;
 
+        var futureTransaction = transactionFaker.Generate();
+        futureTransaction.AccountID = account.ID;
+        futureTransaction.Date = fakeNowProvider.Today.AddDays(1);
+        futureTransaction.Amount = 4000;
+
         var otherMonthTransaction = transactionFaker.Generate();
         otherMonthTransaction.AccountID = account.ID;
         otherMonthTransaction.Date = fakeNowProvider.Today.AddMonths(-1);
@@ -651,10 +672,12 @@ public class GoalServiceTests
         otherYearTransaction.Amount = 1000;
 
         account.Transactions.Add(transaction);
+        account.Transactions.Add(futureTransaction);
         account.Transactions.Add(otherMonthTransaction);
         account.Transactions.Add(otherYearTransaction);
 
         helper.UserDataContext.Transactions.Add(transaction);
+        helper.UserDataContext.Transactions.Add(futureTransaction);
         helper.UserDataContext.Transactions.Add(otherMonthTransaction);
         helper.UserDataContext.Transactions.Add(otherYearTransaction);
 
@@ -663,9 +686,13 @@ public class GoalServiceTests
         balance0.Amount = 30000;
         balance0.Date = fakeNowProvider.Today;
 
-        account.Balances = [balance0];
+        var futureBalance = balanceFaker.Generate();
+        futureBalance.Amount = 40000;
+        futureBalance.Date = fakeNowProvider.Today.AddDays(1);
 
-        helper.UserDataContext.Balances.Add(balance0);
+        account.Balances = [balance0, futureBalance];
+
+        helper.UserDataContext.Balances.AddRange(balance0, futureBalance);
         helper.UserDataContext.Accounts.Add(account);
 
         var goalFaker = new GoalFaker(helper.demoUser.Id);
@@ -686,6 +713,61 @@ public class GoalServiceTests
         // Assert
         result.Single().MonthlyContributionProgress.Should().BeApproximately(3000, 1);
         result.Single().PercentComplete.Should().BeApproximately(40.0M, 0.01M);
+        result
+            .Single()
+            .CompleteDate.Should()
+            .Be(new DateOnly(fakeNowProvider.Today.Year, fakeNowProvider.Today.Month, 1).AddMonths(4));
+        result.Single().Accounts.Single().CurrentBalance.Should().Be(30000);
+        result.Single().Accounts.Single().BalanceDate.Should().Be(fakeNowProvider.Today);
+    }
+
+    [Fact]
+    public async Task ReadGoalsAsync_WhenFutureBalanceIsLatest_ShouldUseTodayBalancesForInterestRate()
+    {
+        // Arrange
+        var helper = new TestHelper();
+        var fakeNowProvider = CreateNowProviderMock(new DateTime(2026, 11, 15));
+        var goalService = CreateGoalService(
+            helper.UserDataContext,
+            fakeNowProvider,
+            Mock.Of<INotificationDispatcher>()
+        );
+        var today = fakeNowProvider.Today;
+
+        var accountFaker = new AccountFaker(helper.demoUser.Id);
+        var firstAccount = accountFaker.Generate();
+        firstAccount.InterestRate = 0.1M;
+        firstAccount.Balances.Add(
+            new Balance { AccountID = firstAccount.ID, Date = today, Amount = 1000 }
+        );
+        firstAccount.Balances.Add(
+            new Balance { AccountID = firstAccount.ID, Date = today.AddDays(1), Amount = 100000 }
+        );
+
+        var secondAccount = accountFaker.Generate();
+        secondAccount.InterestRate = 0.2M;
+        secondAccount.Balances.Add(
+            new Balance { AccountID = secondAccount.ID, Date = today, Amount = 1000 }
+        );
+        helper.UserDataContext.Accounts.AddRange(firstAccount, secondAccount);
+        helper.UserDataContext.Balances.AddRange(
+            firstAccount.Balances.Concat(secondAccount.Balances)
+        );
+
+        var goal = new GoalFaker(helper.demoUser.Id).Generate();
+        goal.Accounts = [firstAccount, secondAccount];
+        goal.Amount = 100000;
+        goal.InitialAmount = 0;
+        goal.CompleteDate = today.AddYears(1);
+        goal.MonthlyContribution = null;
+        helper.UserDataContext.Goals.Add(goal);
+        helper.UserDataContext.SaveChanges();
+
+        // Act
+        var result = await goalService.ReadGoalsAsync(helper.demoUser.Id, true);
+
+        // Assert
+        result.Single().InterestRate.Should().BeApproximately(0.15M, 0.0001M);
     }
 
     [Fact]
@@ -1840,9 +1922,17 @@ public class GoalServiceTests
         var newBalance = balanceFaker.Generate();
         newBalance.Amount = 5000;
         newBalance.Date = new DateOnly(fakeNowProvider.Today.Year, fakeNowProvider.Today.Month, 1);
-        accounts.Single(a => a.ID == newBalance.AccountID).Balances.Add(newBalance);
+        var balanceAccount = accounts.Single(a => a.ID == newBalance.AccountID);
+        balanceAccount.Balances.Add(newBalance);
+
+        var futureBalance = balanceFaker.Generate();
+        futureBalance.AccountID = balanceAccount.ID;
+        futureBalance.Amount = 11000;
+        futureBalance.Date = fakeNowProvider.Today.AddDays(1);
+        balanceAccount.Balances.Add(futureBalance);
 
         helper.UserDataContext.Accounts.AddRange(accounts);
+        helper.UserDataContext.Balances.Add(futureBalance);
 
         var goalFaker = new GoalFaker(helper.demoUser.Id);
 
