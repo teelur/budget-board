@@ -23,6 +23,7 @@ public class GoalService(
     public async Task CreateGoalAsync(Guid userGuid, IGoalCreateRequest request)
     {
         var userData = await GetCurrentUserAsync(userGuid);
+        var today = nowProvider.Today;
 
         if (
             (request.MonthlyContribution == 0 || !request.MonthlyContribution.HasValue)
@@ -43,7 +44,7 @@ public class GoalService(
             );
         }
 
-        if (request.CompleteDate.HasValue && request.CompleteDate.Value < nowProvider.Today)
+        if (request.CompleteDate.HasValue && request.CompleteDate.Value < today)
         {
             logger.LogError("{LogMessage}", logLocalizer["GoalCreatePastDateLog"]);
             throw new BudgetBoardServiceException(responseLocalizer["GoalCreateInPastError"]);
@@ -69,7 +70,7 @@ public class GoalService(
             }
 
             runningBalance +=
-                account.Balances.OrderByDescending(b => b.Date).FirstOrDefault()?.Amount ?? 0;
+                AccountBalanceHelpers.GetLatestBalanceOnOrBefore(account, today)?.Amount ?? 0;
             accounts.Add(account);
         }
 
@@ -95,25 +96,31 @@ public class GoalService(
     )
     {
         var userData = await GetCurrentUserAsync(userGuid);
+        var today = nowProvider.Today;
 
         var goalsResponse = new List<IGoalResponse>();
         var goals = userData.Goals.ToList();
         foreach (var goal in goals)
         {
             goalsResponse.Add(
-                new GoalResponse(goal)
+                new GoalResponse(goal, today)
                 {
-                    CompleteDate = EstimateGoalCompleteDate(goal, includeInterest),
+                    CompleteDate = EstimateGoalCompleteDate(goal, today, includeInterest),
                     // Have to manually set this, since we override the CompleteDate in the constructor.
                     IsCompleteDateEditable = goal.CompleteDate != null,
-                    MonthlyContribution = EstimateGoalMonthlyContribution(goal, includeInterest),
+                    MonthlyContribution = EstimateGoalMonthlyContribution(
+                        goal,
+                        today,
+                        includeInterest
+                    ),
                     // Have to manually set this, since we override the MonthlyContribution in the constructor.
                     IsMonthlyContributionEditable = goal.MonthlyContribution != null,
                     MonthlyContributionProgress = GetGoalMonthlyContributionProgress(
-                        goal.Accounts.SelectMany(a => a.Transactions)
+                        goal.Accounts.SelectMany(a => a.Transactions),
+                        today
                     ),
-                    InterestRate = CalculateAverageInterestRate(goal),
-                    PercentComplete = CalculatePercentComplete(goal),
+                    InterestRate = CalculateAverageInterestRate(goal, today),
+                    PercentComplete = CalculatePercentComplete(goal, today),
                 }
             );
         }
@@ -234,6 +241,7 @@ public class GoalService(
     public async Task CompleteEligibleGoalsAsync(Guid userGuid)
     {
         var userData = await GetCurrentUserAsync(userGuid);
+        var today = nowProvider.Today;
 
         var goals = userData.Goals.ToList();
         foreach (var goal in goals)
@@ -242,12 +250,12 @@ public class GoalService(
             if (goal.Completed.HasValue)
                 continue;
 
-            var percentComplete = CalculatePercentComplete(goal);
+            var percentComplete = CalculatePercentComplete(goal, today);
 
             // Complete the goal if it's 100% complete
             if (percentComplete >= 100.0M)
             {
-                var completedDate = nowProvider.Today;
+                var completedDate = today;
                 if (await TryCompleteGoalAsync(userGuid, goal, completedDate))
                 {
                     await NotifyGoalReachedAsync(userGuid, goal);
@@ -347,7 +355,11 @@ public class GoalService(
         return goal;
     }
 
-    private DateOnly EstimateGoalCompleteDate(Goal goal, bool includeInterest = false)
+    private DateOnly EstimateGoalCompleteDate(
+        Goal goal,
+        DateOnly asOfDate,
+        bool includeInterest = false
+    )
     {
         if (goal.CompleteDate.HasValue)
         {
@@ -362,7 +374,7 @@ public class GoalService(
         }
 
         decimal totalBalance = goal.Accounts.Sum(a =>
-            a.Balances.OrderByDescending(b => b.Date).FirstOrDefault()?.Amount ?? 0
+            AccountBalanceHelpers.GetLatestBalanceOnOrBefore(a, asOfDate)?.Amount ?? 0
         );
         decimal amountLeft;
         if (goal.InitialAmount < 0)
@@ -384,7 +396,7 @@ public class GoalService(
 
         if (includeInterest)
         {
-            var monthlyInterestRate = CalculateAverageInterestRate(goal) / 12;
+            var monthlyInterestRate = CalculateAverageInterestRate(goal, asOfDate) / 12;
             double numberOfMonthsLeftWithInterest = (double)numberOfMonthsLeftWithoutInterest;
             if (monthlyInterestRate > 0)
             {
@@ -422,17 +434,21 @@ public class GoalService(
                 }
             }
 
-            return new DateOnly(nowProvider.Today.Year, nowProvider.Today.Month, 1).AddMonths(
+            return new DateOnly(asOfDate.Year, asOfDate.Month, 1).AddMonths(
                 (int)numberOfMonthsLeftWithInterest
             );
         }
 
-        return new DateOnly(nowProvider.Today.Year, nowProvider.Today.Month, 1).AddMonths(
+        return new DateOnly(asOfDate.Year, asOfDate.Month, 1).AddMonths(
             (int)numberOfMonthsLeftWithoutInterest
         );
     }
 
-    private decimal EstimateGoalMonthlyContribution(Goal goal, bool includeInterest = false)
+    private decimal EstimateGoalMonthlyContribution(
+        Goal goal,
+        DateOnly asOfDate,
+        bool includeInterest = false
+    )
     {
         if (goal.MonthlyContribution.HasValue)
         {
@@ -447,7 +463,7 @@ public class GoalService(
         }
 
         decimal totalBalance = goal.Accounts.Sum(a =>
-            a.Balances.OrderByDescending(b => b.Date).FirstOrDefault()?.Amount ?? 0
+            AccountBalanceHelpers.GetLatestBalanceOnOrBefore(a, asOfDate)?.Amount ?? 0
         );
         decimal amountLeft;
         if (goal.Amount == 0)
@@ -464,8 +480,8 @@ public class GoalService(
         }
 
         var numberOfMonthsLeft =
-            (goal.CompleteDate.Value.Year - nowProvider.Today.Year) * 12
-            + (goal.CompleteDate.Value.Month - nowProvider.Today.Month);
+            (goal.CompleteDate.Value.Year - asOfDate.Year) * 12
+            + (goal.CompleteDate.Value.Month - asOfDate.Month);
 
         if (numberOfMonthsLeft <= 0)
         {
@@ -478,7 +494,7 @@ public class GoalService(
         // For now, we will just apply this to loans.
         if (includeInterest)
         {
-            var monthlyInterestRate = CalculateAverageInterestRate(goal) / 12;
+            var monthlyInterestRate = CalculateAverageInterestRate(goal, asOfDate) / 12;
             decimal monthlyPaymentsWithInterest = monthlyPaymentsWithoutInterest;
 
             if (monthlyInterestRate > 0)
@@ -529,7 +545,10 @@ public class GoalService(
         return monthlyPaymentsWithoutInterest;
     }
 
-    private decimal GetGoalMonthlyContributionProgress(IEnumerable<Transaction> transactions)
+    private static decimal GetGoalMonthlyContributionProgress(
+        IEnumerable<Transaction> transactions,
+        DateOnly asOfDate
+    )
     {
         if (!transactions.Any())
         {
@@ -538,29 +557,31 @@ public class GoalService(
 
         return transactions
             .Where(t =>
-                t.Date.Year == nowProvider.Today.Year && t.Date.Month == nowProvider.Today.Month
+                t.Date <= asOfDate
+                && t.Date.Year == asOfDate.Year
+                && t.Date.Month == asOfDate.Month
             )
             .Sum(t => t.Amount);
     }
 
-    private decimal CalculatePercentComplete(Goal goal)
+    private decimal CalculatePercentComplete(Goal goal, DateOnly asOfDate)
     {
         if (GoalProgressHelpers.GetEffectiveTargetAmount(goal) == 0)
         {
             logger.LogError("{LogMessage}", logLocalizer["GoalPercentCompleteZeroTargetAmountLog"]);
         }
 
-        return GoalProgressHelpers.CalculatePercentComplete(goal);
+        return GoalProgressHelpers.CalculatePercentComplete(goal, asOfDate);
     }
 
-    private static decimal CalculateAverageInterestRate(Goal goal)
+    private static decimal CalculateAverageInterestRate(Goal goal, DateOnly asOfDate)
     {
         var weightedInterestRates = new List<decimal>();
         var totalBalance = 0.0M;
 
         foreach (var account in goal.Accounts)
         {
-            var balance = account.Balances.OrderByDescending(b => b.Date).FirstOrDefault();
+            var balance = AccountBalanceHelpers.GetLatestBalanceOnOrBefore(account, asOfDate);
 
             if (balance == null || balance.Amount == 0)
                 continue;

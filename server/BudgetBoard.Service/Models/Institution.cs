@@ -56,13 +56,13 @@ public class InstitutionResponse : IInstitutionResponse
     public Guid UserID { get; set; } = Guid.NewGuid();
     public IEnumerable<IAccountResponse> Accounts { get; set; } = [];
 
-    public InstitutionResponse(Institution institution)
+    public InstitutionResponse(Institution institution, DateOnly asOfDate)
     {
         ID = institution.ID;
         Name = institution.Name;
         Index = institution.Index;
         Deleted = institution.Deleted;
         UserID = institution.UserID;
-        Accounts = institution.Accounts.Select(a => new AccountResponse(a));
+        Accounts = institution.Accounts.Select(a => new AccountResponse(a, asOfDate));
     }
 }

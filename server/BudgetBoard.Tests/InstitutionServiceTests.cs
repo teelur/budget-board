@@ -140,10 +140,13 @@ public class InstitutionServiceTests
     {
         // Arrange
         var helper = new TestHelper();
+        var today = new DateOnly(2026, 11, 30);
+        var nowProvider = new Mock<INowProvider>();
+        nowProvider.Setup(np => np.Today).Returns(today);
         var institutionService = new InstitutionService(
             Mock.Of<ILogger<IInstitutionService>>(),
             helper.UserDataContext,
-            Mock.Of<INowProvider>(),
+            nowProvider.Object,
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>()
         );
@@ -157,6 +160,11 @@ public class InstitutionServiceTests
 
         account1.InstitutionID = institution.ID;
         account2.InstitutionID = institution.ID;
+        account1.Balances =
+        [
+            new Balance { AccountID = account1.ID, Date = today, Amount = 150 },
+            new Balance { AccountID = account1.ID, Date = today.AddDays(1), Amount = 500 },
+        ];
 
         institution.Accounts = [account1, account2];
 
@@ -176,7 +184,7 @@ public class InstitutionServiceTests
         readInstitution.UserID.Should().Be(institution.UserID);
         readInstitution
             .Accounts.Should()
-            .BeEquivalentTo(institution.Accounts.Select(a => new AccountResponse(a)));
+            .BeEquivalentTo(institution.Accounts.Select(a => new AccountResponse(a, today)));
     }
     #endregion
 
