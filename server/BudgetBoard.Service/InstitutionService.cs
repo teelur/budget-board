@@ -34,7 +34,10 @@ public class InstitutionService(
     public async Task<IReadOnlyList<IInstitutionResponse>> ReadInstitutionsAsync(Guid userGuid)
     {
         var userData = await GetCurrentUserAsync(userGuid);
-        return userData.Institutions.Select(i => new InstitutionResponse(i)).ToList();
+        var today = nowProvider.Today;
+        return userData.Institutions
+            .Select(i => new InstitutionResponse(i, today))
+            .ToList();
     }
 
     /// <inheritdoc />
