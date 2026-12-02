@@ -137,12 +137,15 @@ public class AccountServiceTests()
     {
         // Arrange
         var helper = new TestHelper();
+        var today = new DateOnly(2026, 11, 30);
+        var nowProvider = new Mock<INowProvider>();
+        nowProvider.Setup(np => np.Today).Returns(today);
         var accountService = new AccountService(
             Mock.Of<ILogger<IAccountService>>(),
             helper.UserDataContext,
             Mock.Of<IInstitutionService>(),
             Mock.Of<ITransactionService>(),
-            Mock.Of<INowProvider>(),
+            nowProvider.Object,
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>()
         );
@@ -162,8 +165,67 @@ public class AccountServiceTests()
 
         // Assert
         result.Should().HaveCount(2);
-        result[0].Should().BeEquivalentTo(new AccountResponse(firstAccount));
-        result[1].Should().BeEquivalentTo(new AccountResponse(secondAccount));
+        result[0].Should().BeEquivalentTo(new AccountResponse(firstAccount, today));
+        result[1].Should().BeEquivalentTo(new AccountResponse(secondAccount, today));
+    }
+
+    [Fact]
+    public async Task ReadAccountsAsync_WhenFutureBalanceIsLatest_ShouldUseLatestBalanceThroughToday()
+    {
+        // Arrange
+        var helper = new TestHelper();
+        var today = new DateOnly(2026, 11, 30);
+        var nowProvider = new Mock<INowProvider>();
+        nowProvider.Setup(np => np.Today).Returns(today);
+        var accountService = new AccountService(
+            Mock.Of<ILogger<IAccountService>>(),
+            helper.UserDataContext,
+            Mock.Of<IInstitutionService>(),
+            Mock.Of<ITransactionService>(),
+            nowProvider.Object,
+            TestHelper.CreateMockLocalizer<ResponseStrings>(),
+            TestHelper.CreateMockLocalizer<LogStrings>()
+        );
+
+        var account = new AccountFaker(helper.demoUser.Id).Generate();
+        account.Balances =
+        [
+            new Balance { AccountID = account.ID, Date = today.AddDays(-1), Amount = 100 },
+            new Balance { AccountID = account.ID, Date = today, Amount = 150 },
+            new Balance { AccountID = account.ID, Date = today.AddDays(1), Amount = 500 },
+        ];
+
+        var futureOnlyAccount = new AccountFaker(helper.demoUser.Id).Generate();
+        futureOnlyAccount.Balances =
+        [
+            new Balance
+            {
+                AccountID = futureOnlyAccount.ID,
+                Date = today.AddDays(1),
+                Amount = 700,
+            },
+        ];
+
+        helper.UserDataContext.Accounts.AddRange(account, futureOnlyAccount);
+        helper.UserDataContext.SaveChanges();
+
+        // Act
+        var result = await accountService.ReadAccountsAsync(helper.demoUser.Id);
+
+        // Assert
+        var response = result.Single(a => a.ID == account.ID);
+        response.CurrentBalance.Should().Be(150);
+        response.BalanceDate.Should().Be(today);
+        helper
+            .UserDataContext.Balances.Single(b =>
+                b.AccountID == account.ID && b.Date == today.AddDays(1)
+            )
+            .Amount.Should()
+            .Be(500);
+
+        var futureOnlyResponse = result.Single(a => a.ID == futureOnlyAccount.ID);
+        futureOnlyResponse.CurrentBalance.Should().Be(0);
+        futureOnlyResponse.BalanceDate.Should().BeNull();
     }
     #endregion
 
