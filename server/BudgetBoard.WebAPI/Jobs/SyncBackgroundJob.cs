@@ -27,7 +27,9 @@ public class SyncBackgroundJob(
     )
     {
         var users = _userDataContext
-            .ApplicationUsers.Include(user => user.Accounts)
+            .ApplicationUsers
+            .Where(user => !user.IsDisabled)
+            .Include(user => user.Accounts)
             .ThenInclude(a => a.Transactions)
             .Include(user => user.Accounts)
             .ThenInclude(a => a.Balances)
