@@ -40,6 +40,37 @@ public class NotificationSyncServiceTests
     }
 
     [Fact]
+    public async Task SyncAsync_WhenErrorsAreReturned_LogsUserAndErrorSources()
+    {
+        var userId = Guid.NewGuid();
+        var sync = new Mock<ISyncService>();
+        sync.Setup(service => service.SyncAsync(userId))
+            .ReturnsAsync([new SyncError("SimpleFIN", "No credentials provided")]);
+        var logger = new Mock<ILogger<NotificationSyncService>>();
+        var service = CreateService(
+            sync.Object,
+            Mock.Of<INotificationDispatcher>(),
+            logger: logger.Object
+        );
+
+        await service.SyncAsync(userId);
+
+        var warningMessages = logger.Invocations
+            .Where(invocation =>
+                invocation.Method.Name == nameof(ILogger.Log)
+                && invocation.Arguments[0] is LogLevel.Warning
+            )
+            .Select(invocation => invocation.Arguments[2]?.ToString())
+            .ToArray();
+        warningMessages.Should().Contain(message =>
+            message != null
+            && message.Contains("NotificationSyncFailureGeneratedLog")
+            && message.Contains("SimpleFIN")
+            && !message.Contains(userId.ToString())
+        );
+    }
+
+    [Fact]
     public async Task SyncAsync_WhenReturnedErrorsAreLong_TruncatesDetails()
     {
         var sync = new Mock<ISyncService>();
@@ -164,13 +195,14 @@ public class NotificationSyncServiceTests
         ISyncService sync,
         INotificationDispatcher dispatcher,
         INotificationReminderService? reminderService = null,
-        INotificationActivityService? activityService = null
+        INotificationActivityService? activityService = null,
+        ILogger<NotificationSyncService>? logger = null
     ) => new(
         sync,
         dispatcher,
         TestHelper.CreateMockLocalizer<ApiResponseStrings>(),
         TestHelper.CreateMockLocalizer<ApiLogStrings>(),
-        Mock.Of<ILogger<NotificationSyncService>>(),
+        logger ?? Mock.Of<ILogger<NotificationSyncService>>(),
         activityService ?? TestHelper.CreateMockNotificationActivityService(),
         reminderService ?? Mock.Of<INotificationReminderService>()
     );

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using BudgetBoard.Service.Interfaces;
 using BudgetBoard.Service.Models;
 using BudgetBoard.WebAPI.Resources;
@@ -19,6 +20,7 @@ public sealed class NotificationSyncService(
 
     public async Task<IReadOnlyList<SyncError>> SyncAsync(Guid userGuid)
     {
+        var syncAttemptId = Activity.Current?.TraceId.ToString() ?? Guid.NewGuid().ToString("N");
         await using var notificationScope = await notificationActivityService.BeginAsync(userGuid);
         IReadOnlyList<SyncError> errors;
         try
@@ -31,6 +33,14 @@ public sealed class NotificationSyncService(
             var details = exception is BudgetBoardServiceException
                 ? exception.Message
                 : localizer["NotificationUnexpectedSyncError", exception.GetType().Name].Value;
+            logger.LogWarning(
+                "{LogMessage}",
+                logLocalizer[
+                    "NotificationSyncExceptionFailureLog",
+                    syncAttemptId,
+                    exception.GetType().Name
+                ]
+            );
             await NotifyFailureAsync(userGuid, details: details);
             await CheckRecurringRemindersAsync(userGuid);
             throw;
@@ -39,6 +49,22 @@ public sealed class NotificationSyncService(
         await notificationScope.CompleteAsync();
         if (errors.Count > 0)
         {
+            var errorSources = string.Join(
+                ", ",
+                errors
+                    .Select(error => error.Source)
+                    .Where(source => !string.IsNullOrWhiteSpace(source))
+                    .Distinct(StringComparer.Ordinal)
+            );
+            logger.LogWarning(
+                "{LogMessage}",
+                logLocalizer[
+                    "NotificationSyncFailureGeneratedLog",
+                    syncAttemptId,
+                    errors.Count,
+                    errorSources
+                ]
+            );
             await NotifyFailureAsync(
                 userGuid,
                 localizer["NotificationSyncFailureWithErrorCount", errors.Count].Value,

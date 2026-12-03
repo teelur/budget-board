@@ -5,6 +5,7 @@ using BudgetBoard.WebAPI.Resources;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Localization;
 using Quartz;
+using System.Diagnostics;
 
 namespace BudgetBoard.WebAPI.Jobs;
 
@@ -12,13 +13,13 @@ namespace BudgetBoard.WebAPI.Jobs;
 public class SyncBackgroundJob(
     ILogger<SyncBackgroundJob> logger,
     UserDataContext userDataContext,
-    ISyncService simpleFinService,
+    ISyncService syncService,
     IStringLocalizer<ApiLogStrings> logLocalizer
 ) : IJob
 {
     private readonly ILogger _logger = logger;
     private readonly UserDataContext _userDataContext = userDataContext;
-    private readonly ISyncService _simpleFinService = simpleFinService;
+    private readonly ISyncService _syncService = syncService;
     private readonly IStringLocalizer<ApiLogStrings> _logLocalizer = logLocalizer;
 
     public async ValueTask Execute(
@@ -27,7 +28,9 @@ public class SyncBackgroundJob(
     )
     {
         var users = _userDataContext
-            .ApplicationUsers.Include(user => user.Accounts)
+            .ApplicationUsers
+            .Where(user => !user.IsDisabled)
+            .Include(user => user.Accounts)
             .ThenInclude(a => a.Transactions)
             .Include(user => user.Accounts)
             .ThenInclude(a => a.Balances)
@@ -37,26 +40,48 @@ public class SyncBackgroundJob(
 
         foreach (var user in users)
         {
+            using var syncActivity = new Activity("BudgetBoard.ScheduledAccountSync");
+            syncActivity.SetIdFormat(ActivityIdFormat.W3C);
+            syncActivity.Start();
+            var syncAttemptId = syncActivity.TraceId.ToString();
+
             try
             {
                 _logger.LogInformation(
                     "{LogMessage}",
-                    _logLocalizer["SyncBackgroundJobStartLog", user.Email ?? string.Empty]
+                    _logLocalizer["SyncBackgroundJobStartLog", syncAttemptId]
                 );
 
-                await _simpleFinService.SyncAsync(user.Id);
+                var errors = await _syncService.SyncAsync(user.Id);
 
-                _logger.LogInformation(
-                    "{LogMessage}",
-                    _logLocalizer["SyncBackgroundJobSuccessLog", user.Email ?? string.Empty]
-                );
+                if (errors.Count > 0)
+                {
+                    _logger.LogWarning(
+                        "{LogMessage}",
+                        _logLocalizer[
+                            "SyncBackgroundJobCompletedWithErrorsLog",
+                            syncAttemptId,
+                            errors.Count
+                        ]
+                    );
+                }
+                else
+                {
+                    _logger.LogInformation(
+                        "{LogMessage}",
+                        _logLocalizer[
+                            "SyncBackgroundJobSuccessLog",
+                            syncAttemptId
+                        ]
+                    );
+                }
             }
             catch (Exception ex)
             {
                 _logger.LogError(
                     ex,
                     "{LogMessage}",
-                    _logLocalizer["SyncBackgroundJobErrorLog", user.Email ?? string.Empty]
+                    _logLocalizer["SyncBackgroundJobErrorLog", syncAttemptId]
                 );
             }
         }

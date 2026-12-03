@@ -212,13 +212,16 @@
         <value>Successfully retrieved {0} signing key(s)</value>
     </data>
     <data name="SyncBackgroundJobErrorLog" xml:space="preserve">
-        <value>Error syncing SimpleFin data for {0}</value>
+        <value>Scheduled account sync attempt {0} failed.</value>
     </data>
     <data name="SyncBackgroundJobStartLog" xml:space="preserve">
-        <value>Syncing SimpleFin data for {0}...</value>
+        <value>Starting scheduled account sync attempt {0}.</value>
     </data>
     <data name="SyncBackgroundJobSuccessLog" xml:space="preserve">
-        <value>Sync successful for {0}</value>
+        <value>Scheduled account sync attempt {0} completed with no errors.</value>
+    </data>
+    <data name="SyncBackgroundJobCompletedWithErrorsLog" xml:space="preserve">
+        <value>Scheduled account sync attempt {0} completed with {1} returned error(s).</value>
     </data>
     <data name="TokenExchangeErrorLog" xml:space="preserve">
         <value>Token exchange failed with status {0}: {1}</value>
@@ -261,6 +264,12 @@
     </data>
     <data name="NotificationSyncFailureDispatchFailedLog" xml:space="preserve">
         <value>Failed to dispatch sync failure notification. Error type: {0}.</value>
+    </data>
+    <data name="NotificationSyncFailureGeneratedLog" xml:space="preserve">
+        <value>Preparing sync failure notification for attempt {0}: {1} error(s) from {2}.</value>
+    </data>
+    <data name="NotificationSyncExceptionFailureLog" xml:space="preserve">
+        <value>Sync attempt {0} threw {1}; preparing failure notification.</value>
     </data>
     <data name="NotificationRecurringReminderFailedLog" xml:space="preserve">
         <value>Failed to send recurring transaction reminders. Error type: {0}.</value>
