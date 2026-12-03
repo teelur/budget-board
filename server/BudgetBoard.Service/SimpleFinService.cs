@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -77,7 +78,8 @@ public class SimpleFinService(
             var simpleFinData = await GetSimpleFinAccountsDataAsync(
                 userData.SimpleFinAccessToken,
                 null,
-                false
+                false,
+                logLocalizer["SimpleFinAccountRefreshOperation"].Value
             );
             if (simpleFinData == null)
             {
@@ -147,7 +149,9 @@ public class SimpleFinService(
         {
             var simpleFinData = await GetSimpleFinAccountsDataAsync(
                 userData.SimpleFinAccessToken,
-                syncStartDate
+                syncStartDate,
+                true,
+                logLocalizer["SimpleFinTransactionHistoryOperation"].Value
             );
             if (simpleFinData == null)
             {
@@ -339,7 +343,8 @@ public class SimpleFinService(
     private async Task<ISimpleFinAccountsData?> GetSimpleFinAccountsDataAsync(
         string accessToken,
         long? startDate,
-        bool includeTransactions = true
+        bool includeTransactions,
+        string operation
     )
     {
         var response = await QuerySimpleFinAccountDataAsync(
@@ -351,7 +356,27 @@ public class SimpleFinService(
 
         try
         {
-            return JsonSerializer.Deserialize<SimpleFinAccountsData>(jsonString, s_readOptions);
+            var simpleFinData = JsonSerializer.Deserialize<SimpleFinAccountsData>(
+                jsonString,
+                s_readOptions
+            );
+            var errorCount = simpleFinData?.Errors.Count() ?? 0;
+            if (errorCount > 0)
+            {
+                logger.LogWarning(
+                    "{LogMessage}",
+                    logLocalizer[
+                        "SimpleFinErrorsReturnedLog",
+                        Activity.Current?.TraceId.ToString()
+                            ?? logLocalizer["SyncAttemptIdNotAvailableLog"].Value,
+                        operation,
+                        (int)response.StatusCode,
+                        errorCount
+                    ]
+                );
+            }
+
+            return simpleFinData;
         }
         catch (JsonException jex)
         {

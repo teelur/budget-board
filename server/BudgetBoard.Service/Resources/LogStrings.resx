@@ -376,6 +376,18 @@
     <data name="SimpleFinDataRequestErrorLog" xml:space="preserve">
         <value>Error requesting SimpleFIN account data: {0}</value>
     </data>
+    <data name="SimpleFinErrorsReturnedLog" xml:space="preserve">
+        <value>SimpleFIN {1} response for sync attempt {0} returned {3} error(s) (HTTP {2}).</value>
+    </data>
+    <data name="SimpleFinAccountRefreshOperation" xml:space="preserve">
+        <value>account refresh</value>
+    </data>
+    <data name="SimpleFinTransactionHistoryOperation" xml:space="preserve">
+        <value>transaction history</value>
+    </data>
+    <data name="SyncAttemptIdNotAvailableLog" xml:space="preserve">
+        <value>untracked</value>
+    </data>
     <data name="SimpleFinDataRetrievalErrorLog" xml:space="preserve">
         <value>Attempt to sync SimpleFIN data was unsuccessful.</value>
     </data>

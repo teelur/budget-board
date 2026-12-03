@@ -549,10 +549,11 @@ public class SimpleFinServiceTests
             .Returns(httpClient)
             .Verifiable();
 
+        var logger = new Mock<ILogger<ISimpleFinService>>();
         var simpleFinService = new SimpleFinService(
             httpClientFactoryMock.Object,
             helper.UserDataContext,
-            Mock.Of<ILogger<ISimpleFinService>>(),
+            logger.Object,
             Mock.Of<INowProvider>(),
             Mock.Of<IAccountService>(),
             Mock.Of<ITransactionService>(),
@@ -572,6 +573,26 @@ public class SimpleFinServiceTests
         // Assert
         errors.Should().NotBeEmpty();
         errors.Should().Contain(errorMessage);
+        var warningMessages = logger.Invocations
+            .Where(invocation =>
+                invocation.Method.Name == nameof(ILogger.Log)
+                && invocation.Arguments[0] is LogLevel.Warning
+            )
+            .Select(invocation => invocation.Arguments[2]?.ToString())
+            .ToArray();
+        warningMessages.Should().Contain(message =>
+            message != null
+            && message.Contains("SimpleFinErrorsReturnedLog")
+            && message.Contains("SimpleFinAccountRefreshOperation")
+            && message.Contains("200")
+            && message.Contains("1")
+        );
+        warningMessages.Should().NotContain(message =>
+            message != null && message.Contains("SimpleFIN API Error")
+        );
+        warningMessages.Should().NotContain(message =>
+            message != null && message.Contains("demo:demo")
+        );
     }
 
     [Fact]
