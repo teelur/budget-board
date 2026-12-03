@@ -541,4 +541,67 @@
   <data name="TransactionTransferToMerchantName" xml:space="preserve">
     <value>Transfer to {0}</value>
   </data>
+  <data name="InvalidLargeTransactionThresholdError" xml:space="preserve">
+    <value>The large transaction threshold must be greater than zero.</value>
+  </data>
+  <data name="InvalidRecurringReminderLeadTimeDaysError" xml:space="preserve">
+    <value>The recurring reminder lead time must be between 1 and 365 days.</value>
+  </data>
+  <data name="NotificationImportFailure" xml:space="preserve">
+    <value>Transaction import failed or completed with errors.</value>
+  </data>
+  <data name="NotificationImportFailureWithErrorCount" xml:space="preserve">
+    <value>Import failed for {0} transaction(s).</value>
+  </data>
+  <data name="NotificationUnexpectedImportError" xml:space="preserve">
+    <value>An unexpected import error occurred ({0}).</value>
+  </data>
+  <data name="NotificationTitle" xml:space="preserve">
+    <value>Budget Board</value>
+  </data>
+  <data name="NotificationGoalReached" xml:space="preserve">
+    <value>A financial goal has been reached.</value>
+  </data>
+  <data name="NotificationBudgetWarning" xml:space="preserve">
+    <value>The budget warning threshold was reached for {0}.</value>
+  </data>
+  <data name="NotificationBudgetWarningDetails" xml:space="preserve">
+    <value>Spending reached {0}% of the available budget ({1} of {2}).</value>
+  </data>
+  <data name="NotificationTransactionsAdded" xml:space="preserve">
+    <value>{0} new transaction(s) were added.</value>
+  </data>
+  <data name="NotificationTransactionsNeedCategorization" xml:space="preserve">
+    <value>{0} new transaction(s) need categorization.</value>
+  </data>
+  <data name="NotificationLargeTransactionsAdded" xml:space="preserve">
+    <value>{0} transaction(s) met the large-transaction threshold.</value>
+  </data>
+  <data name="NotificationTransactionDetail" xml:space="preserve">
+    <value>{0} — {1} — {2} — {3}</value>
+  </data>
+  <data name="NotificationUnknownMerchant" xml:space="preserve">
+    <value>Unknown merchant</value>
+  </data>
+  <data name="NotificationUncategorized" xml:space="preserve">
+    <value>Uncategorized</value>
+  </data>
+  <data name="NotificationMoreTransactions" xml:space="preserve">
+    <value>And {0} more.</value>
+  </data>
+  <data name="NotificationRecurringReminder" xml:space="preserve">
+    <value>{0} recurring transaction(s) are due on your reminder date.</value>
+  </data>
+  <data name="NotificationRecurringReminderDetail" xml:space="preserve">
+    <value>{0} — {1}: {2}</value>
+  </data>
+  <data name="AddOidcFailedError" xml:space="preserve">
+    <value>Unable to link the OIDC account. Please try again.</value>
+  </data>
+  <data name="OidcLoginAlreadyExistsError" xml:space="preserve">
+    <value>This Budget Board account already has an OIDC login linked.</value>
+  </data>
+  <data name="OidcLoginLinkedToAnotherUserError" xml:space="preserve">
+    <value>This OIDC account is already linked to another Budget Board account. Sign in to that account, or use a different OIDC account.</value>
+  </data>
 </root>
