@@ -31,6 +31,11 @@ public class SimpleFinService(
     private const long UNIX_MONTH = 2629743;
     private const long UNIX_WEEK = 604800;
 
+    public const string ClientName = "SimpleFin";
+
+    // Caps SimpleFIN responses so a misbehaving endpoint cannot exhaust server memory.
+    public const long MaxResponseContentBufferSize = 32 * 1024 * 1024;
+
     private static readonly JsonSerializerOptions s_readOptions = new()
     {
         PropertyNameCaseInsensitive = true,
@@ -50,7 +55,7 @@ public class SimpleFinService(
 
         var accessToken = await decodeAccessTokenResponse.Content.ReadAsStringAsync();
 
-        if (!await IsAccessTokenValid(accessToken))
+        if (!IsValidAccessUrl(accessToken) || !await IsAccessTokenValid(accessToken))
         {
             logger.LogError("{LogMessage}", logLocalizer["SimpleFinInvalidAccessTokenLog"]);
             throw new BudgetBoardServiceException(
@@ -223,11 +228,26 @@ public class SimpleFinService(
 
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Post, decodedString);
-            var client = clientFactory.CreateClient();
+            if (
+                !Uri.TryCreate(decodedString, UriKind.Absolute, out var setupUri)
+                || setupUri.Scheme != Uri.UriSchemeHttps
+            )
+            {
+                logger.LogError("{LogMessage}", logLocalizer["SimpleFinDecodeTokenInvalidLog"]);
+                throw new BudgetBoardServiceException(
+                    responseLocalizer["SimpleFinDecodeTokenInvalidError"]
+                );
+            }
+
+            using var request = new HttpRequestMessage(HttpMethod.Post, setupUri);
+            var client = clientFactory.CreateClient(ClientName);
             var response = await client.SendAsync(request);
 
             return response;
+        }
+        catch (BudgetBoardServiceException)
+        {
+            throw;
         }
         catch (Exception ex)
         {
@@ -244,6 +264,11 @@ public class SimpleFinService(
 
     private async Task<bool> IsAccessTokenValid(string accessToken) =>
         (await QuerySimpleFinAccountDataAsync(accessToken, null, true)).IsSuccessStatusCode;
+
+    private static bool IsValidAccessUrl(string accessToken) =>
+        Uri.TryCreate(accessToken, UriKind.Absolute, out var uri)
+        && uri.Scheme == Uri.UriSchemeHttps
+        && !string.IsNullOrEmpty(uri.UserInfo);
 
     private SimpleFinData GetUrlCredentials(string accessToken)
     {
@@ -394,7 +419,7 @@ public class SimpleFinService(
             var requestUrl = data.BaseUrl + "/accounts" + urlArgs;
 
             using var request = new HttpRequestMessage(HttpMethod.Get, requestUrl);
-            var client = clientFactory.CreateClient();
+            var client = clientFactory.CreateClient(ClientName);
             var byteArray = Encoding.ASCII.GetBytes(data.Auth);
             client.DefaultRequestHeaders.Authorization =
                 new System.Net.Http.Headers.AuthenticationHeaderValue(

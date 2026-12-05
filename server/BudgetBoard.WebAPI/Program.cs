@@ -178,6 +178,24 @@ builder.Host.UseSerilog(
 
 builder.Services.AddMemoryCache();
 builder.Services.AddHttpClient();
+builder.Services.AddSingleton<OutboundTargetAllowlist>(services =>
+    OutboundTargetAllowlist.Parse(
+        builder.Configuration[OutboundTargetAllowlist.ConfigurationKey]
+            ?? OutboundTargetAllowlist.SimpleFinDefaultTargets,
+        services.GetRequiredService<IStringLocalizer<ResponseStrings>>()
+    )
+);
+builder.Services.AddHttpClient(SimpleFinService.ClientName)
+    .RemoveAllLoggers()
+    .ConfigureHttpClient(client =>
+        client.MaxResponseContentBufferSize = SimpleFinService.MaxResponseContentBufferSize
+    )
+    .ConfigurePrimaryHttpMessageHandler(services =>
+        PublicNetworkHttpHandler.Create(
+            services.GetRequiredService<IStringLocalizer<ResponseStrings>>(),
+            services.GetRequiredService<OutboundTargetAllowlist>().AllowsPublicDestination
+        )
+    );
 builder.Services.AddHttpClient(
     AppUpdateService.GitHubHttpClientName,
     client =>
@@ -307,6 +325,29 @@ if (demoModeEnabled)
 }
 
 var app = builder.Build();
+var outboundTargetAllowlist = app.Services.GetRequiredService<OutboundTargetAllowlist>();
+var outboundLogLocalizer = app.Services.GetRequiredService<IStringLocalizer<LogStrings>>();
+if (outboundTargetAllowlist.IsEmpty)
+{
+    app.Logger.LogWarning(
+        "{LogMessage}",
+        outboundLogLocalizer["OutboundTargetsEmptyLog"]
+    );
+}
+else if (outboundTargetAllowlist.AllowsAll)
+{
+    app.Logger.LogWarning(
+        "{LogMessage}",
+        outboundLogLocalizer["OutboundTargetsAllowAllLog"]
+    );
+}
+else
+{
+    app.Logger.LogInformation(
+        "{LogMessage}",
+        outboundLogLocalizer["OutboundTargetsAllowedLog", outboundTargetAllowlist.ToString()]
+    );
+}
 
 // Log authentication configuration
 var logger = app.Services.GetRequiredService<ILogger<Program>>();
