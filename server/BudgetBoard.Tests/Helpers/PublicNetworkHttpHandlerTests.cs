@@ -42,6 +42,25 @@ public class PublicNetworkHttpHandlerTests
     }
 
     [Fact]
+    public async Task RedirectHandler_WhenRedirectIsBlocked_ShouldDisposeRedirectResponse()
+    {
+        var body = new MemoryStream();
+        var inner = new RecordingHandler(_ =>
+        {
+            var response = CreateRedirect(HttpStatusCode.Found, "http://example.com/next");
+            response.Content = new StreamContent(body);
+            return response;
+        });
+        using var invoker = new HttpMessageInvoker(new PublicNetworkRedirectHandler { InnerHandler = inner });
+
+        var act = () =>
+            invoker.SendAsync(new HttpRequestMessage(HttpMethod.Get, "https://example.com/start"), CancellationToken.None);
+
+        await act.Should().ThrowAsync<HttpRequestException>();
+        body.CanRead.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task RedirectHandler_WhenRedirectsExceedLimit_ShouldReturnLastRedirectResponse()
     {
         var inner = new RecordingHandler(_ => CreateRedirect(HttpStatusCode.Found, "https://example.com/again"));

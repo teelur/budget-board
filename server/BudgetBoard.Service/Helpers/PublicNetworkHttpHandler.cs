@@ -148,11 +148,18 @@ public sealed class PublicNetworkRedirectHandler : DelegatingHandler
                 return response;
             }
 
-            var next = CreateRedirectRequest(current, response);
-            response.Dispose();
-            if (!ReferenceEquals(current, request))
+            HttpRequestMessage next;
+            try
             {
-                current.Dispose();
+                next = CreateRedirectRequest(current, response);
+            }
+            finally
+            {
+                response.Dispose();
+                if (!ReferenceEquals(current, request))
+                {
+                    current.Dispose();
+                }
             }
 
             current = next;
