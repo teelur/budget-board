@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using BudgetBoard.Database.Models;
+using BudgetBoard.Service.Helpers;
 using BudgetBoard.Service.Models;
 using BudgetBoard.WebAPI.Models;
 using BudgetBoard.WebAPI.Resources;
@@ -28,7 +29,12 @@ public sealed partial class NotificationWebhookSender(
             AllowAutoRedirect = false,
             // A proxy would resolve and connect to the destination outside our address checks.
             UseProxy = false,
-            ConnectCallback = ConnectToAllowedAddressAsync,
+            ConnectCallback = (context, cancellationToken) =>
+                AddressFilteredConnector.ConnectAsync(
+                    context,
+                    address => !IsBlockedAddress(address),
+                    cancellationToken
+                ),
         };
 
     [GeneratedRegex(@"\{\{(event_type|message|financial_details)\}\}")]
@@ -253,57 +259,6 @@ public sealed partial class NotificationWebhookSender(
         return uri.Scheme is "http" or "https"
             && string.IsNullOrEmpty(uri.UserInfo)
             && string.IsNullOrEmpty(uri.Fragment);
-    }
-
-    private static async ValueTask<Stream> ConnectToAllowedAddressAsync(
-        SocketsHttpConnectionContext context,
-        CancellationToken cancellationToken
-    )
-    {
-        var host = context.DnsEndPoint.Host;
-        IPAddress[] addresses = IPAddress.TryParse(host, out var literalAddress)
-            ? [literalAddress]
-            : await Dns.GetHostAddressesAsync(host, cancellationToken);
-        SocketException? lastConnectionException = null;
-
-        foreach (var address in addresses)
-        {
-            if (IsBlockedAddress(address))
-            {
-                continue;
-            }
-
-            var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
-            var ownershipTransferred = false;
-            try
-            {
-                await socket.ConnectAsync(
-                    new IPEndPoint(address, context.DnsEndPoint.Port),
-                    cancellationToken
-                );
-                var stream = new NetworkStream(socket, ownsSocket: true);
-                ownershipTransferred = true;
-                return stream;
-            }
-            catch (SocketException exception)
-            {
-                lastConnectionException = exception;
-            }
-            finally
-            {
-                if (!ownershipTransferred)
-                {
-                    socket.Dispose();
-                }
-            }
-        }
-
-        if (lastConnectionException is not null)
-        {
-            throw new HttpRequestException(null, lastConnectionException);
-        }
-
-        throw new HttpRequestException();
     }
 
     private static bool IsBlockedAddress(IPAddress address)

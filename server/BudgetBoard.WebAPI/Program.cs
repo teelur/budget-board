@@ -270,6 +270,9 @@ builder.Services.AddScoped<INotificationDispatcher, NotificationDispatcher>();
 builder.Services.AddScoped<INotificationActivityService, NotificationActivityService>();
 builder.Services.AddHttpClient(SimpleFinService.ClientName)
     .RemoveAllLoggers()
+    .ConfigureHttpClient(client =>
+        client.MaxResponseContentBufferSize = SimpleFinService.MaxResponseContentBufferSize
+    )
     .ConfigurePrimaryHttpMessageHandler(() => PublicNetworkHttpHandler.Create());
 builder.Services.AddHttpClient(
     AppUpdateService.GitHubHttpClientName,

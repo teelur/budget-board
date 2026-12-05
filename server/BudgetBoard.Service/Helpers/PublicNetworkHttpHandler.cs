@@ -48,7 +48,8 @@ public static class PublicNetworkHttpHandler
             {
                 AllowAutoRedirect = false,
                 UseProxy = false,
-                ConnectCallback = ConnectToPublicAddressAsync,
+                ConnectCallback = (context, cancellationToken) =>
+                    AddressFilteredConnector.ConnectAsync(context, IsPublicAddress, cancellationToken),
             },
         };
 
@@ -73,57 +74,6 @@ public static class PublicNetworkHttpHandler
 
         return address;
     }
-
-    private static async ValueTask<Stream> ConnectToPublicAddressAsync(
-        SocketsHttpConnectionContext context,
-        CancellationToken cancellationToken
-    )
-    {
-        var host = context.DnsEndPoint.Host;
-        IPAddress[] addresses = IPAddress.TryParse(host, out var literalAddress)
-            ? [literalAddress]
-            : await Dns.GetHostAddressesAsync(host, cancellationToken);
-        SocketException? lastConnectionException = null;
-
-        foreach (var address in addresses)
-        {
-            if (!IsPublicAddress(address))
-            {
-                continue;
-            }
-
-            var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
-            var ownershipTransferred = false;
-            try
-            {
-                await socket.ConnectAsync(
-                    new IPEndPoint(address, context.DnsEndPoint.Port),
-                    cancellationToken
-                );
-                var stream = new NetworkStream(socket, ownsSocket: true);
-                ownershipTransferred = true;
-                return stream;
-            }
-            catch (SocketException exception)
-            {
-                lastConnectionException = exception;
-            }
-            finally
-            {
-                if (!ownershipTransferred)
-                {
-                    socket.Dispose();
-                }
-            }
-        }
-
-        if (lastConnectionException is not null)
-        {
-            throw new HttpRequestException(null, lastConnectionException);
-        }
-
-        throw new HttpRequestException();
-    }
 }
 
 /// <summary>
@@ -140,29 +90,40 @@ public sealed class PublicNetworkRedirectHandler : DelegatingHandler
     )
     {
         var current = request;
-        for (var redirectCount = 0; ; redirectCount++)
+        try
         {
-            var response = await base.SendAsync(current, cancellationToken);
-            if (!IsRedirect(response) || redirectCount == MaxRedirects)
+            for (var redirectCount = 0; ; redirectCount++)
             {
-                return response;
-            }
+                var response = await base.SendAsync(current, cancellationToken);
+                if (!IsRedirect(response) || redirectCount == MaxRedirects)
+                {
+                    return response;
+                }
 
-            HttpRequestMessage next;
-            try
-            {
-                next = CreateRedirectRequest(current, response);
-            }
-            finally
-            {
-                response.Dispose();
+                HttpRequestMessage next;
+                try
+                {
+                    next = CreateRedirectRequest(current, response);
+                }
+                finally
+                {
+                    response.Dispose();
+                }
+
                 if (!ReferenceEquals(current, request))
                 {
                     current.Dispose();
                 }
-            }
 
-            current = next;
+                current = next;
+            }
+        }
+        finally
+        {
+            if (!ReferenceEquals(current, request))
+            {
+                current.Dispose();
+            }
         }
     }
 
@@ -196,10 +157,19 @@ public sealed class PublicNetworkRedirectHandler : DelegatingHandler
             throw new HttpRequestException("Redirects that keep a request body are not supported.");
         }
 
-        var next = new HttpRequestMessage(method, target);
+        var next = new HttpRequestMessage(method, target)
+        {
+            Version = current.Version,
+            VersionPolicy = current.VersionPolicy,
+        };
+        foreach (var option in current.Options)
+        {
+            next.Options.Set(new HttpRequestOptionsKey<object?>(option.Key), option.Value);
+        }
+
         foreach (var header in current.Headers)
         {
-            if (header.Key != "Authorization")
+            if (!header.Key.Equals("Authorization", StringComparison.OrdinalIgnoreCase))
             {
                 next.Headers.TryAddWithoutValidation(header.Key, header.Value);
             }

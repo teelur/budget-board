@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
 using BudgetBoard.Service.Helpers;
 using FluentAssertions;
 
@@ -96,6 +97,50 @@ public class PublicNetworkHttpHandlerTests
         inner.Requests[1].Headers.Authorization.Should().BeNull();
     }
 
+    [Fact]
+    public async Task RedirectHandler_WhenAuthorizationHeaderUsesDifferentCase_ShouldNotForwardIt()
+    {
+        var inner = new RecordingHandler(request =>
+            request.RequestUri!.AbsolutePath == "/start"
+                ? CreateRedirect(HttpStatusCode.TemporaryRedirect, "https://example.com/next")
+                : new HttpResponseMessage(HttpStatusCode.OK)
+        );
+        using var invoker = new HttpMessageInvoker(new PublicNetworkRedirectHandler { InnerHandler = inner });
+        var request = new HttpRequestMessage(HttpMethod.Get, "https://example.com/start");
+        request.Headers.TryAddWithoutValidation("authorization", "Basic dTpw");
+
+        using var response = await invoker.SendAsync(request, CancellationToken.None);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        inner.Requests[1].Headers.Contains("Authorization").Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task RedirectHandler_WhenRedirected_ShouldPreserveVersionAndOptions()
+    {
+        var tenantKey = new HttpRequestOptionsKey<string>("tenant");
+        var inner = new RecordingHandler(request =>
+            request.RequestUri!.AbsolutePath == "/start"
+                ? CreateRedirect(HttpStatusCode.TemporaryRedirect, "https://example.com/next")
+                : new HttpResponseMessage(HttpStatusCode.OK)
+        );
+        using var invoker = new HttpMessageInvoker(new PublicNetworkRedirectHandler { InnerHandler = inner });
+        var request = new HttpRequestMessage(HttpMethod.Get, "https://example.com/start")
+        {
+            Version = HttpVersion.Version20,
+            VersionPolicy = HttpVersionPolicy.RequestVersionExact,
+        };
+        request.Options.Set(tenantKey, "contoso");
+
+        using var response = await invoker.SendAsync(request, CancellationToken.None);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        inner.Requests[1].Version.Should().Be(HttpVersion.Version20);
+        inner.Requests[1].VersionPolicy.Should().Be(HttpVersionPolicy.RequestVersionExact);
+        inner.Requests[1].Options.TryGetValue(tenantKey, out var tenant).Should().BeTrue();
+        tenant.Should().Be("contoso");
+    }
+
     private static HttpResponseMessage CreateRedirect(HttpStatusCode statusCode, string location)
     {
         var response = new HttpResponseMessage(statusCode);
@@ -114,6 +159,32 @@ public class PublicNetworkHttpHandlerTests
         {
             Requests.Add(request);
             return Task.FromResult(responder(request));
+        }
+    }
+
+    [Theory]
+    [InlineData("127.0.0.1")]
+    [InlineData("localhost")]
+    public async Task Create_WhenDestinationIsNonPublic_ShouldNotConnect(string host)
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        try
+        {
+            var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            using var client = new HttpClient(PublicNetworkHttpHandler.Create())
+            {
+                Timeout = TimeSpan.FromSeconds(10),
+            };
+
+            var act = () => client.GetAsync($"https://{host}:{port}/");
+
+            await act.Should().ThrowAsync<HttpRequestException>();
+            listener.Pending().Should().BeFalse();
+        }
+        finally
+        {
+            listener.Stop();
         }
     }
 

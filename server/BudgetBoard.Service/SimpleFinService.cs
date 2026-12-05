@@ -34,6 +34,9 @@ public class SimpleFinService(
 
     public const string ClientName = "SimpleFin";
 
+    // Caps SimpleFIN responses so a misbehaving endpoint cannot exhaust server memory.
+    public const long MaxResponseContentBufferSize = 32 * 1024 * 1024;
+
     private static readonly JsonSerializerOptions s_readOptions = new()
     {
         PropertyNameCaseInsensitive = true,
