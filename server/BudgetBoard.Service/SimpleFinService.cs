@@ -229,8 +229,10 @@ public class SimpleFinService(
 
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Post, decodedString);
-            if (request.RequestUri is { IsAbsoluteUri: true, Scheme: not "https" })
+            if (
+                !Uri.TryCreate(decodedString, UriKind.Absolute, out var setupUri)
+                || setupUri.Scheme != Uri.UriSchemeHttps
+            )
             {
                 logger.LogError("{LogMessage}", logLocalizer["SimpleFinDecodeTokenInvalidLog"]);
                 throw new BudgetBoardServiceException(
@@ -238,6 +240,7 @@ public class SimpleFinService(
                 );
             }
 
+            using var request = new HttpRequestMessage(HttpMethod.Post, setupUri);
             var client = clientFactory.CreateClient(ClientName);
             var response = await client.SendAsync(request);
 

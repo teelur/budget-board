@@ -204,7 +204,7 @@ public class SimpleFinServiceTests
     }
 
     [Fact]
-    public async Task ConfigureAccessTokenAsync_WhenCalledWithEmptyToken_ShouldThrowSimpleFinDecodeTokenRequestError()
+    public async Task ConfigureAccessTokenAsync_WhenCalledWithEmptyToken_ShouldThrowSimpleFinDecodeTokenInvalidError()
     {
         // Arrange
         var helper = new TestHelper();
@@ -239,7 +239,7 @@ public class SimpleFinServiceTests
         // Assert
         await act.Should()
             .ThrowAsync<BudgetBoardServiceException>()
-            .WithMessage("SimpleFinDecodeTokenRequestError");
+            .WithMessage("SimpleFinDecodeTokenInvalidError");
     }
 
     [Fact]
@@ -324,6 +324,42 @@ public class SimpleFinServiceTests
         // Act
         Func<Task> act = async () =>
             await simpleFinService.ConfigureAccessTokenAsync(helper.demoUser.Id, httpSetupToken);
+
+        // Assert
+        await act.Should()
+            .ThrowAsync<BudgetBoardServiceException>()
+            .WithMessage("SimpleFinDecodeTokenInvalidError");
+        httpClientFactoryMock.Verify(_ => _.CreateClient(It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ConfigureAccessTokenAsync_WhenSetupTokenIsRelative_ShouldRejectWithoutSendingRequest()
+    {
+        // Arrange
+        var helper = new TestHelper();
+
+        var httpClientFactoryMock = new Mock<IHttpClientFactory>();
+        var simpleFinService = new SimpleFinService(
+            httpClientFactoryMock.Object,
+            helper.UserDataContext,
+            Mock.Of<ILogger<ISimpleFinService>>(),
+            Mock.Of<INowProvider>(),
+            Mock.Of<IAccountService>(),
+            Mock.Of<ITransactionService>(),
+            Mock.Of<IBalanceService>(),
+            Mock.Of<ISimpleFinOrganizationService>(),
+            Mock.Of<ISimpleFinAccountService>(),
+            TestHelper.CreateMockLocalizer<ResponseStrings>(),
+            TestHelper.CreateMockLocalizer<LogStrings>()
+        );
+
+        var relativeSetupToken = Convert.ToBase64String(
+            System.Text.Encoding.UTF8.GetBytes("//169.254.169.254/latest/meta-data")
+        );
+
+        // Act
+        Func<Task> act = async () =>
+            await simpleFinService.ConfigureAccessTokenAsync(helper.demoUser.Id, relativeSetupToken);
 
         // Assert
         await act.Should()
