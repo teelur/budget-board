@@ -30,6 +30,7 @@ public static class PublicNetworkHttpHandler
         IPNetwork.Parse("172.16.0.0/12"), // RFC 1918
         IPNetwork.Parse("192.168.0.0/16"), // RFC 1918
         IPNetwork.Parse("fc00::/7"), // Unique local
+        IPNetwork.Parse("fec0::/10"), // Deprecated site-local
     ];
 
     // Special-purpose ranges that are not public destinations. Only IsPublicAddress checks these.

@@ -341,6 +341,8 @@ public class PublicNetworkHttpHandlerTests
     [InlineData("::ffff:192.168.1.10")]
     [InlineData("64:ff9b::c0a8:10a")]
     [InlineData("fd00::1")]
+    [InlineData("fec0::1")]
+    [InlineData("feff::1")]
     public void IsInternalAddress_WhenAddressIsPrivate_ShouldReturnTrue(string address)
     {
         PublicNetworkHttpHandler.IsInternalAddress(IPAddress.Parse(address)).Should().BeTrue();
