@@ -244,20 +244,35 @@ builder.Host.UseSerilog(
 builder.Services.AddMemoryCache();
 builder.Services.AddDataProtection();
 builder.Services.AddHttpClient();
+builder.Services.AddSingleton<OutboundTargetAllowlist>(services =>
+    OutboundTargetAllowlist.Parse(
+        builder.Configuration[OutboundTargetAllowlist.ConfigurationKey],
+        services.GetRequiredService<IStringLocalizer<ResponseStrings>>()
+    )
+);
 builder.Services.AddHttpClient(NotificationWebhookSender.ClientName)
     .RemoveAllLoggers()
-    .ConfigurePrimaryHttpMessageHandler(
-        () => NotificationWebhookSender.CreateNotificationHttpMessageHandler()
+    .ConfigurePrimaryHttpMessageHandler(services =>
+        NotificationWebhookSender.CreateNotificationHttpMessageHandler(
+            services.GetRequiredService<IStringLocalizer<ResponseStrings>>(),
+            services.GetRequiredService<OutboundTargetAllowlist>()
+        )
     );
 builder.Services.AddHttpClient(NotificationNtfySender.ClientName)
     .RemoveAllLoggers()
-    .ConfigurePrimaryHttpMessageHandler(
-        () => NotificationWebhookSender.CreateNotificationHttpMessageHandler()
+    .ConfigurePrimaryHttpMessageHandler(services =>
+        NotificationWebhookSender.CreateNotificationHttpMessageHandler(
+            services.GetRequiredService<IStringLocalizer<ResponseStrings>>(),
+            services.GetRequiredService<OutboundTargetAllowlist>()
+        )
     );
 builder.Services.AddHttpClient(NotificationDiscordSender.ClientName)
     .RemoveAllLoggers()
-    .ConfigurePrimaryHttpMessageHandler(
-        () => NotificationWebhookSender.CreateNotificationHttpMessageHandler()
+    .ConfigurePrimaryHttpMessageHandler(services =>
+        NotificationWebhookSender.CreateNotificationHttpMessageHandler(
+            services.GetRequiredService<IStringLocalizer<ResponseStrings>>(),
+            services.GetRequiredService<OutboundTargetAllowlist>()
+        )
     );
 builder.Services.AddScoped<NotificationWebhookSender>();
 builder.Services.AddScoped<INotificationDestinationProvider>(services =>
@@ -268,6 +283,17 @@ builder.Services.AddScoped<INotificationDestinationProvider, NotificationDiscord
 builder.Services.AddScoped<INotificationDestinationService, NotificationDestinationService>();
 builder.Services.AddScoped<INotificationDispatcher, NotificationDispatcher>();
 builder.Services.AddScoped<INotificationActivityService, NotificationActivityService>();
+builder.Services.AddHttpClient(SimpleFinService.ClientName)
+    .RemoveAllLoggers()
+    .ConfigureHttpClient(client =>
+        client.MaxResponseContentBufferSize = SimpleFinService.MaxResponseContentBufferSize
+    )
+    .ConfigurePrimaryHttpMessageHandler(services =>
+        PublicNetworkHttpHandler.Create(
+            services.GetRequiredService<IStringLocalizer<ResponseStrings>>(),
+            services.GetRequiredService<OutboundTargetAllowlist>().AllowsPublicDestination
+        )
+    );
 builder.Services.AddHttpClient(
     AppUpdateService.GitHubHttpClientName,
     client =>
@@ -424,6 +450,29 @@ if (demoModeEnabled)
 }
 
 var app = builder.Build();
+var outboundTargetAllowlist = app.Services.GetRequiredService<OutboundTargetAllowlist>();
+var outboundLogLocalizer = app.Services.GetRequiredService<IStringLocalizer<LogStrings>>();
+if (outboundTargetAllowlist.IsEmpty)
+{
+    app.Logger.LogWarning(
+        "{LogMessage}",
+        outboundLogLocalizer["OutboundTargetsEmptyLog"]
+    );
+}
+else if (outboundTargetAllowlist.AllowsAll)
+{
+    app.Logger.LogWarning(
+        "{LogMessage}",
+        outboundLogLocalizer["OutboundTargetsAllowAllLog"]
+    );
+}
+else
+{
+    app.Logger.LogInformation(
+        "{LogMessage}",
+        outboundLogLocalizer["OutboundTargetsAllowedLog", outboundTargetAllowlist.ToString()]
+    );
+}
 
 if (args.Length > 0 && string.Equals(args[0], "admin", StringComparison.OrdinalIgnoreCase))
 {

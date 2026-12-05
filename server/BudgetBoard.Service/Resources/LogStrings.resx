@@ -508,4 +508,13 @@
     <data name="NotificationActivityDispatchFailedLog" xml:space="preserve">
         <value>Failed to dispatch notification activity. Error type: {0}.</value>
     </data>
+    <data name="OutboundTargetsEmptyLog" xml:space="preserve">
+        <value>No outbound targets are allowed by ALLOWED_OUTBOUND_TARGETS; SimpleFIN connections will fail.</value>
+    </data>
+    <data name="OutboundTargetsAllowAllLog" xml:space="preserve">
+        <value>ALLOWED_OUTBOUND_TARGETS is '*'; outbound connections to any non-blocked address are allowed.</value>
+    </data>
+    <data name="OutboundTargetsAllowedLog" xml:space="preserve">
+        <value>Outbound targets allowed by ALLOWED_OUTBOUND_TARGETS: {0}</value>
+    </data>
 </root>

@@ -25,7 +25,7 @@ public class SimpleFinServiceTests
         using var httpClient = new HttpClient();
         var httpClientFactoryMock = new Mock<IHttpClientFactory>();
         httpClientFactoryMock
-            .Setup(_ => _.CreateClient(string.Empty))
+            .Setup(_ => _.CreateClient(SimpleFinService.ClientName))
             .Returns(httpClient)
             .Verifiable();
 
@@ -66,7 +66,7 @@ public class SimpleFinServiceTests
         using var httpClient = new HttpClient();
         var httpClientFactoryMock = new Mock<IHttpClientFactory>();
         httpClientFactoryMock
-            .Setup(_ => _.CreateClient(string.Empty))
+            .Setup(_ => _.CreateClient(SimpleFinService.ClientName))
             .Returns(httpClient)
             .Verifiable();
 
@@ -106,7 +106,7 @@ public class SimpleFinServiceTests
         using var httpClient = new HttpClient();
         var httpClientFactoryMock = new Mock<IHttpClientFactory>();
         httpClientFactoryMock
-            .Setup(_ => _.CreateClient(string.Empty))
+            .Setup(_ => _.CreateClient(SimpleFinService.ClientName))
             .Returns(httpClient)
             .Verifiable();
 
@@ -171,7 +171,7 @@ public class SimpleFinServiceTests
         using var httpClient = new HttpClient(mockHttpMessageHandler.Object);
         var httpClientFactoryMock = new Mock<IHttpClientFactory>();
         httpClientFactoryMock
-            .Setup(_ => _.CreateClient(string.Empty))
+            .Setup(_ => _.CreateClient(SimpleFinService.ClientName))
             .Returns(httpClient)
             .Verifiable();
 
@@ -204,7 +204,7 @@ public class SimpleFinServiceTests
     }
 
     [Fact]
-    public async Task ConfigureAccessTokenAsync_WhenCalledWithEmptyToken_ShouldThrowSimpleFinDecodeTokenRequestError()
+    public async Task ConfigureAccessTokenAsync_WhenCalledWithEmptyToken_ShouldThrowSimpleFinDecodeTokenInvalidError()
     {
         // Arrange
         var helper = new TestHelper();
@@ -212,7 +212,7 @@ public class SimpleFinServiceTests
         using var httpClient = new HttpClient();
         var httpClientFactoryMock = new Mock<IHttpClientFactory>();
         httpClientFactoryMock
-            .Setup(_ => _.CreateClient(string.Empty))
+            .Setup(_ => _.CreateClient(SimpleFinService.ClientName))
             .Returns(httpClient)
             .Verifiable();
 
@@ -239,7 +239,7 @@ public class SimpleFinServiceTests
         // Assert
         await act.Should()
             .ThrowAsync<BudgetBoardServiceException>()
-            .WithMessage("SimpleFinDecodeTokenRequestError");
+            .WithMessage("SimpleFinDecodeTokenInvalidError");
     }
 
     [Fact]
@@ -264,7 +264,7 @@ public class SimpleFinServiceTests
         using var httpClient = new HttpClient(mockHttpMessageHandler.Object);
         var httpClientFactoryMock = new Mock<IHttpClientFactory>();
         httpClientFactoryMock
-            .Setup(_ => _.CreateClient(string.Empty))
+            .Setup(_ => _.CreateClient(SimpleFinService.ClientName))
             .Returns(httpClient)
             .Verifiable();
 
@@ -294,6 +294,135 @@ public class SimpleFinServiceTests
         await act.Should()
             .ThrowAsync<BudgetBoardServiceException>()
             .WithMessage("SimpleFinDecodeTokenError");
+    }
+
+    [Fact]
+    public async Task ConfigureAccessTokenAsync_WhenSetupTokenIsNotHttps_ShouldRejectWithoutSendingRequest()
+    {
+        // Arrange
+        var helper = new TestHelper();
+
+        var httpClientFactoryMock = new Mock<IHttpClientFactory>();
+        var simpleFinService = new SimpleFinService(
+            httpClientFactoryMock.Object,
+            helper.UserDataContext,
+            Mock.Of<ILogger<ISimpleFinService>>(),
+            Mock.Of<INowProvider>(),
+            Mock.Of<IAccountService>(),
+            Mock.Of<ITransactionService>(),
+            Mock.Of<IBalanceService>(),
+            Mock.Of<ISimpleFinOrganizationService>(),
+            Mock.Of<ISimpleFinAccountService>(),
+            TestHelper.CreateMockLocalizer<ResponseStrings>(),
+            TestHelper.CreateMockLocalizer<LogStrings>()
+        );
+
+        var httpSetupToken = Convert.ToBase64String(
+            System.Text.Encoding.UTF8.GetBytes("http://169.254.169.254/latest/meta-data")
+        );
+
+        // Act
+        Func<Task> act = async () =>
+            await simpleFinService.ConfigureAccessTokenAsync(helper.demoUser.Id, httpSetupToken);
+
+        // Assert
+        await act.Should()
+            .ThrowAsync<BudgetBoardServiceException>()
+            .WithMessage("SimpleFinDecodeTokenInvalidError");
+        httpClientFactoryMock.Verify(_ => _.CreateClient(It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ConfigureAccessTokenAsync_WhenSetupTokenIsRelative_ShouldRejectWithoutSendingRequest()
+    {
+        // Arrange
+        var helper = new TestHelper();
+
+        var httpClientFactoryMock = new Mock<IHttpClientFactory>();
+        var simpleFinService = new SimpleFinService(
+            httpClientFactoryMock.Object,
+            helper.UserDataContext,
+            Mock.Of<ILogger<ISimpleFinService>>(),
+            Mock.Of<INowProvider>(),
+            Mock.Of<IAccountService>(),
+            Mock.Of<ITransactionService>(),
+            Mock.Of<IBalanceService>(),
+            Mock.Of<ISimpleFinOrganizationService>(),
+            Mock.Of<ISimpleFinAccountService>(),
+            TestHelper.CreateMockLocalizer<ResponseStrings>(),
+            TestHelper.CreateMockLocalizer<LogStrings>()
+        );
+
+        var relativeSetupToken = Convert.ToBase64String(
+            System.Text.Encoding.UTF8.GetBytes("//169.254.169.254/latest/meta-data")
+        );
+
+        // Act
+        Func<Task> act = async () =>
+            await simpleFinService.ConfigureAccessTokenAsync(helper.demoUser.Id, relativeSetupToken);
+
+        // Assert
+        await act.Should()
+            .ThrowAsync<BudgetBoardServiceException>()
+            .WithMessage("SimpleFinDecodeTokenInvalidError");
+        httpClientFactoryMock.Verify(_ => _.CreateClient(It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ConfigureAccessTokenAsync_WhenReturnedAccessUrlIsNotHttps_ShouldThrowSimpleFinInvalidAccessTokenError()
+    {
+        // Arrange
+        var helper = new TestHelper();
+
+        var mockHttpMessageHandler = new Mock<HttpMessageHandler>();
+        mockHttpMessageHandler
+            .Protected()
+            .Setup<Task<HttpResponseMessage>>(
+                "SendAsync",
+                ItExpr.IsAny<HttpRequestMessage>(),
+                ItExpr.IsAny<CancellationToken>()
+            )
+            .ReturnsAsync(
+                new HttpResponseMessage
+                {
+                    StatusCode = System.Net.HttpStatusCode.OK,
+                    Content = new StringContent("http://u:p@example.com/"),
+                }
+            );
+
+        using var httpClient = new HttpClient(mockHttpMessageHandler.Object);
+        var httpClientFactoryMock = new Mock<IHttpClientFactory>();
+        httpClientFactoryMock
+            .Setup(_ => _.CreateClient(SimpleFinService.ClientName))
+            .Returns(httpClient)
+            .Verifiable();
+
+        var simpleFinService = new SimpleFinService(
+            httpClientFactoryMock.Object,
+            helper.UserDataContext,
+            Mock.Of<ILogger<ISimpleFinService>>(),
+            Mock.Of<INowProvider>(),
+            Mock.Of<IAccountService>(),
+            Mock.Of<ITransactionService>(),
+            Mock.Of<IBalanceService>(),
+            Mock.Of<ISimpleFinOrganizationService>(),
+            Mock.Of<ISimpleFinAccountService>(),
+            TestHelper.CreateMockLocalizer<ResponseStrings>(),
+            TestHelper.CreateMockLocalizer<LogStrings>()
+        );
+
+        var validBase64Token = Convert.ToBase64String(
+            System.Text.Encoding.UTF8.GetBytes("https://bridge.example.com/claim")
+        );
+
+        // Act
+        Func<Task> act = async () =>
+            await simpleFinService.ConfigureAccessTokenAsync(helper.demoUser.Id, validBase64Token);
+
+        // Assert
+        await act.Should()
+            .ThrowAsync<BudgetBoardServiceException>()
+            .WithMessage("SimpleFinInvalidAccessTokenError");
     }
     #endregion
 
@@ -345,7 +474,7 @@ public class SimpleFinServiceTests
         using var httpClient = new HttpClient(mockHttpMessageHandler.Object);
         var httpClientFactoryMock = new Mock<IHttpClientFactory>();
         httpClientFactoryMock
-            .Setup(_ => _.CreateClient(string.Empty))
+            .Setup(_ => _.CreateClient(SimpleFinService.ClientName))
             .Returns(httpClient)
             .Verifiable();
 
@@ -426,7 +555,7 @@ public class SimpleFinServiceTests
         using var httpClient = new HttpClient();
         var httpClientFactoryMock = new Mock<IHttpClientFactory>();
         httpClientFactoryMock
-            .Setup(_ => _.CreateClient(string.Empty))
+            .Setup(_ => _.CreateClient(SimpleFinService.ClientName))
             .Returns(httpClient)
             .Verifiable();
 
@@ -481,7 +610,7 @@ public class SimpleFinServiceTests
         using var httpClient = new HttpClient(mockHttpMessageHandler.Object);
         var httpClientFactoryMock = new Mock<IHttpClientFactory>();
         httpClientFactoryMock
-            .Setup(_ => _.CreateClient(string.Empty))
+            .Setup(_ => _.CreateClient(SimpleFinService.ClientName))
             .Returns(httpClient)
             .Verifiable();
 
@@ -545,7 +674,7 @@ public class SimpleFinServiceTests
         using var httpClient = new HttpClient(mockHttpMessageHandler.Object);
         var httpClientFactoryMock = new Mock<IHttpClientFactory>();
         httpClientFactoryMock
-            .Setup(_ => _.CreateClient(string.Empty))
+            .Setup(_ => _.CreateClient(SimpleFinService.ClientName))
             .Returns(httpClient)
             .Verifiable();
 
@@ -642,7 +771,7 @@ public class SimpleFinServiceTests
         using var httpClient = new HttpClient(mockHttpMessageHandler.Object);
         var httpClientFactoryMock = new Mock<IHttpClientFactory>();
         httpClientFactoryMock
-            .Setup(_ => _.CreateClient(string.Empty))
+            .Setup(_ => _.CreateClient(SimpleFinService.ClientName))
             .Returns(httpClient)
             .Verifiable();
 
@@ -720,7 +849,7 @@ public class SimpleFinServiceTests
         using var httpClient = new HttpClient();
         var httpClientFactoryMock = new Mock<IHttpClientFactory>();
         httpClientFactoryMock
-            .Setup(_ => _.CreateClient(string.Empty))
+            .Setup(_ => _.CreateClient(SimpleFinService.ClientName))
             .Returns(httpClient)
             .Verifiable();
 
@@ -792,7 +921,7 @@ public class SimpleFinServiceTests
         using var httpClient = new HttpClient(mockHttpMessageHandler.Object);
         var httpClientFactoryMock = new Mock<IHttpClientFactory>();
         httpClientFactoryMock
-            .Setup(_ => _.CreateClient(string.Empty))
+            .Setup(_ => _.CreateClient(SimpleFinService.ClientName))
             .Returns(httpClient)
             .Verifiable();
 
@@ -848,7 +977,7 @@ public class SimpleFinServiceTests
         using var httpClient = new HttpClient(mockHttpMessageHandler.Object);
         var httpClientFactoryMock = new Mock<IHttpClientFactory>();
         httpClientFactoryMock
-            .Setup(_ => _.CreateClient(string.Empty))
+            .Setup(_ => _.CreateClient(SimpleFinService.ClientName))
             .Returns(httpClient)
             .Verifiable();
 
@@ -924,7 +1053,7 @@ public class SimpleFinServiceTests
         using var httpClient = new HttpClient(mockHttpMessageHandler.Object);
         var httpClientFactoryMock = new Mock<IHttpClientFactory>();
         httpClientFactoryMock
-            .Setup(_ => _.CreateClient(string.Empty))
+            .Setup(_ => _.CreateClient(SimpleFinService.ClientName))
             .Returns(httpClient)
             .Verifiable();
 
@@ -1051,7 +1180,7 @@ public class SimpleFinServiceTests
         using var httpClient = new HttpClient(mockHttpMessageHandler.Object);
         var httpClientFactoryMock = new Mock<IHttpClientFactory>();
         httpClientFactoryMock
-            .Setup(_ => _.CreateClient(string.Empty))
+            .Setup(_ => _.CreateClient(SimpleFinService.ClientName))
             .Returns(httpClient)
             .Verifiable();
 
@@ -1361,7 +1490,7 @@ public class SimpleFinServiceTests
         using var httpClient = new HttpClient();
         var httpClientFactoryMock = new Mock<IHttpClientFactory>();
         httpClientFactoryMock
-            .Setup(_ => _.CreateClient(string.Empty))
+            .Setup(_ => _.CreateClient(SimpleFinService.ClientName))
             .Returns(httpClient)
             .Verifiable();
 
@@ -1399,7 +1528,7 @@ public class SimpleFinServiceTests
         using var httpClient = new HttpClient();
         var httpClientFactoryMock = new Mock<IHttpClientFactory>();
         httpClientFactoryMock
-            .Setup(_ => _.CreateClient(string.Empty))
+            .Setup(_ => _.CreateClient(SimpleFinService.ClientName))
             .Returns(httpClient)
             .Verifiable();
 
@@ -1593,7 +1722,7 @@ public class SimpleFinServiceTests
         using var httpClient = new HttpClient(mockHttpMessageHandler.Object);
         var httpClientFactoryMock = new Mock<IHttpClientFactory>();
         httpClientFactoryMock
-            .Setup(_ => _.CreateClient(string.Empty))
+            .Setup(_ => _.CreateClient(SimpleFinService.ClientName))
             .Returns(httpClient)
             .Verifiable();
 
@@ -1677,7 +1806,7 @@ public class SimpleFinServiceTests
         using var httpClient = new HttpClient();
         var httpClientFactoryMock = new Mock<IHttpClientFactory>();
         httpClientFactoryMock
-            .Setup(_ => _.CreateClient(string.Empty))
+            .Setup(_ => _.CreateClient(SimpleFinService.ClientName))
             .Returns(httpClient)
             .Verifiable();
 
@@ -1763,7 +1892,7 @@ public class SimpleFinServiceTests
         using var httpClient = new HttpClient(mockHttpMessageHandler.Object);
         var httpClientFactoryMock = new Mock<IHttpClientFactory>();
         httpClientFactoryMock
-            .Setup(_ => _.CreateClient(string.Empty))
+            .Setup(_ => _.CreateClient(SimpleFinService.ClientName))
             .Returns(httpClient)
             .Verifiable();
 
@@ -1890,7 +2019,7 @@ public class SimpleFinServiceTests
         using var httpClient = new HttpClient(mockHttpMessageHandler.Object);
         var httpClientFactoryMock = new Mock<IHttpClientFactory>();
         httpClientFactoryMock
-            .Setup(_ => _.CreateClient(string.Empty))
+            .Setup(_ => _.CreateClient(SimpleFinService.ClientName))
             .Returns(httpClient)
             .Verifiable();
 
@@ -2462,7 +2591,7 @@ public class SimpleFinServiceTests
         using var httpClient = new HttpClient();
         var httpClientFactoryMock = new Mock<IHttpClientFactory>();
         httpClientFactoryMock
-            .Setup(_ => _.CreateClient(string.Empty))
+            .Setup(_ => _.CreateClient(SimpleFinService.ClientName))
             .Returns(httpClient)
             .Verifiable();
 
@@ -2520,7 +2649,7 @@ public class SimpleFinServiceTests
 
         using var httpClient = new HttpClient(mockHttpMessageHandler.Object);
         var httpClientFactoryMock = new Mock<IHttpClientFactory>();
-        httpClientFactoryMock.Setup(_ => _.CreateClient(string.Empty)).Returns(httpClient);
+        httpClientFactoryMock.Setup(_ => _.CreateClient(SimpleFinService.ClientName)).Returns(httpClient);
 
         var nowProviderMock = new Mock<INowProvider>();
         nowProviderMock.Setup(np => np.UtcNow).Returns(DateTime.UtcNow);
@@ -2795,7 +2924,7 @@ public class SimpleFinServiceTests
         using var httpClient = new HttpClient(mockHttpMessageHandler.Object);
         var httpClientFactoryMock = new Mock<IHttpClientFactory>();
         httpClientFactoryMock
-            .Setup(_ => _.CreateClient(string.Empty))
+            .Setup(_ => _.CreateClient(SimpleFinService.ClientName))
             .Returns(httpClient)
             .Verifiable();
 
@@ -3073,7 +3202,7 @@ public class SimpleFinServiceTests
         using var httpClient = new HttpClient(mockHttpMessageHandler.Object);
         var httpClientFactoryMock = new Mock<IHttpClientFactory>();
         httpClientFactoryMock
-            .Setup(_ => _.CreateClient(string.Empty))
+            .Setup(_ => _.CreateClient(SimpleFinService.ClientName))
             .Returns(httpClient)
             .Verifiable();
 
@@ -3256,7 +3385,7 @@ public class SimpleFinServiceTests
     {
         var httpClientFactoryMock = new Mock<IHttpClientFactory>();
         httpClientFactoryMock
-            .Setup(factory => factory.CreateClient(string.Empty))
+            .Setup(factory => factory.CreateClient(SimpleFinService.ClientName))
             .Returns(new HttpClient(httpMessageHandler));
 
         return new SimpleFinService(
