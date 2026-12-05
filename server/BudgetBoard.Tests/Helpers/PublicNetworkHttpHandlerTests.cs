@@ -1,0 +1,124 @@
+using System.Net;
+using System.Net.Http.Headers;
+using BudgetBoard.Service.Helpers;
+using FluentAssertions;
+
+namespace BudgetBoard.IntegrationTests.Helpers;
+
+[Collection("IntegrationTests")]
+public class PublicNetworkHttpHandlerTests
+{
+    [Fact]
+    public async Task RedirectHandler_WhenRedirectTargetIsHttps_ShouldFollowRedirect()
+    {
+        var inner = new RecordingHandler(request =>
+            request.RequestUri!.AbsolutePath == "/start"
+                ? CreateRedirect(HttpStatusCode.Found, "https://example.com/next")
+                : new HttpResponseMessage(HttpStatusCode.OK)
+        );
+        using var invoker = new HttpMessageInvoker(new PublicNetworkRedirectHandler { InnerHandler = inner });
+
+        using var response = await invoker.SendAsync(
+            new HttpRequestMessage(HttpMethod.Get, "https://example.com/start"),
+            CancellationToken.None
+        );
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        inner.Requests.Should().HaveCount(2);
+        inner.Requests[1].RequestUri.Should().Be(new Uri("https://example.com/next"));
+    }
+
+    [Fact]
+    public async Task RedirectHandler_WhenRedirectTargetIsHttp_ShouldThrow()
+    {
+        var inner = new RecordingHandler(_ => CreateRedirect(HttpStatusCode.Found, "http://example.com/next"));
+        using var invoker = new HttpMessageInvoker(new PublicNetworkRedirectHandler { InnerHandler = inner });
+
+        var act = () =>
+            invoker.SendAsync(new HttpRequestMessage(HttpMethod.Get, "https://example.com/start"), CancellationToken.None);
+
+        await act.Should().ThrowAsync<HttpRequestException>();
+        inner.Requests.Should().HaveCount(1);
+    }
+
+    [Fact]
+    public async Task RedirectHandler_WhenRedirectsExceedLimit_ShouldReturnLastRedirectResponse()
+    {
+        var inner = new RecordingHandler(_ => CreateRedirect(HttpStatusCode.Found, "https://example.com/again"));
+        using var invoker = new HttpMessageInvoker(new PublicNetworkRedirectHandler { InnerHandler = inner });
+
+        using var response = await invoker.SendAsync(
+            new HttpRequestMessage(HttpMethod.Get, "https://example.com/start"),
+            CancellationToken.None
+        );
+
+        response.StatusCode.Should().Be(HttpStatusCode.Found);
+        inner.Requests.Should().HaveCount(6);
+    }
+
+    [Fact]
+    public async Task RedirectHandler_WhenPostIsRedirectedWithFound_ShouldSendGetWithoutAuthorization()
+    {
+        var inner = new RecordingHandler(request =>
+            request.RequestUri!.AbsolutePath == "/start"
+                ? CreateRedirect(HttpStatusCode.Found, "https://example.com/next")
+                : new HttpResponseMessage(HttpStatusCode.OK)
+        );
+        using var invoker = new HttpMessageInvoker(new PublicNetworkRedirectHandler { InnerHandler = inner });
+        var request = new HttpRequestMessage(HttpMethod.Post, "https://example.com/start")
+        {
+            Headers = { Authorization = new AuthenticationHeaderValue("Basic", "dTpw") },
+        };
+
+        using var response = await invoker.SendAsync(request, CancellationToken.None);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        inner.Requests[1].Method.Should().Be(HttpMethod.Get);
+        inner.Requests[1].Headers.Authorization.Should().BeNull();
+    }
+
+    private static HttpResponseMessage CreateRedirect(HttpStatusCode statusCode, string location)
+    {
+        var response = new HttpResponseMessage(statusCode);
+        response.Headers.Location = new Uri(location);
+        return response;
+    }
+
+    private sealed class RecordingHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
+    {
+        public List<HttpRequestMessage> Requests { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken
+        )
+        {
+            Requests.Add(request);
+            return Task.FromResult(responder(request));
+        }
+    }
+
+    [Theory]
+    [InlineData("127.0.0.1")]
+    [InlineData("10.0.0.5")]
+    [InlineData("172.16.4.1")]
+    [InlineData("192.168.1.10")]
+    [InlineData("169.254.169.254")]
+    [InlineData("::1")]
+    [InlineData("::ffff:127.0.0.1")]
+    [InlineData("64:ff9b::a00:1")]
+    [InlineData("fd00::1")]
+    public void IsPublicAddress_WhenAddressIsNonPublic_ShouldReturnFalse(string address)
+    {
+        PublicNetworkHttpHandler.IsPublicAddress(IPAddress.Parse(address)).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("8.8.8.8")]
+    [InlineData("::ffff:8.8.8.8")]
+    [InlineData("64:ff9b::808:808")]
+    public void IsPublicAddress_WhenAddressIsPublic_ShouldReturnTrue(string address)
+    {
+        PublicNetworkHttpHandler.IsPublicAddress(IPAddress.Parse(address)).Should().BeTrue();
+    }
+}

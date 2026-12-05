@@ -268,6 +268,9 @@ builder.Services.AddScoped<INotificationDestinationProvider, NotificationDiscord
 builder.Services.AddScoped<INotificationDestinationService, NotificationDestinationService>();
 builder.Services.AddScoped<INotificationDispatcher, NotificationDispatcher>();
 builder.Services.AddScoped<INotificationActivityService, NotificationActivityService>();
+builder.Services.AddHttpClient(SimpleFinService.ClientName)
+    .RemoveAllLoggers()
+    .ConfigurePrimaryHttpMessageHandler(() => PublicNetworkHttpHandler.Create());
 builder.Services.AddHttpClient(
     AppUpdateService.GitHubHttpClientName,
     client =>
