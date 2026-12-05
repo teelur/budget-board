@@ -12,7 +12,7 @@ public static class AddressFilteredConnector
 {
     public static async ValueTask<Stream> ConnectAsync(
         SocketsHttpConnectionContext context,
-        Func<IPAddress, bool> isAllowed,
+        Func<string, IPAddress, bool> isAllowed,
         IStringLocalizer<ResponseStrings> responseLocalizer,
         CancellationToken cancellationToken
     )
@@ -25,7 +25,7 @@ public static class AddressFilteredConnector
 
         foreach (var address in addresses)
         {
-            if (!isAllowed(address))
+            if (!isAllowed(host, address))
             {
                 continue;
             }

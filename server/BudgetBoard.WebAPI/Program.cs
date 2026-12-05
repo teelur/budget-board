@@ -244,25 +244,31 @@ builder.Host.UseSerilog(
 builder.Services.AddMemoryCache();
 builder.Services.AddDataProtection();
 builder.Services.AddHttpClient();
+var outboundTargetAllowlist = OutboundTargetAllowlist.Parse(
+    builder.Configuration[OutboundTargetAllowlist.ConfigurationKey]
+);
 builder.Services.AddHttpClient(NotificationWebhookSender.ClientName)
     .RemoveAllLoggers()
     .ConfigurePrimaryHttpMessageHandler(services =>
         NotificationWebhookSender.CreateNotificationHttpMessageHandler(
-            services.GetRequiredService<IStringLocalizer<ResponseStrings>>()
+            services.GetRequiredService<IStringLocalizer<ResponseStrings>>(),
+            outboundTargetAllowlist
         )
     );
 builder.Services.AddHttpClient(NotificationNtfySender.ClientName)
     .RemoveAllLoggers()
     .ConfigurePrimaryHttpMessageHandler(services =>
         NotificationWebhookSender.CreateNotificationHttpMessageHandler(
-            services.GetRequiredService<IStringLocalizer<ResponseStrings>>()
+            services.GetRequiredService<IStringLocalizer<ResponseStrings>>(),
+            outboundTargetAllowlist
         )
     );
 builder.Services.AddHttpClient(NotificationDiscordSender.ClientName)
     .RemoveAllLoggers()
     .ConfigurePrimaryHttpMessageHandler(services =>
         NotificationWebhookSender.CreateNotificationHttpMessageHandler(
-            services.GetRequiredService<IStringLocalizer<ResponseStrings>>()
+            services.GetRequiredService<IStringLocalizer<ResponseStrings>>(),
+            outboundTargetAllowlist
         )
     );
 builder.Services.AddScoped<NotificationWebhookSender>();
@@ -281,7 +287,8 @@ builder.Services.AddHttpClient(SimpleFinService.ClientName)
     )
     .ConfigurePrimaryHttpMessageHandler(services =>
         PublicNetworkHttpHandler.Create(
-            services.GetRequiredService<IStringLocalizer<ResponseStrings>>()
+            services.GetRequiredService<IStringLocalizer<ResponseStrings>>(),
+            outboundTargetAllowlist
         )
     );
 builder.Services.AddHttpClient(
@@ -440,6 +447,21 @@ if (demoModeEnabled)
 }
 
 var app = builder.Build();
+if (outboundTargetAllowlist.IsEmpty)
+{
+    app.Logger.LogWarning(
+        "No outbound targets are allowed by {ConfigurationKey}; SimpleFIN connections will fail.",
+        OutboundTargetAllowlist.ConfigurationKey
+    );
+}
+else
+{
+    app.Logger.LogInformation(
+        "Outbound targets allowed by {ConfigurationKey}: {Targets}",
+        OutboundTargetAllowlist.ConfigurationKey,
+        outboundTargetAllowlist.ToString()
+    );
+}
 
 if (args.Length > 0 && string.Equals(args[0], "admin", StringComparison.OrdinalIgnoreCase))
 {

@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using System.Net;
+using System.Net.Sockets;
 using System.Text.Json;
 using BudgetBoard.Database.Models;
+using BudgetBoard.Service.Helpers;
 using BudgetBoard.Service.Models;
 using BudgetBoard.Service.Resources;
 using BudgetBoard.WebAPI.Resources;
@@ -50,13 +52,43 @@ public class NotificationWebhookSenderTests
     {
         using var client = new HttpClient(
             NotificationWebhookSender.CreateNotificationHttpMessageHandler(
-                TestHelper.CreateMockLocalizer<ResponseStrings>()
+                TestHelper.CreateMockLocalizer<ResponseStrings>(),
+                OutboundTargetAllowlist.Empty
             )
         );
 
         var action = () => client.GetAsync("http://localhost/");
 
         await action.Should().ThrowAsync<HttpRequestException>();
+    }
+
+    [Fact]
+    public async Task NotificationHttpHandler_WhenSanityBlockedHostnameIsAllowlisted_ShouldNotConnect()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        try
+        {
+            var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            using var client = new HttpClient(
+                NotificationWebhookSender.CreateNotificationHttpMessageHandler(
+                    TestHelper.CreateMockLocalizer<ResponseStrings>(),
+                    OutboundTargetAllowlist.Parse("localhost")
+                )
+            )
+            {
+                Timeout = TimeSpan.FromSeconds(10),
+            };
+
+            var act = () => client.GetAsync($"http://localhost:{port}/");
+
+            await act.Should().ThrowAsync<HttpRequestException>();
+            listener.Pending().Should().BeFalse();
+        }
+        finally
+        {
+            listener.Stop();
+        }
     }
 
     [Theory]

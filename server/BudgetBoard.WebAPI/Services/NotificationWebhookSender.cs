@@ -25,7 +25,8 @@ public sealed partial class NotificationWebhookSender(
     public string Provider => NotificationDestinationProviders.Webhook;
 
     internal static SocketsHttpHandler CreateNotificationHttpMessageHandler(
-        IStringLocalizer<ResponseStrings> serviceResponseLocalizer
+        IStringLocalizer<ResponseStrings> serviceResponseLocalizer,
+        OutboundTargetAllowlist allowlist
     ) =>
         new()
         {
@@ -35,7 +36,9 @@ public sealed partial class NotificationWebhookSender(
             ConnectCallback = (context, cancellationToken) =>
                 AddressFilteredConnector.ConnectAsync(
                     context,
-                    address => !IsBlockedAddress(address),
+                    (host, address) =>
+                        allowlist.Allows(host, address)
+                        || PublicNetworkHttpHandler.IsInternalAddress(address),
                     serviceResponseLocalizer,
                     cancellationToken
                 ),
@@ -255,7 +258,10 @@ public sealed partial class NotificationWebhookSender(
             return false;
         }
 
-        if (IPAddress.TryParse(host, out var address) && IsBlockedAddress(address))
+        if (
+            IPAddress.TryParse(host, out var address)
+            && PublicNetworkHttpHandler.IsSanityBlocked(address)
+        )
         {
             return false;
         }
@@ -263,75 +269,6 @@ public sealed partial class NotificationWebhookSender(
         return uri.Scheme is "http" or "https"
             && string.IsNullOrEmpty(uri.UserInfo)
             && string.IsNullOrEmpty(uri.Fragment);
-    }
-
-    private static bool IsBlockedAddress(IPAddress address)
-    {
-        var normalized = address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
-
-        // Loopback and unspecified addresses could expose services on this app's host or container.
-        if (
-            IPAddress.IsLoopback(normalized)
-            || normalized.Equals(IPAddress.Any)
-            || normalized.Equals(IPAddress.IPv6Any)
-        )
-        {
-            return true;
-        }
-
-        if (
-            normalized.Equals(IPAddress.Parse("fd00:ec2::254"))
-            || normalized.Equals(IPAddress.Parse("100.100.100.200"))
-        )
-        {
-            return true;
-        }
-
-        // Link-local addresses are not ordinary routed LAN destinations and include common cloud metadata endpoints.
-        if (normalized.IsIPv6LinkLocal)
-        {
-            return true;
-        }
-
-        // Multicast addresses identify groups, not a single notification service.
-        if (normalized.IsIPv6Multicast)
-        {
-            return true;
-        }
-
-        if (normalized.AddressFamily != AddressFamily.InterNetwork)
-        {
-            // RFC1918 addresses are deliberately allowed so users can reach self-hosted LAN services.
-            return false;
-        }
-
-        var bytes = normalized.GetAddressBytes();
-        if (bytes[0] == 0)
-        {
-            // 0.0.0.0/8 is the IPv4 "this network" range, not a usable remote destination.
-            return true;
-        }
-
-        if (bytes[0] == 169 && bytes[1] == 254)
-        {
-            // IPv4 link-local includes metadata endpoints such as 169.254.169.254.
-            return true;
-        }
-
-        if (bytes[0] is >= 224 and <= 239)
-        {
-            // IPv4 multicast addresses do not identify a single notification service.
-            return true;
-        }
-
-        if (bytes[0] >= 240)
-        {
-            // 240.0.0.0/4 is reserved, and 255.255.255.255 is the limited broadcast address.
-            return true;
-        }
-
-        // RFC1918 and IPv6 ULA ranges remain usable for self-hosted services on the user's network.
-        return false;
     }
 
     internal static string Render(
