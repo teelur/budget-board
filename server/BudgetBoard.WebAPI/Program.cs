@@ -291,7 +291,7 @@ builder.Services.AddHttpClient(SimpleFinService.ClientName)
     .ConfigurePrimaryHttpMessageHandler(services =>
         PublicNetworkHttpHandler.Create(
             services.GetRequiredService<IStringLocalizer<ResponseStrings>>(),
-            services.GetRequiredService<OutboundTargetAllowlist>()
+            services.GetRequiredService<OutboundTargetAllowlist>().AllowsPublicDestination
         )
     );
 builder.Services.AddHttpClient(

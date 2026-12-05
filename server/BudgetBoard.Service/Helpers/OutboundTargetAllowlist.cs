@@ -88,7 +88,9 @@ public sealed class OutboundTargetAllowlist
 
     /// <summary>
     /// Returns true when the admin allowed this destination. Sanity-blocked addresses are rejected even when allowed.
+    /// Webhook destinations use this check. Credential-bearing destinations use <see cref="AllowsPublicDestination"/>.
     /// </summary>
+
     public bool Allows(string host, IPAddress address)
     {
         var normalized = PublicNetworkHttpHandler.Normalize(address);
@@ -101,6 +103,14 @@ public sealed class OutboundTargetAllowlist
             || _hostnames.Contains(host)
             || _networks.Any(network => network.Contains(normalized));
     }
+
+    /// <summary>
+    /// Returns true only for public addresses that the admin allowed. Internal and special-purpose addresses are
+    /// rejected even when allowed or when <c>*</c> is set.
+    /// </summary>
+    public bool AllowsPublicDestination(string host, IPAddress address) =>
+        PublicNetworkHttpHandler.IsPublicAddress(address) && Allows(host, address);
+
 
     public override string ToString()
     {

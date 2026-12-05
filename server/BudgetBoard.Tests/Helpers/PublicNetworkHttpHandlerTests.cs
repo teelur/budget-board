@@ -192,7 +192,7 @@ public class PublicNetworkHttpHandlerTests
         {
             var port = ((IPEndPoint)listener.LocalEndpoint).Port;
             using var client = new HttpClient(
-                PublicNetworkHttpHandler.Create(s_localizer, OutboundTargetAllowlist.Empty)
+                PublicNetworkHttpHandler.Create(s_localizer, OutboundTargetAllowlist.Empty.AllowsPublicDestination)
             )
             {
                 Timeout = TimeSpan.FromSeconds(10),
@@ -277,7 +277,10 @@ public class PublicNetworkHttpHandlerTests
         {
             var port = ((IPEndPoint)listener.LocalEndpoint).Port;
             using var client = new HttpClient(
-                PublicNetworkHttpHandler.Create(s_localizer, OutboundTargetAllowlist.Parse("127.0.0.1", s_localizer))
+                PublicNetworkHttpHandler.Create(
+                    s_localizer,
+                    OutboundTargetAllowlist.Parse("127.0.0.1", s_localizer).Allows
+                )
             )
             {
                 Timeout = TimeSpan.FromSeconds(10),
@@ -355,5 +358,76 @@ public class PublicNetworkHttpHandlerTests
     public void IsInternalAddress_WhenAddressIsNotPrivate_ShouldReturnFalse(string address)
     {
         PublicNetworkHttpHandler.IsInternalAddress(IPAddress.Parse(address)).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("8.8.8.8")]
+    [InlineData("::ffff:8.8.8.8")]
+    [InlineData("64:ff9b::808:808")]
+    [InlineData("2606:4700::1111")]
+    public void IsPublicAddress_WhenAddressIsPublic_ShouldReturnTrue(string address)
+    {
+        PublicNetworkHttpHandler.IsPublicAddress(IPAddress.Parse(address)).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("10.0.0.5")]
+    [InlineData("192.168.1.10")]
+    [InlineData("fd00::1")]
+    [InlineData("::ffff:10.0.0.5")]
+    [InlineData("64:ff9b::a00:5")]
+    [InlineData("127.0.0.1")]
+    [InlineData("169.254.169.254")]
+    [InlineData("100.64.0.1")]
+    [InlineData("192.31.196.1")]
+    [InlineData("192.0.2.1")]
+    [InlineData("198.18.0.1")]
+    [InlineData("203.0.113.5")]
+    [InlineData("2002:0a00:0005::1")]
+    [InlineData("2001:db8::1")]
+    public void IsPublicAddress_WhenAddressIsNotPublic_ShouldReturnFalse(string address)
+    {
+        PublicNetworkHttpHandler.IsPublicAddress(IPAddress.Parse(address)).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("ntfy.home.lan", "ntfy.home.lan", "10.0.0.5")]
+    [InlineData("ntfy.home.lan", "ntfy.home.lan", "192.168.1.20")]
+    [InlineData("ntfy.home.lan", "ntfy.home.lan", "fd00::1")]
+    [InlineData("10.0.0.5", "lan.example", "10.0.0.5")]
+    [InlineData("fd00::/8", "lan.example", "fd00::1")]
+    [InlineData("*", "lan.example", "10.0.0.5")]
+    [InlineData("*", "lan.example", "fd00::1")]
+    [InlineData("*", "lan.example", "100.64.1.1")]
+    [InlineData("*", "metadata.example", "169.254.169.254")]
+    [InlineData("*", "localhost", "127.0.0.1")]
+    [InlineData("bridge.simplefin.org", "bridge.simplefin.org", "127.0.0.1")]
+    [InlineData("bridge.simplefin.org", "example.com", "8.8.8.8")]
+    public void OutboundTargetAllowlist_AllowsPublicDestination_ShouldRejectNonPublicAddresses(
+        string configuration,
+        string host,
+        string address
+    )
+    {
+        OutboundTargetAllowlist.Parse(configuration, s_localizer)
+            .AllowsPublicDestination(host, IPAddress.Parse(address))
+            .Should()
+            .BeFalse();
+    }
+
+    [Theory]
+    [InlineData("bridge.simplefin.org", "bridge.simplefin.org", "104.26.2.104")]
+    [InlineData("*", "example.com", "8.8.8.8")]
+    [InlineData("8.8.8.8", "8.8.8.8", "8.8.8.8")]
+    public void OutboundTargetAllowlist_AllowsPublicDestination_ShouldAllowListedPublicAddresses(
+        string configuration,
+        string host,
+        string address
+    )
+    {
+        OutboundTargetAllowlist.Parse(configuration, s_localizer)
+            .AllowsPublicDestination(host, IPAddress.Parse(address))
+            .Should()
+            .BeTrue();
     }
 }

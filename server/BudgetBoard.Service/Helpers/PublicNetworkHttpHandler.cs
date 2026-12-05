@@ -32,11 +32,31 @@ public static class PublicNetworkHttpHandler
         IPNetwork.Parse("fc00::/7"), // Unique local
     ];
 
+    // Special-purpose ranges that are not public destinations. Only IsPublicAddress checks these.
+    private static readonly IPNetwork[] s_specialPurposeNetworks =
+    [
+        IPNetwork.Parse("100.64.0.0/10"), // Carrier-grade NAT
+        IPNetwork.Parse("192.0.0.0/24"), // IETF protocol assignments
+        IPNetwork.Parse("192.0.2.0/24"), // Documentation
+        IPNetwork.Parse("192.31.196.0/24"), // AS112
+        IPNetwork.Parse("192.52.193.0/24"), // AMT
+        IPNetwork.Parse("192.88.99.0/24"), // Deprecated 6to4 relay anycast
+        IPNetwork.Parse("192.175.48.0/24"), // AS112
+        IPNetwork.Parse("198.18.0.0/15"), // Benchmarking
+        IPNetwork.Parse("198.51.100.0/24"), // Documentation
+        IPNetwork.Parse("203.0.113.0/24"), // Documentation
+        IPNetwork.Parse("2002::/16"), // Deprecated 6to4, which embeds IPv4 addresses
+        IPNetwork.Parse("100::/64"), // Discard-only
+        IPNetwork.Parse("2001:2::/48"), // Benchmarking
+        IPNetwork.Parse("2001:db8::/32"), // Documentation
+    ];
+
     private static readonly IPNetwork s_nat64Network = IPNetwork.Parse("64:ff9b::/96");
 
+    /// <param name="isAllowed">Decides whether a resolved address may be connected to. Receives the requested host.</param>
     public static HttpMessageHandler Create(
         IStringLocalizer<ResponseStrings> responseLocalizer,
-        OutboundTargetAllowlist allowlist
+        Func<string, IPAddress, bool> isAllowed
     ) =>
         new PublicNetworkRedirectHandler(responseLocalizer)
         {
@@ -47,7 +67,7 @@ public static class PublicNetworkHttpHandler
                 ConnectCallback = (context, cancellationToken) =>
                     AddressFilteredConnector.ConnectAsync(
                         context,
-                        (host, address) => allowlist.Allows(host, address),
+                        isAllowed,
                         responseLocalizer,
                         cancellationToken
                     ),
@@ -65,6 +85,17 @@ public static class PublicNetworkHttpHandler
         var normalized = Normalize(address);
         return !IsSanityBlocked(normalized)
             && s_internalNetworks.Any(network => network.Contains(normalized));
+    }
+
+    /// <summary>
+    /// Returns true only for addresses that are not sanity-blocked, internal, or special-purpose.
+    /// </summary>
+    public static bool IsPublicAddress(IPAddress address)
+    {
+        var normalized = Normalize(address);
+        return !IsSanityBlocked(normalized)
+            && !s_internalNetworks.Any(network => network.Contains(normalized))
+            && !s_specialPurposeNetworks.Any(network => network.Contains(normalized));
     }
 
     public static IPAddress Normalize(IPAddress address)
