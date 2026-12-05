@@ -30,6 +30,20 @@ public class PublicNetworkHttpHandlerTests
     }
 
     [Fact]
+    public async Task RedirectHandler_WhenInitialRequestIsHttp_ShouldNotSend()
+    {
+        var inner = new RecordingHandler(_ => new HttpResponseMessage(HttpStatusCode.OK));
+        using var invoker = new HttpMessageInvoker(new PublicNetworkRedirectHandler { InnerHandler = inner });
+
+        var request = new HttpRequestMessage(HttpMethod.Get, "http://example.com/accounts");
+        request.Headers.TryAddWithoutValidation("Authorization", "Basic dXNlcjpwYXNz");
+        var act = () => invoker.SendAsync(request, CancellationToken.None);
+
+        await act.Should().ThrowAsync<HttpRequestException>();
+        inner.Requests.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task RedirectHandler_WhenRedirectTargetIsHttp_ShouldThrow()
     {
         var inner = new RecordingHandler(_ => CreateRedirect(HttpStatusCode.Found, "http://example.com/next"));

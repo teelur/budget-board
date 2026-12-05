@@ -89,6 +89,12 @@ public sealed class PublicNetworkRedirectHandler : DelegatingHandler
         CancellationToken cancellationToken
     )
     {
+        // Checked before the first hop so credentials on the initial request are never sent over plaintext HTTP.
+        if (request.RequestUri?.Scheme != Uri.UriSchemeHttps)
+        {
+            throw new HttpRequestException("Requests must use HTTPS.");
+        }
+
         var current = request;
         try
         {
