@@ -604,4 +604,19 @@
   <data name="OidcLoginLinkedToAnotherUserError" xml:space="preserve">
     <value>This OIDC account is already linked to another Budget Board account. Sign in to that account, or use a different OIDC account.</value>
   </data>
+  <data name="HttpsRequiredError" xml:space="preserve">
+    <value>Requests must use HTTPS.</value>
+  </data>
+  <data name="RedirectNonHttpsBlockedError" xml:space="preserve">
+    <value>Redirect to a non-HTTPS URL was blocked.</value>
+  </data>
+  <data name="RedirectRequestBodyUnsupportedError" xml:space="preserve">
+    <value>Redirects that keep a request body are not supported.</value>
+  </data>
+  <data name="NoAllowedAddressError" xml:space="preserve">
+    <value>Destination host did not resolve to an allowed IP address.</value>
+  </data>
+  <data name="InvalidOutboundTargetError" xml:space="preserve">
+    <value>Invalid ALLOWED_OUTBOUND_TARGETS entry '{0}'. Use '*', an IP address, a CIDR range, or a hostname.</value>
+  </data>
 </root>
