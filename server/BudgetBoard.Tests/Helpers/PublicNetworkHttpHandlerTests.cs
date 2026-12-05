@@ -2,13 +2,18 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Sockets;
 using BudgetBoard.Service.Helpers;
+using BudgetBoard.Service.Resources;
 using FluentAssertions;
+using Microsoft.Extensions.Localization;
 
 namespace BudgetBoard.IntegrationTests.Helpers;
 
 [Collection("IntegrationTests")]
 public class PublicNetworkHttpHandlerTests
 {
+    private static readonly IStringLocalizer<ResponseStrings> s_localizer =
+        TestHelper.CreateMockLocalizer<ResponseStrings>();
+
     [Fact]
     public async Task RedirectHandler_WhenRedirectTargetIsHttps_ShouldFollowRedirect()
     {
@@ -17,7 +22,7 @@ public class PublicNetworkHttpHandlerTests
                 ? CreateRedirect(HttpStatusCode.Found, "https://example.com/next")
                 : new HttpResponseMessage(HttpStatusCode.OK)
         );
-        using var invoker = new HttpMessageInvoker(new PublicNetworkRedirectHandler { InnerHandler = inner });
+        using var invoker = new HttpMessageInvoker(new PublicNetworkRedirectHandler(s_localizer) { InnerHandler = inner });
 
         using var response = await invoker.SendAsync(
             new HttpRequestMessage(HttpMethod.Get, "https://example.com/start"),
@@ -33,7 +38,7 @@ public class PublicNetworkHttpHandlerTests
     public async Task RedirectHandler_WhenInitialRequestIsHttp_ShouldNotSend()
     {
         var inner = new RecordingHandler(_ => new HttpResponseMessage(HttpStatusCode.OK));
-        using var invoker = new HttpMessageInvoker(new PublicNetworkRedirectHandler { InnerHandler = inner });
+        using var invoker = new HttpMessageInvoker(new PublicNetworkRedirectHandler(s_localizer) { InnerHandler = inner });
 
         var request = new HttpRequestMessage(HttpMethod.Get, "http://example.com/accounts");
         request.Headers.TryAddWithoutValidation("Authorization", "Basic dXNlcjpwYXNz");
@@ -47,7 +52,7 @@ public class PublicNetworkHttpHandlerTests
     public async Task RedirectHandler_WhenRedirectTargetIsHttp_ShouldThrow()
     {
         var inner = new RecordingHandler(_ => CreateRedirect(HttpStatusCode.Found, "http://example.com/next"));
-        using var invoker = new HttpMessageInvoker(new PublicNetworkRedirectHandler { InnerHandler = inner });
+        using var invoker = new HttpMessageInvoker(new PublicNetworkRedirectHandler(s_localizer) { InnerHandler = inner });
 
         var act = () =>
             invoker.SendAsync(new HttpRequestMessage(HttpMethod.Get, "https://example.com/start"), CancellationToken.None);
@@ -66,7 +71,7 @@ public class PublicNetworkHttpHandlerTests
             response.Content = new StreamContent(body);
             return response;
         });
-        using var invoker = new HttpMessageInvoker(new PublicNetworkRedirectHandler { InnerHandler = inner });
+        using var invoker = new HttpMessageInvoker(new PublicNetworkRedirectHandler(s_localizer) { InnerHandler = inner });
 
         var act = () =>
             invoker.SendAsync(new HttpRequestMessage(HttpMethod.Get, "https://example.com/start"), CancellationToken.None);
@@ -79,7 +84,7 @@ public class PublicNetworkHttpHandlerTests
     public async Task RedirectHandler_WhenRedirectsExceedLimit_ShouldReturnLastRedirectResponse()
     {
         var inner = new RecordingHandler(_ => CreateRedirect(HttpStatusCode.Found, "https://example.com/again"));
-        using var invoker = new HttpMessageInvoker(new PublicNetworkRedirectHandler { InnerHandler = inner });
+        using var invoker = new HttpMessageInvoker(new PublicNetworkRedirectHandler(s_localizer) { InnerHandler = inner });
 
         using var response = await invoker.SendAsync(
             new HttpRequestMessage(HttpMethod.Get, "https://example.com/start"),
@@ -98,7 +103,7 @@ public class PublicNetworkHttpHandlerTests
                 ? CreateRedirect(HttpStatusCode.Found, "https://example.com/next")
                 : new HttpResponseMessage(HttpStatusCode.OK)
         );
-        using var invoker = new HttpMessageInvoker(new PublicNetworkRedirectHandler { InnerHandler = inner });
+        using var invoker = new HttpMessageInvoker(new PublicNetworkRedirectHandler(s_localizer) { InnerHandler = inner });
         var request = new HttpRequestMessage(HttpMethod.Post, "https://example.com/start")
         {
             Headers = { Authorization = new AuthenticationHeaderValue("Basic", "dTpw") },
@@ -119,7 +124,7 @@ public class PublicNetworkHttpHandlerTests
                 ? CreateRedirect(HttpStatusCode.TemporaryRedirect, "https://example.com/next")
                 : new HttpResponseMessage(HttpStatusCode.OK)
         );
-        using var invoker = new HttpMessageInvoker(new PublicNetworkRedirectHandler { InnerHandler = inner });
+        using var invoker = new HttpMessageInvoker(new PublicNetworkRedirectHandler(s_localizer) { InnerHandler = inner });
         var request = new HttpRequestMessage(HttpMethod.Get, "https://example.com/start");
         request.Headers.TryAddWithoutValidation("authorization", "Basic dTpw");
 
@@ -138,7 +143,7 @@ public class PublicNetworkHttpHandlerTests
                 ? CreateRedirect(HttpStatusCode.TemporaryRedirect, "https://example.com/next")
                 : new HttpResponseMessage(HttpStatusCode.OK)
         );
-        using var invoker = new HttpMessageInvoker(new PublicNetworkRedirectHandler { InnerHandler = inner });
+        using var invoker = new HttpMessageInvoker(new PublicNetworkRedirectHandler(s_localizer) { InnerHandler = inner });
         var request = new HttpRequestMessage(HttpMethod.Get, "https://example.com/start")
         {
             Version = HttpVersion.Version20,
@@ -186,7 +191,7 @@ public class PublicNetworkHttpHandlerTests
         try
         {
             var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-            using var client = new HttpClient(PublicNetworkHttpHandler.Create())
+            using var client = new HttpClient(PublicNetworkHttpHandler.Create(s_localizer))
             {
                 Timeout = TimeSpan.FromSeconds(10),
             };

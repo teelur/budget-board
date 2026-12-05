@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
+using BudgetBoard.Service.Resources;
+using Microsoft.Extensions.Localization;
 
 namespace BudgetBoard.Service.Helpers;
 
@@ -11,6 +13,7 @@ public static class AddressFilteredConnector
     public static async ValueTask<Stream> ConnectAsync(
         SocketsHttpConnectionContext context,
         Func<IPAddress, bool> isAllowed,
+        IStringLocalizer<ResponseStrings> responseLocalizer,
         CancellationToken cancellationToken
     )
     {
@@ -58,6 +61,6 @@ public static class AddressFilteredConnector
             throw new HttpRequestException(null, lastConnectionException);
         }
 
-        throw new HttpRequestException("Destination host did not resolve to an allowed IP address.");
+        throw new HttpRequestException(responseLocalizer["NoAllowedAddressError"]);
     }
 }

@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
+using BudgetBoard.Service.Resources;
+using Microsoft.Extensions.Localization;
 
 namespace BudgetBoard.Service.Helpers;
 
@@ -41,15 +43,20 @@ public static class PublicNetworkHttpHandler
 
     private static readonly IPNetwork s_nat64Network = IPNetwork.Parse("64:ff9b::/96");
 
-    public static HttpMessageHandler Create() =>
-        new PublicNetworkRedirectHandler
+    public static HttpMessageHandler Create(IStringLocalizer<ResponseStrings> responseLocalizer) =>
+        new PublicNetworkRedirectHandler(responseLocalizer)
         {
             InnerHandler = new SocketsHttpHandler
             {
                 AllowAutoRedirect = false,
                 UseProxy = false,
                 ConnectCallback = (context, cancellationToken) =>
-                    AddressFilteredConnector.ConnectAsync(context, IsPublicAddress, cancellationToken),
+                    AddressFilteredConnector.ConnectAsync(
+                        context,
+                        IsPublicAddress,
+                        responseLocalizer,
+                        cancellationToken
+                    ),
             },
         };
 
@@ -80,7 +87,7 @@ public static class PublicNetworkHttpHandler
 /// Follows redirects one hop at a time so each target must use HTTPS. Every hop still connects through
 /// <see cref="PublicNetworkHttpHandler"/>, which blocks non-public addresses.
 /// </summary>
-public sealed class PublicNetworkRedirectHandler : DelegatingHandler
+public sealed class PublicNetworkRedirectHandler(IStringLocalizer<ResponseStrings> responseLocalizer) : DelegatingHandler
 {
     private const int MaxRedirects = 5;
 
@@ -92,7 +99,7 @@ public sealed class PublicNetworkRedirectHandler : DelegatingHandler
         // Checked before the first hop so credentials on the initial request are never sent over plaintext HTTP.
         if (request.RequestUri?.Scheme != Uri.UriSchemeHttps)
         {
-            throw new HttpRequestException("Requests must use HTTPS.");
+            throw new HttpRequestException(responseLocalizer["HttpsRequiredError"]);
         }
 
         var current = request;
@@ -142,7 +149,7 @@ public sealed class PublicNetworkRedirectHandler : DelegatingHandler
                 or HttpStatusCode.TemporaryRedirect
                 or HttpStatusCode.PermanentRedirect;
 
-    private static HttpRequestMessage CreateRedirectRequest(
+    private HttpRequestMessage CreateRedirectRequest(
         HttpRequestMessage current,
         HttpResponseMessage response
     )
@@ -150,7 +157,7 @@ public sealed class PublicNetworkRedirectHandler : DelegatingHandler
         var target = new Uri(current.RequestUri!, response.Headers.Location!);
         if (target.Scheme != Uri.UriSchemeHttps)
         {
-            throw new HttpRequestException("Redirect to a non-HTTPS URL was blocked.");
+            throw new HttpRequestException(responseLocalizer["RedirectNonHttpsBlockedError"]);
         }
 
         // Matches HttpClient's default: 301, 302, and 303 turn into GET. Authorization is not forwarded to the target.
@@ -160,7 +167,7 @@ public sealed class PublicNetworkRedirectHandler : DelegatingHandler
             : current.Method;
         if (method != HttpMethod.Get && current.Content is not null)
         {
-            throw new HttpRequestException("Redirects that keep a request body are not supported.");
+            throw new HttpRequestException(responseLocalizer["RedirectRequestBodyUnsupportedError"]);
         }
 
         var next = new HttpRequestMessage(method, target)

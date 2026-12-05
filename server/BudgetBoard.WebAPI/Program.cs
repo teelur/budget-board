@@ -246,18 +246,24 @@ builder.Services.AddDataProtection();
 builder.Services.AddHttpClient();
 builder.Services.AddHttpClient(NotificationWebhookSender.ClientName)
     .RemoveAllLoggers()
-    .ConfigurePrimaryHttpMessageHandler(
-        () => NotificationWebhookSender.CreateNotificationHttpMessageHandler()
+    .ConfigurePrimaryHttpMessageHandler(services =>
+        NotificationWebhookSender.CreateNotificationHttpMessageHandler(
+            services.GetRequiredService<IStringLocalizer<ResponseStrings>>()
+        )
     );
 builder.Services.AddHttpClient(NotificationNtfySender.ClientName)
     .RemoveAllLoggers()
-    .ConfigurePrimaryHttpMessageHandler(
-        () => NotificationWebhookSender.CreateNotificationHttpMessageHandler()
+    .ConfigurePrimaryHttpMessageHandler(services =>
+        NotificationWebhookSender.CreateNotificationHttpMessageHandler(
+            services.GetRequiredService<IStringLocalizer<ResponseStrings>>()
+        )
     );
 builder.Services.AddHttpClient(NotificationDiscordSender.ClientName)
     .RemoveAllLoggers()
-    .ConfigurePrimaryHttpMessageHandler(
-        () => NotificationWebhookSender.CreateNotificationHttpMessageHandler()
+    .ConfigurePrimaryHttpMessageHandler(services =>
+        NotificationWebhookSender.CreateNotificationHttpMessageHandler(
+            services.GetRequiredService<IStringLocalizer<ResponseStrings>>()
+        )
     );
 builder.Services.AddScoped<NotificationWebhookSender>();
 builder.Services.AddScoped<INotificationDestinationProvider>(services =>
@@ -273,7 +279,11 @@ builder.Services.AddHttpClient(SimpleFinService.ClientName)
     .ConfigureHttpClient(client =>
         client.MaxResponseContentBufferSize = SimpleFinService.MaxResponseContentBufferSize
     )
-    .ConfigurePrimaryHttpMessageHandler(() => PublicNetworkHttpHandler.Create());
+    .ConfigurePrimaryHttpMessageHandler(services =>
+        PublicNetworkHttpHandler.Create(
+            services.GetRequiredService<IStringLocalizer<ResponseStrings>>()
+        )
+    );
 builder.Services.AddHttpClient(
     AppUpdateService.GitHubHttpClientName,
     client =>

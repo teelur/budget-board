@@ -403,6 +403,18 @@
     <data name="SimpleFinOrganizationNotFoundError" xml:space="preserve">
         <value>The SimpleFIN organization you are trying to access does not exist.</value>
     </data>
+    <data name="HttpsRequiredError" xml:space="preserve">
+        <value>Requests must use HTTPS.</value>
+    </data>
+    <data name="RedirectNonHttpsBlockedError" xml:space="preserve">
+        <value>Redirect to a non-HTTPS URL was blocked.</value>
+    </data>
+    <data name="RedirectRequestBodyUnsupportedError" xml:space="preserve">
+        <value>Redirects that keep a request body are not supported.</value>
+    </data>
+    <data name="NoAllowedAddressError" xml:space="preserve">
+        <value>Destination host did not resolve to an allowed IP address.</value>
+    </data>
     <data name="SyncSimpleFinOrganizationCreationError" xml:space="preserve">
         <value>Failed to create SimpleFIN organization for account {0}.</value>
     </data>

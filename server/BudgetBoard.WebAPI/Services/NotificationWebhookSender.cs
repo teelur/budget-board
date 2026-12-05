@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using BudgetBoard.Database.Models;
 using BudgetBoard.Service.Helpers;
 using BudgetBoard.Service.Models;
+using BudgetBoard.Service.Resources;
 using BudgetBoard.WebAPI.Models;
 using BudgetBoard.WebAPI.Resources;
 using Microsoft.Extensions.Localization;
@@ -23,7 +24,9 @@ public sealed partial class NotificationWebhookSender(
 
     public string Provider => NotificationDestinationProviders.Webhook;
 
-    internal static SocketsHttpHandler CreateNotificationHttpMessageHandler() =>
+    internal static SocketsHttpHandler CreateNotificationHttpMessageHandler(
+        IStringLocalizer<ResponseStrings> serviceResponseLocalizer
+    ) =>
         new()
         {
             AllowAutoRedirect = false,
@@ -33,6 +36,7 @@ public sealed partial class NotificationWebhookSender(
                 AddressFilteredConnector.ConnectAsync(
                     context,
                     address => !IsBlockedAddress(address),
+                    serviceResponseLocalizer,
                     cancellationToken
                 ),
         };

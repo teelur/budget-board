@@ -3,6 +3,7 @@ using System.Net;
 using System.Text.Json;
 using BudgetBoard.Database.Models;
 using BudgetBoard.Service.Models;
+using BudgetBoard.Service.Resources;
 using BudgetBoard.WebAPI.Resources;
 using BudgetBoard.WebAPI.Services;
 using FluentAssertions;
@@ -48,7 +49,9 @@ public class NotificationWebhookSenderTests
     public async Task NotificationHttpHandler_RejectsHostnameResolvingToLoopback()
     {
         using var client = new HttpClient(
-            NotificationWebhookSender.CreateNotificationHttpMessageHandler()
+            NotificationWebhookSender.CreateNotificationHttpMessageHandler(
+                TestHelper.CreateMockLocalizer<ResponseStrings>()
+            )
         );
 
         var action = () => client.GetAsync("http://localhost/");
