@@ -108,6 +108,16 @@ public class PublicNetworkHttpHandlerTests
     [InlineData("::ffff:127.0.0.1")]
     [InlineData("64:ff9b::a00:1")]
     [InlineData("fd00::1")]
+    [InlineData("192.0.2.1")]
+    [InlineData("198.51.100.1")]
+    [InlineData("203.0.113.1")]
+    [InlineData("192.88.99.1")]
+    [InlineData("2001:db8::1")]
+    [InlineData("100::1")]
+    [InlineData("3fff::1")]
+    [InlineData("5f00::1")]
+    [InlineData("::ffff:0:0:1")]
+    [InlineData("64:ff9b:1::1")]
     public void IsPublicAddress_WhenAddressIsNonPublic_ShouldReturnFalse(string address)
     {
         PublicNetworkHttpHandler.IsPublicAddress(IPAddress.Parse(address)).Should().BeFalse();
