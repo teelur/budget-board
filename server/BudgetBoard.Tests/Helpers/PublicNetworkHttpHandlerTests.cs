@@ -212,7 +212,7 @@ public class PublicNetworkHttpHandlerTests
     [Fact]
     public void OutboundTargetAllowlist_Parse_WhenEntryIsInvalid_ShouldThrow()
     {
-        var act = () => OutboundTargetAllowlist.Parse("ntfy.home.lan,not a host!");
+        var act = () => OutboundTargetAllowlist.Parse("ntfy.home.lan,not a host!", s_localizer);
 
         act.Should().Throw<InvalidOperationException>().WithMessage("*not a host!*");
     }
@@ -232,6 +232,10 @@ public class PublicNetworkHttpHandlerTests
     [InlineData("0.0.0.0/0", "lan.example", "64:ff9b::a9fe:a9fe", false)]
     [InlineData("127.0.0.0/8", "lan.example", "127.0.0.1", false)]
     [InlineData("localhost", "localhost", "127.0.0.1", false)]
+    [InlineData("*", "example.com", "8.8.8.8", true)]
+    [InlineData("*", "lan.example", "10.0.0.5", true)]
+    [InlineData("*", "localhost", "127.0.0.1", false)]
+    [InlineData("*", "metadata.example", "169.254.169.254", false)]
     public void OutboundTargetAllowlist_Allows_ShouldMatchOnlyAllowedTargetsOutsideSanityBlocklist(
         string configuration,
         string host,
@@ -239,7 +243,7 @@ public class PublicNetworkHttpHandlerTests
         bool expected
     )
     {
-        OutboundTargetAllowlist.Parse(configuration)
+        OutboundTargetAllowlist.Parse(configuration, s_localizer)
             .Allows(host, IPAddress.Parse(address))
             .Should()
             .Be(expected);
@@ -258,7 +262,7 @@ public class PublicNetworkHttpHandlerTests
         bool expected
     )
     {
-        OutboundTargetAllowlist.Parse("bridge.simplefin.org,beta-bridge.simplefin.org")
+        OutboundTargetAllowlist.Parse("bridge.simplefin.org,beta-bridge.simplefin.org", s_localizer)
             .Allows(host, IPAddress.Parse(address))
             .Should()
             .Be(expected);
@@ -273,7 +277,7 @@ public class PublicNetworkHttpHandlerTests
         {
             var port = ((IPEndPoint)listener.LocalEndpoint).Port;
             using var client = new HttpClient(
-                PublicNetworkHttpHandler.Create(s_localizer, OutboundTargetAllowlist.Parse("127.0.0.1"))
+                PublicNetworkHttpHandler.Create(s_localizer, OutboundTargetAllowlist.Parse("127.0.0.1", s_localizer))
             )
             {
                 Timeout = TimeSpan.FromSeconds(10),

@@ -73,7 +73,7 @@ public class NotificationWebhookSenderTests
             using var client = new HttpClient(
                 NotificationWebhookSender.CreateNotificationHttpMessageHandler(
                     TestHelper.CreateMockLocalizer<ResponseStrings>(),
-                    OutboundTargetAllowlist.Parse("localhost")
+                    OutboundTargetAllowlist.Parse("localhost", TestHelper.CreateMockLocalizer<ResponseStrings>())
                 )
             )
             {

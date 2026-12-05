@@ -616,4 +616,7 @@
     <data name="NotificationRecurringReminderDetail" xml:space="preserve">
         <value>{0} — {1}: {2}</value>
     </data>
+    <data name="InvalidOutboundTargetError" xml:space="preserve">
+        <value>Invalid ALLOWED_OUTBOUND_TARGETS entry '{0}'. Use '*', an IP address, a CIDR range, or a hostname.</value>
+    </data>
 </root>
