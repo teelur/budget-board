@@ -366,6 +366,7 @@
   "expand_sidebar": "Expand sidebar",
   "expand_sidebar_group": "Expand section",
   "expand_transaction_details": "Expand transaction details",
+  "expand_transactions_on_hover": "Expand transactions on hover",
   "expense": "Expense",
   "expense_amount": "Expense Amount",
   "expense_trends": "Expense Trends",
