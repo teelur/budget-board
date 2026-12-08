@@ -5,6 +5,7 @@ import { Button, Menu, Modal, MonthToolcards } from "@teelur/budget-board-ui";
 import { useDisclosure } from "@mantine/hooks";
 import {
   CalendarDaysIcon,
+  CheckIcon,
   FileDownIcon,
   FileUpIcon,
   FilterIcon,
@@ -44,6 +45,8 @@ interface TransactionsHeaderProps {
   isQueryPending: boolean;
   selectedMonths: Date[];
   setSelectedMonths: React.Dispatch<React.SetStateAction<Date[]>>;
+  expandOnHover: boolean;
+  onToggleExpandOnHover: () => void;
 }
 
 const TransactionsHeader = (
@@ -219,6 +222,22 @@ const TransactionsHeader = (
                 >
                   {t("export")}
                 </Menu.Item>
+                <Menu.Item
+                  role="menuitemcheckbox"
+                  aria-checked={props.expandOnHover}
+                  leftSection={
+                    <CheckIcon
+                      size="1rem"
+                      style={{
+                        visibility: props.expandOnHover ? "visible" : "hidden",
+                      }}
+                      aria-hidden="true"
+                    />
+                  }
+                  onClick={props.onToggleExpandOnHover}
+                >
+                  {t("expand_transactions_on_hover")}
+                </Menu.Item>
               </Menu.Dropdown>
             </Menu>
           </Group>
@@ -240,6 +259,16 @@ const TransactionsHeader = (
           <Group className={classes.buttonGroup}>
             <ImportTransactionsModal />
             <ExportTransactionsModal />
+            <Button
+              variant="filled"
+              color="primary"
+              size="xs"
+              selected={props.expandOnHover}
+              aria-pressed={props.expandOnHover}
+              onClick={props.onToggleExpandOnHover}
+            >
+              {t("expand_transactions_on_hover")}
+            </Button>
             <Button
               variant="filled"
               color="primary"
