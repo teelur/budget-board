@@ -1,0 +1,1195 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using BudgetBoard.Database.Data;
+using BudgetBoard.Database.Models;
+using BudgetBoard.Service.Interfaces;
+using BudgetBoard.Service.Models;
+using BudgetBoard.WebAPI.Models;
+using BudgetBoard.WebAPI.Resources;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Localization;
+
+namespace BudgetBoard.WebAPI.Services;
+
+public sealed class DatabaseBackupCoordinator(
+    DatabaseBackupCatalogStore catalogStore,
+    IDatabaseOperationCoordinator operationCoordinator,
+    IPostgresBackupProcess backupProcess,
+    IServiceScopeFactory serviceScopeFactory,
+    IConfiguration configuration,
+    IStringLocalizer<ApiResponseStrings> responseLocalizer,
+    ILogger<DatabaseBackupCoordinator> logger
+) : BackgroundService, IDatabaseBackupService
+{
+    private static readonly TimeSpan WorkerDelay = TimeSpan.FromSeconds(2);
+    private readonly bool _autoUpdateDatabase = configuration.GetValue<bool>("AUTO_UPDATE_DB");
+
+    public async Task<DatabaseBackupsResponse> ReadAsync(CancellationToken cancellationToken)
+    {
+        var storage = await catalogStore.CheckStorageAsync(cancellationToken);
+        if (!storage.Available)
+        {
+            return new DatabaseBackupsResponse(
+                ToResponse(new DatabaseBackupSettingsData()),
+                false,
+                storage.ErrorCode,
+                null,
+                false,
+                operationCoordinator.MaintenanceMarkerExists,
+                []
+            );
+        }
+
+        DatabaseBackupCatalog catalog;
+        try
+        {
+            catalog = await catalogStore.ReadAsync(cancellationToken);
+        }
+        catch (Exception exception) when (exception is IOException or JsonException)
+        {
+            logger.LogError(
+                "Unable to read database backup catalog ({ExceptionType})",
+                exception.GetType().Name
+            );
+            return new DatabaseBackupsResponse(
+                ToResponse(new DatabaseBackupSettingsData()),
+                false,
+                "catalog_unavailable",
+                storage.FreeSpaceBytes,
+                false,
+                operationCoordinator.MaintenanceMarkerExists,
+                []
+            );
+        }
+
+        var runs = catalog.Runs
+            .OrderByDescending(run => run.CreatedAt)
+            .Select(ToResponse)
+            .ToArray();
+        return new DatabaseBackupsResponse(
+            ToResponse(catalog.Settings),
+            true,
+            null,
+            storage.FreeSpaceBytes,
+            catalog.Runs.Any(IsActive),
+            operationCoordinator.MaintenanceMarkerExists,
+            runs
+        );
+    }
+
+    public async Task<DatabaseBackupSettingsResponse> UpdateSettingsAsync(
+        DatabaseBackupSettingsRequest request,
+        CancellationToken cancellationToken
+    )
+    {
+        await EnsureStorageAvailableAsync(cancellationToken);
+        var frequency = request.Frequency.Trim().ToLowerInvariant();
+        if (frequency is not ("daily" or "weekly"))
+        {
+            throw new DatabaseBackupServiceException("invalid_frequency", StatusCodes.Status400BadRequest);
+        }
+
+        DayOfWeek? dayOfWeek = null;
+        if (frequency == "weekly")
+        {
+            if (
+                request.DayOfWeek is null
+                || !Enum.TryParse<DayOfWeek>(
+                    request.DayOfWeek,
+                    ignoreCase: true,
+                    out var parsedDay
+                )
+            )
+            {
+                throw new DatabaseBackupServiceException("invalid_day_of_week", StatusCodes.Status400BadRequest);
+            }
+
+            dayOfWeek = parsedDay;
+        }
+
+        if (
+            !TimeOnly.TryParseExact(
+                request.ScheduledTime,
+                "HH:mm",
+                System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None,
+                out var scheduledTime
+            )
+        )
+        {
+            throw new DatabaseBackupServiceException("invalid_scheduled_time", StatusCodes.Status400BadRequest);
+        }
+
+        if (request.RetentionCount < 1)
+        {
+            throw new DatabaseBackupServiceException("invalid_retention_count", StatusCodes.Status400BadRequest);
+        }
+
+        var response = await catalogStore.UpdateAsync(
+            catalog =>
+            {
+                if (catalog.Runs.Any(IsActive))
+                {
+                    throw new DatabaseBackupServiceException(
+                        "operation_in_progress",
+                        StatusCodes.Status409Conflict
+                    );
+                }
+
+                catalog.Settings.ScheduleEnabled = request.ScheduleEnabled;
+                catalog.Settings.Frequency = frequency;
+                catalog.Settings.DayOfWeek = dayOfWeek;
+                catalog.Settings.ScheduledTime = scheduledTime.ToString(
+                    "HH:mm",
+                    System.Globalization.CultureInfo.InvariantCulture
+                );
+                catalog.Settings.RetentionCount = request.RetentionCount;
+                catalog.Settings.NextScheduledAt = request.ScheduleEnabled
+                    ? GetNextScheduledAt(DateTimeOffset.UtcNow, catalog.Settings)
+                    : null;
+                return ToResponse(catalog.Settings);
+            },
+            cancellationToken
+        );
+        return response;
+    }
+
+    public async Task<DatabaseBackupOperationResponse> CreateManualBackupAsync(
+        Guid actorId,
+        CancellationToken cancellationToken
+    )
+    {
+        await EnsureStorageAvailableAsync(cancellationToken);
+        var run = await catalogStore.UpdateAsync(
+            catalog =>
+            {
+                if (catalog.Runs.Any(IsActive))
+                {
+                    throw new DatabaseBackupServiceException(
+                        "operation_in_progress",
+                        StatusCodes.Status409Conflict
+                    );
+                }
+
+                var newRun = NewRun("backup", "manual", actorId);
+                catalog.Runs.Add(newRun);
+                return newRun;
+            },
+            cancellationToken
+        );
+        return new DatabaseBackupOperationResponse(run.Id, run.Status);
+    }
+
+    public async Task<DatabaseBackupOperationResponse?> RestoreAsync(
+        Guid backupId,
+        Guid actorId,
+        string confirmationPhrase,
+        CancellationToken cancellationToken
+    )
+    {
+        if (!string.Equals(confirmationPhrase, "RESTORE", StringComparison.Ordinal))
+        {
+            throw new DatabaseBackupServiceException(
+                "restore_confirmation_required",
+                StatusCodes.Status400BadRequest
+            );
+        }
+
+        await EnsureStorageAvailableAsync(cancellationToken);
+        var existingCatalog = await catalogStore.ReadAsync(cancellationToken);
+        var maintenanceMarker = await operationCoordinator.ReadMaintenanceMarkerAsync(
+            cancellationToken
+        );
+        var isRecovering = maintenanceMarker is not null
+            && existingCatalog.Runs.Any(run => run.Status == "recovery_required");
+        var migrationState = isRecovering
+            ? await GetRecoveryMigrationStateAsync(
+                existingCatalog,
+                maintenanceMarker!,
+                cancellationToken
+            )
+            : await GetMigrationStateAsync(cancellationToken);
+        return await catalogStore.UpdateAsync(
+            catalog =>
+            {
+                var target = catalog.Runs.SingleOrDefault(run =>
+                    run.Id == backupId
+                    && run.Operation == "backup"
+                    && IsCompletedBackup(run)
+                );
+                if (target is null)
+                {
+                    return null;
+                }
+
+                if (!IsValidArtifactFileName(target))
+                {
+                    throw new DatabaseBackupServiceException(
+                        "backup_unavailable",
+                        StatusCodes.Status409Conflict
+                    );
+                }
+
+                if (target.AppliedMigrations.Length == 0)
+                {
+                    throw new DatabaseBackupServiceException(
+                        "backup_schema_unknown",
+                        StatusCodes.Status409Conflict
+                    );
+                }
+
+                if (
+                    target.AppliedMigrations.Any(migration =>
+                        !migrationState.AllMigrations.Contains(migration, StringComparer.Ordinal)
+                    )
+                )
+                {
+                    throw new DatabaseBackupServiceException(
+                        "backup_schema_newer",
+                        StatusCodes.Status409Conflict
+                    );
+                }
+
+                if (
+                    !_autoUpdateDatabase
+                    && !target.AppliedMigrations.Order(StringComparer.Ordinal)
+                        .SequenceEqual(
+                            migrationState.AppliedMigrations.Order(StringComparer.Ordinal),
+                            StringComparer.Ordinal
+                        )
+                )
+                {
+                    throw new DatabaseBackupServiceException(
+                        "backup_schema_mismatch",
+                        StatusCodes.Status409Conflict
+                    );
+                }
+
+                var activeRuns = catalog.Runs.Where(IsActive).ToArray();
+                var canRecover = operationCoordinator.MaintenanceMarkerExists
+                    && activeRuns.Any(run => run.Status == "recovery_required");
+                if (activeRuns.Length > 0 && !canRecover)
+                {
+                    throw new DatabaseBackupServiceException(
+                        "operation_in_progress",
+                        StatusCodes.Status409Conflict
+                    );
+                }
+
+                var newRun = NewRun("restore", "restore", actorId);
+                newRun.TargetBackupId = backupId;
+                catalog.Runs.Add(newRun);
+                return new DatabaseBackupOperationResponse(newRun.Id, newRun.Status);
+            },
+            cancellationToken
+        );
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        var startupRecoveryPending = true;
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                if (startupRecoveryPending)
+                {
+                    await RecoverInterruptedRestoreAsync(stoppingToken);
+                    await MarkInterruptedRunsAsync(stoppingToken);
+                    startupRecoveryPending = false;
+                }
+
+                await QueueScheduledRunIfDueAsync(stoppingToken);
+                var processed = await ProcessNextQueuedRunAsync(stoppingToken);
+                if (!processed)
+                {
+                    await Task.Delay(WorkerDelay, stoppingToken);
+                }
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception exception)
+            {
+                if (startupRecoveryPending)
+                {
+                    logger.LogError(
+                        exception,
+                        "Database backup worker startup recovery failed; retrying"
+                    );
+                }
+                else
+                {
+                    logger.LogError(exception, "Database backup worker iteration failed");
+                }
+
+                await Task.Delay(WorkerDelay, stoppingToken);
+            }
+        }
+    }
+
+    private async Task QueueScheduledRunIfDueAsync(CancellationToken cancellationToken)
+    {
+        var now = DateTimeOffset.UtcNow;
+        await catalogStore.UpdateAsync(
+            catalog =>
+            {
+                var settings = catalog.Settings;
+                if (!settings.ScheduleEnabled)
+                {
+                    settings.NextScheduledAt = null;
+                    return false;
+                }
+
+                settings.NextScheduledAt ??= GetNextScheduledAt(now, settings);
+                if (settings.NextScheduledAt > now || catalog.Runs.Any(IsActive))
+                {
+                    return false;
+                }
+
+                catalog.Runs.Add(NewRun("backup", "scheduled", null));
+                settings.NextScheduledAt = GetNextScheduledAt(now, settings);
+                return true;
+            },
+            cancellationToken
+        );
+    }
+
+    private async Task<bool> ProcessNextQueuedRunAsync(CancellationToken cancellationToken)
+    {
+        var queuedRun = (await catalogStore.ReadAsync(cancellationToken)).Runs
+            .Where(run => run.Status == "queued")
+            .OrderBy(run => run.CreatedAt)
+            .FirstOrDefault();
+        if (queuedRun is null)
+        {
+            return false;
+        }
+
+        IAsyncDisposable? operationLockLease = null;
+        try
+        {
+            operationLockLease = queuedRun.Operation == "restore"
+                ? await operationCoordinator.AcquireExclusiveDatabaseOperationLocksAsync(
+                    cancellationToken
+                )
+                : await operationCoordinator.AcquireExclusiveLongRunningOperationLockAsync(
+                    cancellationToken
+                );
+
+            var run = await catalogStore.UpdateAsync(
+                catalog =>
+                {
+                    if (catalog.Runs.Any(existing => existing.Status == "running"))
+                    {
+                        return null;
+                    }
+
+                    var selected = catalog.Runs.SingleOrDefault(existing =>
+                        existing.Id == queuedRun.Id && existing.Status == "queued"
+                    );
+                    if (selected is null)
+                    {
+                        return null;
+                    }
+
+                    selected.Status = "running";
+                    selected.StartedAt = DateTimeOffset.UtcNow;
+                    return selected;
+                },
+                cancellationToken
+            );
+            if (run is null)
+            {
+                return false;
+            }
+
+            try
+            {
+                if (run.Operation == "backup")
+                {
+                    await CreateBackupArtifactAsync(run, cancellationToken);
+                    await ApplyRetentionAsync(run.Id, cancellationToken);
+                }
+                else if (run.Operation == "restore")
+                {
+                    await RestoreBackupAsync(run, cancellationToken);
+                }
+                else
+                {
+                    throw new InvalidDataException("Unknown database backup operation.");
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                await MarkRunFailedAsync(
+                    run.Id,
+                    "operation_interrupted",
+                    "failed",
+                    CancellationToken.None
+                );
+                await DispatchBackupFailureAsync(run.Id);
+                return true;
+            }
+            catch (Exception exception)
+            {
+                var failureCode = GetFailureCode(exception);
+                logger.LogError(
+                    "Database backup run {RunId} failed ({ExceptionType})",
+                    run.Id,
+                    exception.GetType().Name
+                );
+                var failureStatus = exception is DatabaseBackupServiceException
+                {
+                    Code: "restore_recovery_required",
+                }
+                    ? "recovery_required"
+                    : "failed";
+                await MarkRunFailedAsync(
+                    run.Id,
+                    failureCode,
+                    failureStatus,
+                    CancellationToken.None
+                );
+                await DispatchBackupFailureAsync(run.Id);
+            }
+
+            return true;
+        }
+        finally
+        {
+            if (operationLockLease is not null)
+            {
+                await operationLockLease.DisposeAsync();
+            }
+        }
+    }
+
+    private async Task CreateBackupArtifactAsync(
+        DatabaseBackupRunData run,
+        CancellationToken cancellationToken
+    )
+    {
+        var appliedMigrations = await GetAppliedMigrationsAsync(cancellationToken);
+        var finalFileName = $"{run.Id:N}.dump";
+        var finalPath = Path.Combine(catalogStore.DirectoryPath, finalFileName);
+        var temporaryPath = Path.Combine(catalogStore.DirectoryPath, $"{run.Id:N}.tmp");
+        try
+        {
+            await CreateRestrictedEmptyFileAsync(temporaryPath, cancellationToken);
+            await backupProcess.CreateBackupAsync(temporaryPath, cancellationToken);
+            await backupProcess.ValidateBackupAsync(temporaryPath, cancellationToken);
+            var fileInfo = new FileInfo(temporaryPath);
+            if (!fileInfo.Exists || fileInfo.Length == 0)
+            {
+                throw new PostgresBackupCommandException("backup_archive_invalid");
+            }
+
+            var hash = await GetSha256Async(temporaryPath, cancellationToken);
+            File.Move(temporaryPath, finalPath, overwrite: false);
+            await catalogStore.UpdateAsync(
+                catalog =>
+                {
+                    var storedRun = catalog.Runs.Single(item => item.Id == run.Id);
+                    storedRun.ArtifactFileName = finalFileName;
+                    storedRun.Sha256 = hash;
+                    storedRun.SizeBytes = fileInfo.Length;
+                    storedRun.AppliedMigrations = appliedMigrations;
+                    storedRun.Status = "completed";
+                    storedRun.CompletedAt = DateTimeOffset.UtcNow;
+                    return true;
+                },
+                cancellationToken
+            );
+        }
+        catch
+        {
+            DeleteFileIfExists(temporaryPath);
+            throw;
+        }
+    }
+
+    private async Task RestoreBackupAsync(
+        DatabaseBackupRunData restoreRun,
+        CancellationToken cancellationToken
+    )
+    {
+        var catalog = await catalogStore.ReadAsync(cancellationToken);
+        var targetBackup = catalog.Runs.SingleOrDefault(run =>
+            run.Id == restoreRun.TargetBackupId
+            && run.Operation == "backup"
+            && IsCompletedBackup(run)
+        );
+        if (targetBackup is null || !IsValidArtifactFileName(targetBackup))
+        {
+            throw new DatabaseBackupServiceException("backup_unavailable", StatusCodes.Status409Conflict);
+        }
+
+        var targetPath = GetArtifactPath(targetBackup);
+        await VerifyArtifactAsync(targetBackup, targetPath, cancellationToken);
+
+        var existingMarker = await operationCoordinator.ReadMaintenanceMarkerAsync(
+            cancellationToken
+        );
+        DatabaseBackupRunData safetyBackup;
+        if (existingMarker is null)
+        {
+            safetyBackup = NewRun("backup", "pre_restore", restoreRun.RequestedBy);
+            await catalogStore.UpdateAsync(
+                document =>
+                {
+                    document.Runs.Add(safetyBackup);
+                    safetyBackup.Status = "running";
+                    safetyBackup.StartedAt = DateTimeOffset.UtcNow;
+                    return true;
+                },
+                cancellationToken
+            );
+            try
+            {
+                await CreateBackupArtifactAsync(safetyBackup, cancellationToken);
+            }
+            catch (Exception exception)
+            {
+                await MarkRunFailedAsync(
+                    safetyBackup.Id,
+                    GetFailureCode(exception),
+                    "failed",
+                    CancellationToken.None
+                );
+                throw new DatabaseBackupServiceException(
+                    "safety_backup_failed",
+                    StatusCodes.Status500InternalServerError
+                );
+            }
+
+            existingMarker = new DatabaseBackupMaintenanceMarker(
+                restoreRun.Id,
+                safetyBackup.Id,
+                DateTimeOffset.UtcNow
+            );
+            await operationCoordinator.WriteMaintenanceMarkerAsync(
+                existingMarker,
+                cancellationToken
+            );
+        }
+        else
+        {
+            safetyBackup = catalog.Runs.SingleOrDefault(run =>
+                run.Id == existingMarker.SafetyBackupId && IsCompletedBackup(run)
+            ) ?? throw new DatabaseBackupServiceException(
+                "safety_backup_unavailable",
+                StatusCodes.Status500InternalServerError
+            );
+        }
+
+        try
+        {
+            await backupProcess.RestoreBackupAsync(targetPath, cancellationToken);
+            await ApplyDatabaseMigrationsIfEnabledAsync(cancellationToken);
+            await EnsureDatabaseIsUsableAsync(cancellationToken);
+            await MarkRunCompletedAsync(restoreRun.Id, cancellationToken);
+            await operationCoordinator.ClearMaintenanceMarkerAsync(cancellationToken);
+            await MarkRecoveredRestoreRunsAsync(restoreRun.Id, cancellationToken);
+        }
+        catch (Exception restoreException)
+        {
+            logger.LogError(
+                "Database restore run {RunId} failed ({ExceptionType})",
+                restoreRun.Id,
+                restoreException.GetType().Name
+            );
+
+            try
+            {
+                var safetyPath = GetArtifactPath(safetyBackup);
+                await VerifyArtifactAsync(safetyBackup, safetyPath, CancellationToken.None);
+                await backupProcess.RestoreBackupAsync(safetyPath, CancellationToken.None);
+                await EnsureDatabaseIsUsableAsync(CancellationToken.None);
+                await operationCoordinator.ClearMaintenanceMarkerAsync(CancellationToken.None);
+                await MarkRecoveredRestoreRunsAsync(restoreRun.Id, CancellationToken.None);
+                throw new DatabaseBackupServiceException(
+                    "restore_failed_recovered",
+                    StatusCodes.Status500InternalServerError
+                );
+            }
+            catch (DatabaseBackupServiceException exception)
+                when (exception.Code == "restore_failed_recovered")
+            {
+                throw;
+            }
+            catch (Exception recoveryException)
+            {
+                logger.LogCritical(
+                    "Database restore recovery for run {RunId} failed ({ExceptionType})",
+                    restoreRun.Id,
+                    recoveryException.GetType().Name
+                );
+                throw new DatabaseBackupServiceException(
+                    "restore_recovery_required",
+                    StatusCodes.Status500InternalServerError
+                );
+            }
+        }
+
+        try
+        {
+            await ApplyRetentionAsync(safetyBackup.Id, cancellationToken);
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(
+                "Database restore completed but backup retention cleanup failed ({ExceptionType})",
+                exception.GetType().Name
+            );
+        }
+    }
+
+    private async Task RecoverInterruptedRestoreAsync(CancellationToken cancellationToken)
+    {
+        var marker = await operationCoordinator.ReadMaintenanceMarkerAsync(cancellationToken);
+        if (marker is null)
+        {
+            return;
+        }
+
+        await using var operationLockLease =
+            await operationCoordinator.AcquireExclusiveDatabaseOperationLocksAsync(
+            cancellationToken
+        );
+
+        var catalog = await catalogStore.ReadAsync(cancellationToken);
+        var safetyBackup = catalog.Runs.SingleOrDefault(run =>
+            run.Id == marker.SafetyBackupId && IsCompletedBackup(run)
+        );
+        if (safetyBackup is null)
+        {
+            await MarkRunFailedAsync(
+                marker.RestoreRunId,
+                "safety_backup_unavailable",
+                "recovery_required",
+                cancellationToken
+            );
+            await DispatchBackupFailureAsync(marker.RestoreRunId);
+            return;
+        }
+
+        try
+        {
+            var safetyPath = GetArtifactPath(safetyBackup);
+            await VerifyArtifactAsync(safetyBackup, safetyPath, cancellationToken);
+            await backupProcess.RestoreBackupAsync(safetyPath, cancellationToken);
+            await EnsureDatabaseIsUsableAsync(cancellationToken);
+            await operationCoordinator.ClearMaintenanceMarkerAsync(cancellationToken);
+            await MarkRecoveredRestoreRunsAsync(marker.RestoreRunId, cancellationToken);
+            await MarkRunFailedAsync(
+                marker.RestoreRunId,
+                "restore_interrupted_recovered",
+                "failed",
+                cancellationToken
+            );
+            await DispatchBackupFailureAsync(marker.RestoreRunId);
+        }
+        catch (Exception exception)
+        {
+            logger.LogCritical(
+                "Interrupted database restore recovery failed ({ExceptionType})",
+                exception.GetType().Name
+            );
+            await MarkRunFailedAsync(
+                marker.RestoreRunId,
+                "restore_recovery_required",
+                "recovery_required",
+                CancellationToken.None
+            );
+            await DispatchBackupFailureAsync(marker.RestoreRunId);
+        }
+    }
+
+    private async Task MarkInterruptedRunsAsync(CancellationToken cancellationToken)
+    {
+        if (operationCoordinator.MaintenanceMarkerExists)
+        {
+            return;
+        }
+
+        var interruptedRunIds = await catalogStore.UpdateAsync(
+            catalog =>
+            {
+                var interrupted = new List<Guid>();
+                foreach (var run in catalog.Runs.Where(run => run.Status == "running"))
+                {
+                    run.Status = "failed";
+                    run.FailureCode = "operation_interrupted";
+                    run.FailureMessage = "The operation was interrupted by a server restart.";
+                    run.CompletedAt = DateTimeOffset.UtcNow;
+                    interrupted.Add(run.Id);
+                }
+
+                return interrupted;
+            },
+            cancellationToken
+        );
+        foreach (var runId in interruptedRunIds)
+        {
+            await DispatchBackupFailureAsync(runId);
+        }
+    }
+
+    private async Task ApplyRetentionAsync(
+        Guid completedRunId,
+        CancellationToken cancellationToken
+    )
+    {
+        var catalog = await catalogStore.ReadAsync(cancellationToken);
+        var toExpire = catalog.Runs
+            .Where(run =>
+                run.Operation == "backup"
+                && IsCompletedBackup(run)
+                && run.ArtifactFileName is not null
+                && IsValidArtifactFileName(run)
+            )
+            .OrderByDescending(run => run.CompletedAt)
+            .Skip(catalog.Settings.RetentionCount)
+            .ToArray();
+        var cleanupFailed = false;
+        foreach (var oldBackup in toExpire)
+        {
+            try
+            {
+                File.Delete(GetArtifactPath(oldBackup));
+                await catalogStore.UpdateAsync(
+                    document =>
+                    {
+                        var run = document.Runs.Single(item => item.Id == oldBackup.Id);
+                        run.Status = "expired";
+                        run.ArtifactFileName = null;
+                        run.Sha256 = null;
+                        return true;
+                    },
+                    cancellationToken
+                );
+            }
+            catch (IOException)
+            {
+                cleanupFailed = true;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                cleanupFailed = true;
+            }
+        }
+
+        if (cleanupFailed)
+        {
+            await catalogStore.UpdateAsync(
+                document =>
+                {
+                    var run = document.Runs.SingleOrDefault(item => item.Id == completedRunId);
+                    if (run is not null && run.Status == "completed")
+                    {
+                        run.Status = "completed_with_retention_warning";
+                        run.FailureCode = "retention_cleanup_failed";
+                    }
+
+                    return true;
+                },
+                cancellationToken
+            );
+        }
+    }
+
+    private async Task VerifyArtifactAsync(
+        DatabaseBackupRunData run,
+        string path,
+        CancellationToken cancellationToken
+    )
+    {
+        if (!File.Exists(path) || string.IsNullOrWhiteSpace(run.Sha256))
+        {
+            throw new DatabaseBackupServiceException(
+                "backup_unavailable",
+                StatusCodes.Status409Conflict
+            );
+        }
+
+        var actualHash = await GetSha256Async(path, cancellationToken);
+        if (!CryptographicOperations.FixedTimeEquals(
+                Convert.FromHexString(run.Sha256),
+                Convert.FromHexString(actualHash)
+            ))
+        {
+            throw new DatabaseBackupServiceException(
+                "backup_integrity_failed",
+                StatusCodes.Status409Conflict
+            );
+        }
+
+        await backupProcess.ValidateBackupAsync(path, cancellationToken);
+    }
+
+    private async Task ApplyDatabaseMigrationsIfEnabledAsync(
+        CancellationToken cancellationToken
+    )
+    {
+        if (!_autoUpdateDatabase)
+        {
+            return;
+        }
+
+        await using var scope = serviceScopeFactory.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<UserDataContext>();
+        await context.Database.MigrateAsync(cancellationToken);
+    }
+
+    private async Task EnsureDatabaseIsUsableAsync(CancellationToken cancellationToken)
+    {
+        await using var scope = serviceScopeFactory.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<UserDataContext>();
+        if (!await context.Database.CanConnectAsync(cancellationToken))
+        {
+            throw new InvalidOperationException("The restored database is unavailable.");
+        }
+
+        var pendingMigrations = await context.Database.GetPendingMigrationsAsync(
+            cancellationToken
+        );
+        if (pendingMigrations.Any())
+        {
+            throw new InvalidOperationException("The restored database schema is incompatible.");
+        }
+    }
+
+    private async Task<string[]> GetAppliedMigrationsAsync(CancellationToken cancellationToken)
+    {
+        await using var scope = serviceScopeFactory.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<UserDataContext>();
+        return (await context.Database.GetAppliedMigrationsAsync(cancellationToken)).ToArray();
+    }
+
+    private async Task<MigrationState> GetMigrationStateAsync(
+        CancellationToken cancellationToken
+    )
+    {
+        await using var scope = serviceScopeFactory.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<UserDataContext>();
+        return new MigrationState(
+            context.Database.GetMigrations().ToArray(),
+            (await context.Database.GetAppliedMigrationsAsync(cancellationToken)).ToArray()
+        );
+    }
+
+    private async Task<MigrationState> GetRecoveryMigrationStateAsync(
+        DatabaseBackupCatalog catalog,
+        DatabaseBackupMaintenanceMarker marker,
+        CancellationToken cancellationToken
+    )
+    {
+        var safetyBackup = catalog.Runs.SingleOrDefault(run =>
+            run.Id == marker.SafetyBackupId && IsCompletedBackup(run)
+        );
+        if (safetyBackup is null)
+        {
+            throw new DatabaseBackupServiceException(
+                "safety_backup_unavailable",
+                StatusCodes.Status500InternalServerError
+            );
+        }
+
+        await using var scope = serviceScopeFactory.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<UserDataContext>();
+        return new MigrationState(
+            context.Database.GetMigrations().ToArray(),
+            safetyBackup.AppliedMigrations
+        );
+    }
+
+    private async Task MarkRunCompletedAsync(Guid runId, CancellationToken cancellationToken)
+    {
+        await catalogStore.UpdateAsync(
+            catalog =>
+            {
+                var run = catalog.Runs.Single(item => item.Id == runId);
+                run.Status = "completed";
+                run.CompletedAt = DateTimeOffset.UtcNow;
+                run.FailureCode = null;
+                run.FailureMessage = null;
+                return true;
+            },
+            cancellationToken
+        );
+    }
+
+    private async Task MarkRunFailedAsync(
+        Guid runId,
+        string failureCode,
+        string status,
+        CancellationToken cancellationToken
+    )
+    {
+        await catalogStore.UpdateAsync(
+            catalog =>
+            {
+                var run = catalog.Runs.SingleOrDefault(item => item.Id == runId);
+                if (run is not null)
+                {
+                    run.Status = status;
+                    run.FailureCode = failureCode;
+                    run.FailureMessage = GetSafeFailureMessage(failureCode);
+                    run.CompletedAt = DateTimeOffset.UtcNow;
+                }
+
+                return true;
+            },
+            cancellationToken
+        );
+    }
+
+    private async Task DispatchBackupFailureAsync(Guid runId)
+    {
+        try
+        {
+            await using var scope = serviceScopeFactory.CreateAsyncScope();
+            var userManager = scope.ServiceProvider.GetRequiredService<
+                UserManager<ApplicationUser>
+            >();
+            var dispatcher = scope.ServiceProvider.GetRequiredService<INotificationDispatcher>();
+            var superusers = await userManager.GetUsersInRoleAsync(SuperuserConstants.RoleName);
+            var message = responseLocalizer[
+                "DatabaseBackupFailureNotification",
+                runId.ToString("N")[..8]
+            ].Value;
+            foreach (var user in superusers.Where(user => !user.IsDisabled))
+            {
+                await dispatcher.DispatchAsync(
+                    new NotificationEvent(
+                        user.Id,
+                        NotificationEventTypes.BackupFailed,
+                        message
+                    )
+                );
+            }
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(
+                "Database backup failure notification dispatch failed ({ExceptionType})",
+                exception.GetType().Name
+            );
+        }
+    }
+
+    private async Task EnsureStorageAvailableAsync(CancellationToken cancellationToken)
+    {
+        var result = await catalogStore.CheckStorageAsync(cancellationToken);
+        if (!result.Available)
+        {
+            throw new DatabaseBackupServiceException(
+                result.ErrorCode ?? "storage_unavailable",
+                StatusCodes.Status503ServiceUnavailable
+            );
+        }
+    }
+
+    private static async Task CreateRestrictedEmptyFileAsync(
+        string path,
+        CancellationToken cancellationToken
+    )
+    {
+        var options = new FileStreamOptions
+        {
+            Mode = FileMode.CreateNew,
+            Access = FileAccess.ReadWrite,
+            Share = FileShare.None,
+            Options = FileOptions.Asynchronous,
+        };
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+        {
+            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        }
+
+        await using var stream = new FileStream(path, options);
+        await stream.FlushAsync(cancellationToken);
+    }
+
+    private static async Task<string> GetSha256Async(
+        string path,
+        CancellationToken cancellationToken
+    )
+    {
+        await using var stream = File.OpenRead(path);
+        var hash = await SHA256.HashDataAsync(stream, cancellationToken);
+        return Convert.ToHexString(hash);
+    }
+
+    private static void DeleteFileIfExists(string path)
+    {
+        if (File.Exists(path))
+        {
+            File.Delete(path);
+        }
+    }
+
+    private static bool IsActive(DatabaseBackupRunData run) =>
+        run.Status is "queued" or "running" or "recovery_required";
+
+    private static bool IsCompletedBackup(DatabaseBackupRunData run) =>
+        run.Status is "completed" or "completed_with_retention_warning";
+
+    private static bool IsValidArtifactFileName(DatabaseBackupRunData run) =>
+        string.Equals(
+            run.ArtifactFileName,
+            $"{run.Id:N}.dump",
+            StringComparison.Ordinal
+        );
+
+    private string GetArtifactPath(DatabaseBackupRunData run) =>
+        Path.Combine(catalogStore.DirectoryPath, run.ArtifactFileName!);
+
+    private static DatabaseBackupRunData NewRun(
+        string operation,
+        string trigger,
+        Guid? actorId
+    ) =>
+        new()
+        {
+            Id = Guid.NewGuid(),
+            RequestedBy = actorId,
+            Operation = operation,
+            Trigger = trigger,
+            Status = "queued",
+            CreatedAt = DateTimeOffset.UtcNow,
+        };
+
+    private static DatabaseBackupSettingsResponse ToResponse(DatabaseBackupSettingsData settings) =>
+        new(
+            settings.ScheduleEnabled,
+            settings.Frequency,
+            settings.DayOfWeek?.ToString(),
+            settings.ScheduledTime,
+            settings.RetentionCount,
+            settings.NextScheduledAt
+        );
+
+    private DatabaseBackupRunResponse ToResponse(DatabaseBackupRunData run)
+    {
+        var canRestore = run.Operation == "backup"
+            && IsCompletedBackup(run)
+            && IsValidArtifactFileName(run)
+            && File.Exists(GetArtifactPath(run));
+        return new DatabaseBackupRunResponse(
+            run.Id,
+            run.TargetBackupId,
+            run.Operation,
+            run.Trigger,
+            run.Status,
+            run.CreatedAt,
+            run.StartedAt,
+            run.CompletedAt,
+            run.SizeBytes,
+            run.FailureCode,
+            run.FailureMessage,
+            canRestore
+        );
+    }
+
+    private static string GetSafeFailureMessage(string failureCode) =>
+        failureCode switch
+        {
+            "database_tool_unavailable" => "PostgreSQL backup tools are unavailable.",
+            "storage_permission_denied" => "The backup directory is not writable.",
+            "storage_unavailable" => "The backup directory is unavailable.",
+            "backup_archive_invalid" => "The created backup could not be validated.",
+            "restore_recovery_required" => "Restore recovery is required before normal use can resume.",
+            _ => "The database operation failed. Check the server configuration and logs.",
+        };
+
+    private static string GetFailureCode(Exception exception) =>
+        exception switch
+        {
+            PostgresBackupCommandException commandException => commandException.FailureCode,
+            UnauthorizedAccessException => "storage_permission_denied",
+            IOException => "storage_unavailable",
+            DatabaseBackupServiceException serviceException => serviceException.Code,
+            _ => "operation_failed",
+        };
+
+    private static DateTimeOffset GetNextScheduledAt(
+        DateTimeOffset now,
+        DatabaseBackupSettingsData settings
+    )
+    {
+        var timeZone = TimeZoneInfo.Local;
+        var localNow = TimeZoneInfo.ConvertTime(now, timeZone).DateTime;
+        var scheduledTime = TimeOnly.ParseExact(
+            settings.ScheduledTime,
+            "HH:mm",
+            System.Globalization.CultureInfo.InvariantCulture
+        );
+        var candidateDate = DateOnly.FromDateTime(localNow);
+        if (settings.Frequency == "weekly")
+        {
+            var day = settings.DayOfWeek ?? DayOfWeek.Monday;
+            var offset = ((int)day - (int)candidateDate.DayOfWeek + 7) % 7;
+            candidateDate = candidateDate.AddDays(offset);
+        }
+
+        while (true)
+        {
+            var candidate = DateTime.SpecifyKind(
+                candidateDate.ToDateTime(scheduledTime),
+                DateTimeKind.Unspecified
+            );
+            while (timeZone.IsInvalidTime(candidate))
+            {
+                candidate = candidate.AddMinutes(1);
+            }
+
+            if (candidate > localNow)
+            {
+                return new DateTimeOffset(
+                    TimeZoneInfo.ConvertTimeToUtc(candidate, timeZone),
+                    TimeSpan.Zero
+                );
+            }
+
+            candidateDate = candidateDate.AddDays(settings.Frequency == "weekly" ? 7 : 1);
+        }
+    }
+
+    private async Task MarkRecoveredRestoreRunsAsync(
+        Guid successfulRunId,
+        CancellationToken cancellationToken
+    )
+    {
+        await catalogStore.UpdateAsync(
+            catalog =>
+            {
+                foreach (
+                    var previousRun in catalog.Runs.Where(run =>
+                        run.Operation == "restore"
+                        && run.Id != successfulRunId
+                        && run.Status == "recovery_required"
+                    )
+                )
+                {
+                    previousRun.Status = "failed";
+                    previousRun.FailureCode = "recovered_by_later_restore";
+                    previousRun.FailureMessage = "The database was recovered and is usable.";
+                    previousRun.CompletedAt = DateTimeOffset.UtcNow;
+                }
+
+                return true;
+            },
+            cancellationToken
+        );
+    }
+
+    private sealed record MigrationState(
+        string[] AllMigrations,
+        string[] AppliedMigrations
+    );
+
+}

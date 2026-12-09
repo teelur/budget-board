@@ -253,11 +253,20 @@
     <data name="NotificationDestinationDispatchFailedLog" xml:space="preserve">
         <value>Notification destination {0} could not be dispatched. Error type: {1}.</value>
     </data>
+    <data name="NotificationDestinationDispatchFailedWithElapsedLog" xml:space="preserve">
+        <value>Notification delivery to {0} failed. Error type: {1}. Elapsed time: {2} ms.</value>
+    </data>
     <data name="NotificationDestinationHttpFailureLog" xml:space="preserve">
         <value>Notification destination {0} returned HTTP {1}.</value>
     </data>
+    <data name="NotificationDestinationHttpFailureWithElapsedLog" xml:space="preserve">
+        <value>Notification delivery to {0} returned HTTP {1}. Elapsed time: {2} ms.</value>
+    </data>
     <data name="NotificationDestinationSendFailedLog" xml:space="preserve">
         <value>Notification destination {0} failed. Failure category: {1}.</value>
+    </data>
+    <data name="NotificationDestinationSendFailedWithElapsedLog" xml:space="preserve">
+        <value>Notification delivery to {0} failed. Error type: {1}. Failure category: {2}. Elapsed time: {3} ms.</value>
     </data>
     <data name="NotificationDispatchFailedLog" xml:space="preserve">
         <value>Notification dispatch failed. Error type: {0}.</value>

@@ -98,6 +98,31 @@ builder.Services.AddDbContext<UserDataContext>(o =>
         )
         .AddInterceptors(new StringSanitizationInterceptor())
 );
+var defaultBackupDirectory = builder.Environment.IsDevelopment()
+    ? Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "BudgetBoard",
+        "backups"
+    )
+    : DatabaseBackupOptions.DefaultDirectory;
+builder.Services.AddSingleton(
+    new DatabaseBackupOptions
+    {
+        DirectoryPath = defaultBackupDirectory,
+    }
+);
+builder.Services.AddSingleton(connectionStringBuilder);
+builder.Services.AddSingleton<IDatabaseOperationLock, DatabaseOperationLock>();
+builder.Services.AddSingleton<DatabaseBackupCatalogStore>();
+builder.Services.AddSingleton<IDatabaseOperationCoordinator, DatabaseOperationCoordinator>();
+builder.Services.AddSingleton<IPostgresBackupProcess, PostgresBackupProcess>();
+builder.Services.AddSingleton<DatabaseBackupCoordinator>();
+builder.Services.AddSingleton<IDatabaseBackupService>(services =>
+    services.GetRequiredService<DatabaseBackupCoordinator>()
+);
+builder.Services.AddHostedService(services =>
+    services.GetRequiredService<DatabaseBackupCoordinator>()
+);
 builder.Services.AddScoped<ILargeObjectStore>(sp => sp.GetRequiredService<UserDataContext>());
 builder.Services.AddScoped<DatabaseMigrationRunner>();
 
@@ -478,6 +503,12 @@ if (args.Length > 0 && string.Equals(args[0], "admin", StringComparison.OrdinalI
 {
     try
     {
+        var operationCoordinator =
+            app.Services.GetRequiredService<IDatabaseOperationCoordinator>();
+        await using var operationLocks =
+            await operationCoordinator.AcquireExclusiveDatabaseOperationLocksAsync(
+            CancellationToken.None
+        );
         using var commandScope = app.Services.CreateScope();
         var commandDbContext = commandScope.ServiceProvider.GetRequiredService<UserDataContext>();
         await commandDbContext.Database.MigrateAsync();
@@ -574,6 +605,7 @@ app.MyMapIdentityApi<ApplicationUser>(
 // Activate the CORS policy
 app.UseRouting();
 app.UseCors(MyAllowSpecificOrigins);
+app.UseMiddleware<DatabaseOperationLockMiddleware>();
 
 // Authenticate after CORS so later authorization challenges retain CORS headers.
 // Rate limiting follows authentication because some partitions use the authenticated user.
@@ -594,45 +626,65 @@ localizationOptions.RequestCultureProviders.Insert(0, new UserLanguageCulturePro
 app.UseRequestLocalization(localizationOptions);
 app.UseMiddleware<MustChangePasswordMiddleware>();
 app.UseAuthorization();
+app.UseMiddleware<DatabaseMaintenanceMiddleware>();
 
-app.MapHealthChecks("/health").AllowAnonymous();
+app.MapHealthChecks("/health")
+    .AllowAnonymous()
+    .WithMetadata(new AllowDuringDatabaseMaintenanceAttribute());
 app.MapControllers();
 
-// Automatically apply any Db changes
-if (autoUpdateDb)
+// Coordinate startup database changes with other running server instances.
 {
-    logger.LogInformation("{LogMessage}", logLocalizer["DatabaseMigrationStartingLog"]);
-    using var serviceScope = app.Services.CreateScope();
-    var dbContext = serviceScope.ServiceProvider.GetRequiredService<UserDataContext>();
-    var migrationRunner =
-        serviceScope.ServiceProvider.GetRequiredService<DatabaseMigrationRunner>();
-    var migrationSucceeded = await migrationRunner.RunAsync(dbContext);
+    var operationCoordinator =
+        app.Services.GetRequiredService<IDatabaseOperationCoordinator>();
+    await using var operationLocks =
+        await operationCoordinator.AcquireExclusiveDatabaseOperationLocksAsync(
+        CancellationToken.None
+    );
 
-    if (!migrationSucceeded)
+    if (operationCoordinator.MaintenanceMarkerExists)
     {
-        Environment.ExitCode = 1;
-        return;
+        logger.LogWarning("Database restore recovery is pending; startup database changes are deferred.");
     }
-}
-else
-{
-    logger.LogInformation("{LogMessage}", logLocalizer["DatabaseAutomaticUpdatesDisabledLog"]);
-}
+    else
+    {
+        // Automatically apply any Db changes.
+        if (autoUpdateDb)
+        {
+            logger.LogInformation("{LogMessage}", logLocalizer["DatabaseMigrationStartingLog"]);
+            using var serviceScope = app.Services.CreateScope();
+            var dbContext = serviceScope.ServiceProvider.GetRequiredService<UserDataContext>();
+            var migrationRunner =
+                serviceScope.ServiceProvider.GetRequiredService<DatabaseMigrationRunner>();
+            var migrationSucceeded = await migrationRunner.RunAsync(dbContext);
 
-// Enabling demo mode will clear the database and seed demo data on startup.
-// THIS SHOULD NOT BE ENABLED IN TYPICAL DEPLOYMENTS!
-if (demoModeEnabled)
-{
-    logger.LogInformation("Demo mode enabled: seeding initial demo data on startup…");
-    using var seedScope = app.Services.CreateScope();
-    var demoSeedService = seedScope.ServiceProvider.GetRequiredService<IDemoSeedService>();
-    await demoSeedService.ResetAndSeedAsync();
-}
+            if (!migrationSucceeded)
+            {
+                Environment.ExitCode = 1;
+                return;
+            }
+        }
+        else
+        {
+            logger.LogInformation("{LogMessage}", logLocalizer["DatabaseAutomaticUpdatesDisabledLog"]);
+        }
 
-using (var bootstrapScope = app.Services.CreateScope())
-{
-    var superuserService = bootstrapScope.ServiceProvider.GetRequiredService<ISuperuserService>();
-    await superuserService.EnsureRoleAndBootstrapAsync();
+        // Enabling demo mode will clear the database and seed demo data on startup.
+        // THIS SHOULD NOT BE ENABLED IN TYPICAL DEPLOYMENTS!
+        if (demoModeEnabled)
+        {
+            logger.LogInformation("Demo mode enabled: seeding initial demo data on startup…");
+            using var seedScope = app.Services.CreateScope();
+            var demoSeedService = seedScope.ServiceProvider.GetRequiredService<IDemoSeedService>();
+            await demoSeedService.ResetAndSeedAsync();
+        }
+
+        using (var bootstrapScope = app.Services.CreateScope())
+        {
+            var superuserService = bootstrapScope.ServiceProvider.GetRequiredService<ISuperuserService>();
+            await superuserService.EnsureRoleAndBootstrapAsync();
+        }
+    }
 }
 
 app.Run();

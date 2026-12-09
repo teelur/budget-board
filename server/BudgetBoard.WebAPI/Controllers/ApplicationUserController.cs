@@ -3,6 +3,7 @@ using BudgetBoard.Database.Models;
 using BudgetBoard.Service.Interfaces;
 using BudgetBoard.Service.Models;
 using BudgetBoard.WebAPI.Models;
+using BudgetBoard.WebAPI.Middleware;
 using BudgetBoard.WebAPI.Resources;
 using BudgetBoard.WebAPI.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -26,6 +27,7 @@ public class ApplicationUserController(
 {
     [HttpGet]
     [Authorize]
+    [AllowDuringDatabaseMaintenance]
     public async Task<IActionResult> Read()
     {
         return await HandleRequestAsync(async () =>

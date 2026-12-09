@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using BudgetBoard.Database.Data;
 using BudgetBoard.Database.Models;
@@ -18,7 +19,7 @@ public sealed class NotificationDispatcher(
 ) : INotificationDispatcher
 {
     private const int MaxConcurrentSends = 4;
-    private const int BatchTimeoutSeconds = 2;
+    private const int BatchTimeoutSeconds = 3;
     private readonly IReadOnlyDictionary<string, INotificationDestinationProvider> providerMap =
         providers.ToDictionary(provider => provider.Provider, StringComparer.Ordinal);
 
@@ -69,6 +70,7 @@ public sealed class NotificationDispatcher(
                 );
                 await Task.WhenAll(batch.Select(async destination =>
                 {
+                    var startedAt = Stopwatch.GetTimestamp();
                     try
                     {
                         await GetProvider(destination.Provider)
@@ -79,9 +81,10 @@ public sealed class NotificationDispatcher(
                         logger.LogWarning(
                             "{LogMessage}",
                             logLocalizer[
-                                "NotificationDestinationDispatchFailedLog",
-                                destination.ID,
-                                exception.GetType().Name
+                                "NotificationDestinationDispatchFailedWithElapsedLog",
+                                destination.Name,
+                                exception.GetType().Name,
+                                (long)Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds
                             ]
                         );
                     }

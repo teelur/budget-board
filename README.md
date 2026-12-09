@@ -34,6 +34,7 @@ I created this app to be a self-hosted alternative to the now-shut-down personal
 - **Auto-Categorization**: Train a machine learning model on your categorized transactions to automatically predict categories for new transactions.
 - **Automatic Rules**: Create rules to automatically update transactions based on criteria like description, amount, or date.
 - **Notifications**: Configure generic webhook, ntfy, and Discord destinations to receive notifications for selected Budget Board events.
+- **Database Backups**: Superusers can schedule, create, and restore database backups from Settings.
 
 #### Analytics & Insights
 

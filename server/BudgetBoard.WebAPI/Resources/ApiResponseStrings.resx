@@ -145,6 +145,18 @@
     <data name="AuthenticationManagementOperationFailed" xml:space="preserve">
         <value>Authentication management operation failed.</value>
     </data>
+    <data name="DatabaseBackupFailureNotification" xml:space="preserve">
+        <value>A database backup or restore operation {0} failed. Review the backup history in Budget Board.</value>
+    </data>
+    <data name="DatabaseBackupOperationFailed" xml:space="preserve">
+        <value>The database backup operation could not be completed.</value>
+    </data>
+    <data name="DatabaseMaintenanceInProgress" xml:space="preserve">
+        <value>The database is being restored. Try again shortly.</value>
+    </data>
+    <data name="DatabaseOperationInProgress" xml:space="preserve">
+        <value>The database is temporarily unavailable while a restore is in progress. Try again shortly.</value>
+    </data>
     <data name="OldPasswordRequired" xml:space="preserve">
         <value>The current password is required to set a new password. If it has been forgotten, use /resetPassword.</value>
     </data>

@@ -18,6 +18,8 @@ public static class NotificationEventTypes
 
     public const string RecurringReminder = "recurring_reminder";
 
+    public const string BackupFailed = "backup_failed";
+
     public static readonly IReadOnlySet<string> All = new HashSet<string>
     {
         SyncFailed,
@@ -28,6 +30,7 @@ public static class NotificationEventTypes
         TransactionsNeedCategorization,
         LargeTransactionsAdded,
         RecurringReminder,
+        BackupFailed,
     };
 }
 

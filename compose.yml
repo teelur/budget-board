@@ -33,6 +33,8 @@ services:
       TZ: ${TZ:-UTC}
     networks:
       - budget-board-network
+    volumes:
+      - backup-data:/var/lib/budget-board/backups
     depends_on:
       budget-board-db:
         condition: service_healthy
@@ -98,6 +100,7 @@ services:
 
 volumes:
   db-data:
+  backup-data:
 
 networks:
   budget-board-network:

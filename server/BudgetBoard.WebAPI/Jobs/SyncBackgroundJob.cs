@@ -1,6 +1,7 @@
 ﻿using BudgetBoard.Database.Data;
 using BudgetBoard.Service.Helpers;
 using BudgetBoard.Service.Interfaces;
+using BudgetBoard.WebAPI.Services;
 using BudgetBoard.WebAPI.Resources;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Localization;
@@ -14,19 +15,30 @@ public class SyncBackgroundJob(
     ILogger<SyncBackgroundJob> logger,
     UserDataContext userDataContext,
     ISyncService syncService,
-    IStringLocalizer<ApiLogStrings> logLocalizer
+    IStringLocalizer<ApiLogStrings> logLocalizer,
+    IDatabaseOperationCoordinator operationCoordinator
 ) : IJob
 {
     private readonly ILogger _logger = logger;
     private readonly UserDataContext _userDataContext = userDataContext;
     private readonly ISyncService _syncService = syncService;
     private readonly IStringLocalizer<ApiLogStrings> _logLocalizer = logLocalizer;
+    private readonly IDatabaseOperationCoordinator _operationCoordinator = operationCoordinator;
 
     public async ValueTask Execute(
         IJobExecutionContext context,
         CancellationToken cancellationToken
     )
     {
+        await using var operationLockLease =
+            await _operationCoordinator.AcquireLongRunningOperationIfAvailableAsync(
+            cancellationToken
+        );
+        if (operationLockLease is null)
+        {
+            return;
+        }
+
         var users = _userDataContext
             .ApplicationUsers
             .Where(user => !user.IsDisabled)
