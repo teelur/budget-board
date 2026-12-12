@@ -7,6 +7,8 @@ namespace BudgetBoard.WebAPI.Services;
 public sealed class PostgresBackupProcess(NpgsqlConnectionStringBuilder connectionString)
     : IPostgresBackupProcess
 {
+    private const string ApplicationSchema = "public";
+
     public Task CreateBackupAsync(string outputPath, CancellationToken cancellationToken) =>
         RunCommandAsync(
             "pg_dump",
@@ -23,8 +25,22 @@ public sealed class PostgresBackupProcess(NpgsqlConnectionStringBuilder connecti
     public Task ValidateBackupAsync(string archivePath, CancellationToken cancellationToken) =>
         RunCommandAsync("pg_restore", ["--list", archivePath], cancellationToken);
 
-    public Task RestoreBackupAsync(string archivePath, CancellationToken cancellationToken) =>
-        RunCommandAsync(
+    public async Task RestoreBackupAsync(
+        string archivePath,
+        CancellationToken cancellationToken
+    )
+    {
+        await using (var connection = new NpgsqlConnection(connectionString.ConnectionString))
+        {
+            await connection.OpenAsync(cancellationToken);
+            await PostgresApplicationSchemaResetter.ResetAsync(
+                connection,
+                ApplicationSchema,
+                cancellationToken
+            );
+        }
+
+        await RunCommandAsync(
             "pg_restore",
             [
                 "--clean",
@@ -39,6 +55,7 @@ public sealed class PostgresBackupProcess(NpgsqlConnectionStringBuilder connecti
             ],
             cancellationToken
         );
+    }
 
     private List<string> ConnectionArguments()
     {
@@ -139,6 +156,43 @@ public sealed class PostgresBackupProcess(NpgsqlConnectionStringBuilder connecti
             SslMode.VerifyFull => "verify-full",
             _ => throw new ArgumentOutOfRangeException(nameof(sslMode)),
         };
+}
+
+internal static class PostgresApplicationSchemaResetter
+{
+    public static async Task ResetAsync(
+        NpgsqlConnection connection,
+        string schemaName,
+        CancellationToken cancellationToken
+    )
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentException.ThrowIfNullOrWhiteSpace(schemaName);
+
+        using var commandBuilder = new NpgsqlCommandBuilder();
+        var schemaIdentifier = commandBuilder.QuoteIdentifier(schemaName);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+
+        await using (var dropSchema = new NpgsqlCommand(
+            $"DROP SCHEMA IF EXISTS {schemaIdentifier} CASCADE",
+            connection,
+            transaction
+        ))
+        {
+            await dropSchema.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using (var createSchema = new NpgsqlCommand(
+            $"CREATE SCHEMA {schemaIdentifier}",
+            connection,
+            transaction
+        ))
+        {
+            await createSchema.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+    }
 }
 
 public sealed class PostgresBackupCommandException(string failureCode)
