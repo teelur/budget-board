@@ -590,6 +590,7 @@ public sealed class DatabaseBackupCoordinator(
             await backupProcess.RestoreBackupAsync(targetPath, cancellationToken);
             await ApplyDatabaseMigrationsIfEnabledAsync(cancellationToken);
             await EnsureDatabaseIsUsableAsync(cancellationToken);
+            await InvalidateUserSessionsAsync(cancellationToken);
             await MarkRunCompletedAsync(restoreRun.Id, cancellationToken);
             await operationCoordinator.ClearMaintenanceMarkerAsync(cancellationToken);
             await MarkRecoveredRestoreRunsAsync(restoreRun.Id, cancellationToken);
@@ -608,6 +609,7 @@ public sealed class DatabaseBackupCoordinator(
                 await VerifyArtifactAsync(safetyBackup, safetyPath, CancellationToken.None);
                 await backupProcess.RestoreBackupAsync(safetyPath, CancellationToken.None);
                 await EnsureDatabaseIsUsableAsync(CancellationToken.None);
+                await InvalidateUserSessionsAsync(CancellationToken.None);
                 await operationCoordinator.ClearMaintenanceMarkerAsync(CancellationToken.None);
                 await MarkRecoveredRestoreRunsAsync(restoreRun.Id, CancellationToken.None);
                 throw new DatabaseBackupServiceException(
@@ -682,6 +684,7 @@ public sealed class DatabaseBackupCoordinator(
             await VerifyArtifactAsync(safetyBackup, safetyPath, cancellationToken);
             await backupProcess.RestoreBackupAsync(safetyPath, cancellationToken);
             await EnsureDatabaseIsUsableAsync(cancellationToken);
+            await InvalidateUserSessionsAsync(cancellationToken);
             await operationCoordinator.ClearMaintenanceMarkerAsync(cancellationToken);
             await MarkRecoveredRestoreRunsAsync(marker.RestoreRunId, cancellationToken);
             await MarkRunFailedAsync(
@@ -860,6 +863,15 @@ public sealed class DatabaseBackupCoordinator(
         {
             throw new InvalidOperationException("The restored database schema is incompatible.");
         }
+    }
+
+    private async Task InvalidateUserSessionsAsync(CancellationToken cancellationToken)
+    {
+        await using var scope = serviceScopeFactory.CreateAsyncScope();
+        var sessionInvalidator = scope.ServiceProvider.GetRequiredService<
+            DatabaseRestoreSessionInvalidator
+        >();
+        await sessionInvalidator.InvalidateAllAsync(cancellationToken);
     }
 
     private async Task<string[]> GetAppliedMigrationsAsync(CancellationToken cancellationToken)

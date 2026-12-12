@@ -98,6 +98,7 @@ builder.Services.AddDbContext<UserDataContext>(o =>
         )
         .AddInterceptors(new StringSanitizationInterceptor())
 );
+builder.Services.AddScoped<DatabaseRestoreSessionInvalidator>();
 var defaultBackupDirectory = builder.Environment.IsDevelopment()
     ? Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
