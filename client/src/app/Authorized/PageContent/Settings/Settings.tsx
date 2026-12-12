@@ -20,6 +20,7 @@ const Settings = (): React.ReactNode => {
       ? [
           { path: "user-management", label: t("user_management") },
           { path: "admin-history", label: t("admin_history") },
+          { path: "database-backups", label: t("database_backups") },
         ]
       : []),
   ];

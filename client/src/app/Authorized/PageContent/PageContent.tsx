@@ -91,6 +91,9 @@ const ManagedUsers = lazy(() => import("./Settings/ManagedUsers/ManagedUsers"));
 const AdminAuditHistory = lazy(
   () => import("./Settings/AdminAuditHistory/AdminAuditHistory"),
 );
+const DatabaseBackups = lazy(
+  () => import("./Settings/DatabaseBackups/DatabaseBackups"),
+);
 
 const PageContent = (): React.ReactNode => {
   const { t } = useTranslation();
@@ -208,6 +211,7 @@ const PageContent = (): React.ReactNode => {
               <Route path="advanced" element={<SettingsAdvanced />} />
               <Route path="user-management" element={<ManagedUsers />} />
               <Route path="admin-history" element={<AdminAuditHistory />} />
+              <Route path="database-backups" element={<DatabaseBackups />} />
             </Route>
           </Routes>
         </Suspense>

@@ -264,6 +264,7 @@ const NotificationDestinationFields = ({
               value: "recurring_reminder",
               label: t("notification_recurring_reminder"),
             },
+            { value: "backup_failed", label: t("notification_backup_failed") },
           ]}
           {...events.getInputProps()}
         />

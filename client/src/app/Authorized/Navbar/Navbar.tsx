@@ -146,6 +146,7 @@ const Navbar = (props: NavbarProps) => {
         ? [
             { path: "/settings/user-management", label: t("user_management") },
             { path: "/settings/admin-history", label: t("admin_history") },
+            { path: "/settings/database-backups", label: t("database_backups") },
           ]
         : []),
     ],
