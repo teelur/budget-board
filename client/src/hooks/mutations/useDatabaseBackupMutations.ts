@@ -14,7 +14,6 @@ import { useTranslation } from "react-i18next";
 
 const backupErrorMessageKeys: Record<string, string> = {
   backup_integrity_failed: "database_backup_error_integrity",
-  backup_schema_mismatch: "database_backup_error_schema_mismatch",
   backup_schema_newer: "database_backup_error_schema_newer",
   backup_schema_unknown: "database_backup_error_schema_unknown",
   backup_unavailable: "database_backup_error_unavailable",

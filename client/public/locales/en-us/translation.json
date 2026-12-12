@@ -265,7 +265,6 @@
   "database_backup_error_integrity": "The backup failed its integrity check.",
   "database_backup_error_invalid_day": "Choose a valid day of the week.",
   "database_backup_error_invalid_frequency": "Choose a valid backup frequency.",
-  "database_backup_error_schema_mismatch": "This backup does not match the current database schema.",
   "database_backup_error_schema_newer": "This backup was created with a newer database schema and cannot be restored.",
   "database_backup_error_schema_unknown": "The backup's database schema could not be verified.",
   "database_backup_error_unavailable": "The backup file is unavailable.",

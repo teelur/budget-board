@@ -17,13 +17,11 @@ public sealed class DatabaseBackupCoordinator(
     IDatabaseOperationCoordinator operationCoordinator,
     IPostgresBackupProcess backupProcess,
     IServiceScopeFactory serviceScopeFactory,
-    IConfiguration configuration,
     IStringLocalizer<ApiResponseStrings> responseLocalizer,
     ILogger<DatabaseBackupCoordinator> logger
 ) : BackgroundService, IDatabaseBackupService
 {
     private static readonly TimeSpan WorkerDelay = TimeSpan.FromSeconds(2);
-    private readonly bool _autoUpdateDatabase = configuration.GetValue<bool>("AUTO_UPDATE_DB");
 
     public async Task<DatabaseBackupsResponse> ReadAsync(CancellationToken cancellationToken)
     {
@@ -203,13 +201,12 @@ public sealed class DatabaseBackupCoordinator(
         );
         var isRecovering = maintenanceMarker is not null
             && existingCatalog.Runs.Any(run => run.Status == "recovery_required");
-        var migrationState = isRecovering
-            ? await GetRecoveryMigrationStateAsync(
+        var availableMigrations = isRecovering
+            ? await GetRecoveryAvailableMigrationsAsync(
                 existingCatalog,
-                maintenanceMarker!,
-                cancellationToken
+                maintenanceMarker!
             )
-            : await GetMigrationStateAsync(cancellationToken);
+            : await GetAvailableMigrationsAsync();
         return await catalogStore.UpdateAsync(
             catalog =>
             {
@@ -241,27 +238,12 @@ public sealed class DatabaseBackupCoordinator(
 
                 if (
                     target.AppliedMigrations.Any(migration =>
-                        !migrationState.AllMigrations.Contains(migration, StringComparer.Ordinal)
+                        !availableMigrations.Contains(migration, StringComparer.Ordinal)
                     )
                 )
                 {
                     throw new DatabaseBackupServiceException(
                         "backup_schema_newer",
-                        StatusCodes.Status409Conflict
-                    );
-                }
-
-                if (
-                    !_autoUpdateDatabase
-                    && !target.AppliedMigrations.Order(StringComparer.Ordinal)
-                        .SequenceEqual(
-                            migrationState.AppliedMigrations.Order(StringComparer.Ordinal),
-                            StringComparer.Ordinal
-                        )
-                )
-                {
-                    throw new DatabaseBackupServiceException(
-                        "backup_schema_mismatch",
                         StatusCodes.Status409Conflict
                     );
                 }
@@ -588,7 +570,7 @@ public sealed class DatabaseBackupCoordinator(
         try
         {
             await backupProcess.RestoreBackupAsync(targetPath, cancellationToken);
-            await ApplyDatabaseMigrationsIfEnabledAsync(cancellationToken);
+            await ApplyDatabaseMigrationsAsync(cancellationToken);
             await EnsureDatabaseIsUsableAsync(cancellationToken);
             await InvalidateUserSessionsAsync(cancellationToken);
             await MarkRunCompletedAsync(restoreRun.Id, cancellationToken);
@@ -833,15 +815,8 @@ public sealed class DatabaseBackupCoordinator(
         await backupProcess.ValidateBackupAsync(path, cancellationToken);
     }
 
-    private async Task ApplyDatabaseMigrationsIfEnabledAsync(
-        CancellationToken cancellationToken
-    )
+    private async Task ApplyDatabaseMigrationsAsync(CancellationToken cancellationToken)
     {
-        if (!_autoUpdateDatabase)
-        {
-            return;
-        }
-
         await using var scope = serviceScopeFactory.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<UserDataContext>();
         await context.Database.MigrateAsync(cancellationToken);
@@ -881,22 +856,16 @@ public sealed class DatabaseBackupCoordinator(
         return (await context.Database.GetAppliedMigrationsAsync(cancellationToken)).ToArray();
     }
 
-    private async Task<MigrationState> GetMigrationStateAsync(
-        CancellationToken cancellationToken
-    )
+    private async Task<string[]> GetAvailableMigrationsAsync()
     {
         await using var scope = serviceScopeFactory.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<UserDataContext>();
-        return new MigrationState(
-            context.Database.GetMigrations().ToArray(),
-            (await context.Database.GetAppliedMigrationsAsync(cancellationToken)).ToArray()
-        );
+        return context.Database.GetMigrations().ToArray();
     }
 
-    private async Task<MigrationState> GetRecoveryMigrationStateAsync(
+    private async Task<string[]> GetRecoveryAvailableMigrationsAsync(
         DatabaseBackupCatalog catalog,
-        DatabaseBackupMaintenanceMarker marker,
-        CancellationToken cancellationToken
+        DatabaseBackupMaintenanceMarker marker
     )
     {
         var safetyBackup = catalog.Runs.SingleOrDefault(run =>
@@ -912,10 +881,7 @@ public sealed class DatabaseBackupCoordinator(
 
         await using var scope = serviceScopeFactory.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<UserDataContext>();
-        return new MigrationState(
-            context.Database.GetMigrations().ToArray(),
-            safetyBackup.AppliedMigrations
-        );
+        return context.Database.GetMigrations().ToArray();
     }
 
     private async Task MarkRunCompletedAsync(Guid runId, CancellationToken cancellationToken)
@@ -1198,10 +1164,5 @@ public sealed class DatabaseBackupCoordinator(
             cancellationToken
         );
     }
-
-    private sealed record MigrationState(
-        string[] AllMigrations,
-        string[] AppliedMigrations
-    );
 
 }

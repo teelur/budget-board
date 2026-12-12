@@ -341,8 +341,6 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
     options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
 });
 
-var autoUpdateDb = builder.Configuration.GetValue<bool>("AUTO_UPDATE_DB");
-
 // Register the new provisioning service after Identity is configured
 builder.Services.AddScoped<IExternalUserProvisioningService, ExternalUserProvisioningService>();
 
@@ -649,25 +647,17 @@ app.MapControllers();
     }
     else
     {
-        // Automatically apply any Db changes.
-        if (autoUpdateDb)
-        {
-            logger.LogInformation("{LogMessage}", logLocalizer["DatabaseMigrationStartingLog"]);
-            using var serviceScope = app.Services.CreateScope();
-            var dbContext = serviceScope.ServiceProvider.GetRequiredService<UserDataContext>();
-            var migrationRunner =
-                serviceScope.ServiceProvider.GetRequiredService<DatabaseMigrationRunner>();
-            var migrationSucceeded = await migrationRunner.RunAsync(dbContext);
+        logger.LogInformation("{LogMessage}", logLocalizer["DatabaseMigrationStartingLog"]);
+        using var serviceScope = app.Services.CreateScope();
+        var dbContext = serviceScope.ServiceProvider.GetRequiredService<UserDataContext>();
+        var migrationRunner =
+            serviceScope.ServiceProvider.GetRequiredService<DatabaseMigrationRunner>();
+        var migrationSucceeded = await migrationRunner.RunAsync(dbContext);
 
-            if (!migrationSucceeded)
-            {
-                Environment.ExitCode = 1;
-                return;
-            }
-        }
-        else
+        if (!migrationSucceeded)
         {
-            logger.LogInformation("{LogMessage}", logLocalizer["DatabaseAutomaticUpdatesDisabledLog"]);
+            Environment.ExitCode = 1;
+            return;
         }
 
         // Enabling demo mode will clear the database and seed demo data on startup.
