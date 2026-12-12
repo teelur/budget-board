@@ -17,7 +17,7 @@ RUN for i in 1 2 3; do \
 	&& . /etc/os-release \
 	&& curl -4fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
 		| gpg --dearmor -o /usr/share/keyrings/postgresql-archive-keyring.gpg \
-	&& echo "deb [signed-by=/usr/share/keyrings/postgresql-archive-keyring.gpg] https://apt.postgresql.org/pub/repos/apt $${VERSION_CODENAME}-pgdg main" \
+	&& echo "deb [signed-by=/usr/share/keyrings/postgresql-archive-keyring.gpg] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
 		> /etc/apt/sources.list.d/pgdg.list \
 	&& apt-get update -o Acquire::ForceIPv4=true -o Acquire::Retries=3 \
 	&& apt-get install -y --no-install-recommends -o Acquire::ForceIPv4=true -o Acquire::Retries=3 postgresql-client-16 \
