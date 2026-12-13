@@ -37,6 +37,7 @@ export interface IDatabaseBackupRunResponse {
   failureCode: string | null;
   failureMessage: string | null;
   canRestore: boolean;
+  isSchemaOlder: boolean;
 }
 
 export interface IDatabaseBackupsResponse {

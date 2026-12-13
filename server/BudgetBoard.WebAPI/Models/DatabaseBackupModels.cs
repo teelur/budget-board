@@ -45,7 +45,8 @@ public sealed record DatabaseBackupRunResponse(
     long? SizeBytes,
     string? FailureCode,
     string? FailureMessage,
-    bool CanRestore
+    bool CanRestore,
+    bool IsSchemaOlder
 );
 
 public sealed record DatabaseBackupsResponse(

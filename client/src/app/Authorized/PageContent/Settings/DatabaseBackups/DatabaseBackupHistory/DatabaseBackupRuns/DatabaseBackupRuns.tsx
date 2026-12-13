@@ -78,6 +78,11 @@ const DatabaseBackupRuns = ({
                 >
                   {t(`database_backup_status_${run.status}`)}
                 </Badge>
+                {run.canRestore && run.isSchemaOlder && (
+                  <Badge color="warning" size="xs">
+                    {t("database_backup_schema_older")}
+                  </Badge>
+                )}
               </Group>
               <BodyText tone="secondary" size="sm">
                 {t("database_backup_run_details", {

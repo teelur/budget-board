@@ -61,9 +61,10 @@ public sealed class DatabaseBackupCoordinator(
             );
         }
 
+        var availableMigrations = await GetAvailableMigrationsAsync();
         var runs = catalog.Runs
             .OrderByDescending(run => run.CreatedAt)
-            .Select(ToResponse)
+            .Select(run => ToResponse(run, availableMigrations))
             .ToArray();
         return new DatabaseBackupsResponse(
             ToResponse(catalog.Settings),
@@ -1051,12 +1052,17 @@ public sealed class DatabaseBackupCoordinator(
             settings.NextScheduledAt
         );
 
-    private DatabaseBackupRunResponse ToResponse(DatabaseBackupRunData run)
+    private DatabaseBackupRunResponse ToResponse(
+        DatabaseBackupRunData run,
+        IReadOnlyCollection<string> availableMigrations
+    )
     {
         var canRestore = run.Operation == "backup"
             && IsCompletedBackup(run)
             && IsValidArtifactFileName(run)
             && File.Exists(GetArtifactPath(run));
+        var isSchemaOlder = run.Operation == "backup"
+            && IsSchemaOlder(run.AppliedMigrations, availableMigrations);
         return new DatabaseBackupRunResponse(
             run.Id,
             run.TargetBackupId,
@@ -1069,9 +1075,22 @@ public sealed class DatabaseBackupCoordinator(
             run.SizeBytes,
             run.FailureCode,
             run.FailureMessage,
-            canRestore
+            canRestore,
+            isSchemaOlder
         );
     }
+
+    internal static bool IsSchemaOlder(
+        IReadOnlyCollection<string> appliedMigrations,
+        IReadOnlyCollection<string> availableMigrations
+    ) =>
+        appliedMigrations.Count > 0
+        && appliedMigrations.All(migration =>
+            availableMigrations.Contains(migration, StringComparer.Ordinal)
+        )
+        && availableMigrations.Any(migration =>
+            !appliedMigrations.Contains(migration, StringComparer.Ordinal)
+        );
 
     private static string GetSafeFailureMessage(string failureCode) =>
         failureCode switch
