@@ -279,7 +279,7 @@ public sealed class DatabaseBackupCoordinator(
                 if (startupRecoveryPending)
                 {
                     await RecoverInterruptedRestoreAsync(stoppingToken);
-                    await MarkInterruptedRunsAsync(stoppingToken);
+                    await ReconcileInterruptedOperationsAsync(stoppingToken);
                     startupRecoveryPending = false;
                 }
 
@@ -469,6 +469,7 @@ public sealed class DatabaseBackupCoordinator(
         var finalFileName = $"{run.Id:N}.dump";
         var finalPath = Path.Combine(catalogStore.DirectoryPath, finalFileName);
         var temporaryPath = Path.Combine(catalogStore.DirectoryPath, $"{run.Id:N}.tmp");
+        var finalArtifactCreated = false;
         try
         {
             await CreateRestrictedEmptyFileAsync(temporaryPath, cancellationToken);
@@ -482,6 +483,7 @@ public sealed class DatabaseBackupCoordinator(
 
             var hash = await GetSha256Async(temporaryPath, cancellationToken);
             File.Move(temporaryPath, finalPath, overwrite: false);
+            finalArtifactCreated = true;
             await catalogStore.UpdateAsync(
                 catalog =>
                 {
@@ -499,7 +501,12 @@ public sealed class DatabaseBackupCoordinator(
         }
         catch
         {
-            DeleteFileIfExists(temporaryPath);
+            TryDeleteIncompleteArtifact(temporaryPath, run.Id);
+            if (finalArtifactCreated)
+            {
+                TryDeleteIncompleteArtifact(finalPath, run.Id);
+            }
+
             throw;
         }
     }
@@ -642,7 +649,7 @@ public sealed class DatabaseBackupCoordinator(
         }
     }
 
-    private async Task RecoverInterruptedRestoreAsync(CancellationToken cancellationToken)
+    internal async Task RecoverInterruptedRestoreAsync(CancellationToken cancellationToken)
     {
         var marker = await operationCoordinator.ReadMaintenanceMarkerAsync(cancellationToken);
         if (marker is null)
@@ -654,6 +661,12 @@ public sealed class DatabaseBackupCoordinator(
             await operationCoordinator.AcquireExclusiveDatabaseOperationLocksAsync(
             cancellationToken
         );
+
+        marker = await operationCoordinator.ReadMaintenanceMarkerAsync(cancellationToken);
+        if (marker is null)
+        {
+            return;
+        }
 
         var catalog = await catalogStore.ReadAsync(cancellationToken);
         var safetyBackup = catalog.Runs.SingleOrDefault(run =>
@@ -701,6 +714,32 @@ public sealed class DatabaseBackupCoordinator(
                 CancellationToken.None
             );
             await DispatchBackupFailureAsync(marker.RestoreRunId);
+        }
+    }
+
+    private async Task ReconcileInterruptedOperationsAsync(
+        CancellationToken cancellationToken
+    )
+    {
+        await using var operationLockLease =
+            await operationCoordinator.AcquireExclusiveLongRunningOperationLockAsync(
+                cancellationToken
+            );
+        if (operationCoordinator.MaintenanceMarkerExists)
+        {
+            return;
+        }
+
+        await MarkInterruptedRunsAsync(cancellationToken);
+        var deletedArtifactCount = await catalogStore.DeleteOrphanedBackupArtifactsAsync(
+            cancellationToken
+        );
+        if (deletedArtifactCount > 0)
+        {
+            logger.LogInformation(
+                "Removed {ArtifactCount} orphaned database backup artifacts",
+                deletedArtifactCount
+            );
         }
     }
 
@@ -1018,6 +1057,22 @@ public sealed class DatabaseBackupCoordinator(
         if (File.Exists(path))
         {
             File.Delete(path);
+        }
+    }
+
+    private void TryDeleteIncompleteArtifact(string path, Guid runId)
+    {
+        try
+        {
+            DeleteFileIfExists(path);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            logger.LogError(
+                "Failed to remove incomplete database backup artifact for run {RunId} ({ExceptionType})",
+                runId,
+                exception.GetType().Name
+            );
         }
     }
 

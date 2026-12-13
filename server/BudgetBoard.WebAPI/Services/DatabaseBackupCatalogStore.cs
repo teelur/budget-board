@@ -63,6 +63,50 @@ public sealed class DatabaseBackupCatalogStore(DatabaseBackupOptions options)
         return true;
     }
 
+    public async Task<int> DeleteOrphanedBackupArtifactsAsync(
+        CancellationToken cancellationToken
+    )
+    {
+        await using var catalogLock = await AcquireLockLeaseAsync(cancellationToken);
+        var catalog = await ReadUnlockedAsync(cancellationToken);
+        var referencedArtifacts = catalog
+            .Runs.Where(run =>
+                string.Equals(
+                    run.ArtifactFileName,
+                    $"{run.Id:N}.dump",
+                    StringComparison.Ordinal
+                )
+            )
+            .Select(run => run.ArtifactFileName!)
+            .ToHashSet(StringComparer.Ordinal);
+
+        var deletedCount = 0;
+        foreach (var path in Directory.EnumerateFiles(DirectoryPath))
+        {
+            var fileName = Path.GetFileName(path);
+            var extension = Path.GetExtension(fileName);
+            var runIdText = Path.GetFileNameWithoutExtension(fileName);
+            if (
+                extension is not (".dump" or ".tmp")
+                || !Guid.TryParseExact(runIdText, "N", out var runId)
+                || !string.Equals(runIdText, runId.ToString("N"), StringComparison.Ordinal)
+            )
+            {
+                continue;
+            }
+
+            if (extension == ".dump" && referencedArtifacts.Contains(fileName))
+            {
+                continue;
+            }
+
+            File.Delete(path);
+            deletedCount++;
+        }
+
+        return deletedCount;
+    }
+
     public async Task WriteMaintenanceMarkerAsync(
         DatabaseBackupMaintenanceMarker marker,
         CancellationToken cancellationToken

@@ -119,6 +119,64 @@ public class DatabaseBackupCatalogStoreTests
         }
     }
 
+    [Fact]
+    public async Task DeleteOrphanedBackupArtifactsAsync_RemovesOnlyUnreferencedRunArtifacts()
+    {
+        var directory = Path.Combine(
+            Path.GetTempPath(),
+            $"budget-board-backups-{Guid.NewGuid():N}"
+        );
+
+        try
+        {
+            var store = CreateStore(directory);
+            await store.ReadAsync(CancellationToken.None);
+            var referencedRunId = Guid.NewGuid();
+            var orphanedDumpRunId = Guid.NewGuid();
+            var orphanedTemporaryRunId = Guid.NewGuid();
+            var referencedDumpPath = Path.Combine(directory, $"{referencedRunId:N}.dump");
+            var orphanedDumpPath = Path.Combine(directory, $"{orphanedDumpRunId:N}.dump");
+            var orphanedTemporaryPath = Path.Combine(directory, $"{orphanedTemporaryRunId:N}.tmp");
+            var catalogTemporaryPath = Path.Combine(directory, $"catalog.{Guid.NewGuid():N}.tmp");
+
+            await File.WriteAllTextAsync(referencedDumpPath, "referenced");
+            await File.WriteAllTextAsync(orphanedDumpPath, "orphan");
+            await File.WriteAllTextAsync(orphanedTemporaryPath, "partial");
+            await File.WriteAllTextAsync(catalogTemporaryPath, "catalog temp");
+            await store.UpdateAsync(
+                catalog =>
+                {
+                    catalog.Runs.Add(
+                        new DatabaseBackupRunData
+                        {
+                            Id = referencedRunId,
+                            ArtifactFileName = $"{referencedRunId:N}.dump",
+                        }
+                    );
+                    return true;
+                },
+                CancellationToken.None
+            );
+
+            var deletedCount = await store.DeleteOrphanedBackupArtifactsAsync(
+                CancellationToken.None
+            );
+
+            deletedCount.Should().Be(2);
+            File.Exists(referencedDumpPath).Should().BeTrue();
+            File.Exists(orphanedDumpPath).Should().BeFalse();
+            File.Exists(orphanedTemporaryPath).Should().BeFalse();
+            File.Exists(catalogTemporaryPath).Should().BeTrue();
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
     private static DatabaseBackupCatalogStore CreateStore(string directory) =>
         new(new DatabaseBackupOptions { DirectoryPath = directory });
 }
