@@ -33,8 +33,6 @@ I created this app to be a self-hosted alternative to the now-shut-down personal
 - **Sync Providers**: Integrate with financial institutions through providers like SimpleFIN and LunchFlow for automatic transaction and account balance syncing.
 - **Auto-Categorization**: Train a machine learning model on your categorized transactions to automatically predict categories for new transactions.
 - **Automatic Rules**: Create rules to automatically update transactions based on criteria like description, amount, or date.
-- **Notifications**: Configure generic webhook, ntfy, and Discord destinations to receive notifications for selected Budget Board events.
-- **Database Backups**: Superusers can schedule, create, and restore database backups from Settings.
 
 #### Analytics & Insights
 
@@ -43,8 +41,7 @@ I created this app to be a self-hosted alternative to the now-shut-down personal
 
 #### Security
 
-- **User Authentication**: Choose between local username/password authentication,
-  administrator-managed local accounts, or OIDC through an external identity provider.
+- **User Authentication**: Authenticate locally with two-factor authentication (2FA), or bring your own authentication provider with OIDC login.
 
 #### Internationalization
 
