@@ -5,6 +5,8 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Localization;
 using Moq;
+using System.Net;
+using System.Threading.RateLimiting;
 using System.Text.Json;
 
 namespace BudgetBoard.IntegrationTests;
@@ -14,6 +16,7 @@ public sealed class DatabaseOperationLockMiddlewareTests
     [Fact]
     public async Task InvokeAsync_WhenRestoreLockIsUnavailable_ReturnsRetryableServiceUnavailable()
     {
+        using var requestLimiter = CreateRequestConcurrencyLimiter();
         var operationCoordinator = new Mock<IDatabaseOperationCoordinator>();
         operationCoordinator
             .Setup(lockService =>
@@ -39,7 +42,8 @@ public sealed class DatabaseOperationLockMiddlewareTests
                 return Task.CompletedTask;
             },
             operationCoordinator.Object,
-            localizer.Object
+            localizer.Object,
+            requestLimiter
         );
         var context = new DefaultHttpContext();
         context.Request.Path = "/api/accounts";
@@ -60,11 +64,13 @@ public sealed class DatabaseOperationLockMiddlewareTests
     [Fact]
     public async Task InvokeAsync_HealthCheckDoesNotAcquireApplicationLock()
     {
+        using var requestLimiter = CreateRequestConcurrencyLimiter();
         var operationCoordinator = new Mock<IDatabaseOperationCoordinator>();
         var middleware = new DatabaseOperationLockMiddleware(
             _ => Task.CompletedTask,
             operationCoordinator.Object,
-            Mock.Of<IStringLocalizer<ApiResponseStrings>>()
+            Mock.Of<IStringLocalizer<ApiResponseStrings>>(),
+            requestLimiter
         );
         var context = new DefaultHttpContext();
         context.Request.Path = "/health";
@@ -78,5 +84,82 @@ public sealed class DatabaseOperationLockMiddlewareTests
                 ),
             Times.Never
         );
+    }
+
+    [Fact]
+    public async Task InvokeAsync_WhenPerIpConcurrencyLimitIsReached_DoesNotAcquireDatabaseLock()
+    {
+        using var requestLimiter = CreateRequestConcurrencyLimiter(permitLimit: 1);
+        var operationCoordinator = new Mock<IDatabaseOperationCoordinator>();
+        operationCoordinator
+            .Setup(coordinator =>
+                coordinator.TryAcquireApplicationRequestLockAsync(
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync((IAsyncDisposable?)new NoopAsyncDisposable());
+        var nextStarted = new TaskCompletionSource<bool>(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+        var releaseNext = new TaskCompletionSource<bool>(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+        var middleware = new DatabaseOperationLockMiddleware(
+            async _ =>
+            {
+                nextStarted.TrySetResult(true);
+                await releaseNext.Task;
+            },
+            operationCoordinator.Object,
+            Mock.Of<IStringLocalizer<ApiResponseStrings>>(),
+            requestLimiter
+        );
+
+        var firstRequest = middleware.InvokeAsync(CreateRequestContext());
+        await nextStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        var secondContext = CreateRequestContext();
+        await middleware.InvokeAsync(secondContext);
+
+        secondContext.Response.StatusCode.Should().Be(StatusCodes.Status429TooManyRequests);
+        secondContext.Response.Headers.RetryAfter.ToString().Should().Be("1");
+        operationCoordinator.Verify(
+            coordinator =>
+                coordinator.TryAcquireApplicationRequestLockAsync(
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Once
+        );
+
+        releaseNext.TrySetResult(true);
+        await firstRequest;
+    }
+
+    private static PartitionedRateLimiter<HttpContext> CreateRequestConcurrencyLimiter(
+        int permitLimit = 16
+    ) =>
+        PartitionedRateLimiter.Create<HttpContext, string>(context =>
+            RateLimitPartition.GetConcurrencyLimiter(
+                context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                _ => new ConcurrencyLimiterOptions
+                {
+                    PermitLimit = permitLimit,
+                    QueueLimit = 0,
+                    QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                }
+            )
+        );
+
+    private static DefaultHttpContext CreateRequestContext()
+    {
+        var context = new DefaultHttpContext();
+        context.Request.Path = "/api/accounts";
+        context.Connection.RemoteIpAddress = IPAddress.Loopback;
+        return context;
+    }
+
+    private sealed class NoopAsyncDisposable : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 }

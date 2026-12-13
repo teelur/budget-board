@@ -24,6 +24,9 @@ using Serilog;
 using System.Threading.RateLimiting;
 
 const string MyAllowSpecificOrigins = "_myAllowSpecificOrigins";
+const int ApplicationConnectionPoolSize = 80;
+const int OperationLockConnectionPoolSize = 16;
+const int MaxConcurrentRequestsPerIp = 32;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -84,11 +87,18 @@ if (postgresPassword is not null)
     connectionStringBuilder.Password = postgresPassword;
 }
 
-var connectionString = connectionStringBuilder.ConnectionString;
+var applicationConnectionStringBuilder = new NpgsqlConnectionStringBuilder(
+    connectionStringBuilder.ConnectionString
+)
+{
+    MaxPoolSize = ApplicationConnectionPoolSize,
+};
+connectionStringBuilder.ApplicationName = "BudgetBoard operation locks";
+connectionStringBuilder.MaxPoolSize = OperationLockConnectionPoolSize;
 
 builder.Services.AddDbContext<UserDataContext>(o =>
     o.UseNpgsql(
-            connectionString,
+            applicationConnectionStringBuilder.ConnectionString,
             npgsqlOptions =>
                 npgsqlOptions.EnableRetryOnFailure(
                     maxRetryCount: 3,
@@ -177,6 +187,19 @@ builder.Services.AddAuthorization(options =>
         policy => policy.RequireRole(SuperuserConstants.RoleName)
     );
 });
+builder.Services.AddSingleton<PartitionedRateLimiter<HttpContext>>(_ =>
+    PartitionedRateLimiter.Create<HttpContext, string>(context =>
+        RateLimitPartition.GetConcurrencyLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new ConcurrencyLimiterOptions
+            {
+                PermitLimit = MaxConcurrentRequestsPerIp,
+                QueueLimit = 0,
+                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+            }
+        )
+    )
+);
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
