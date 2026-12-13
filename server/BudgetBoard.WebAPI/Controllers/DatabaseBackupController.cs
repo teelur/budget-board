@@ -86,6 +86,17 @@ public sealed class DatabaseBackupController(
         });
     }
 
+    [HttpDelete("{backupId:guid}")]
+    [EnableRateLimiting("superuser-management")]
+    public async Task<IActionResult> Delete(Guid backupId, CancellationToken cancellationToken)
+    {
+        return await ExecuteAsync(async () =>
+        {
+            var deleted = await service.DeleteBackupAsync(backupId, cancellationToken);
+            return deleted ? NoContent() : NotFound();
+        });
+    }
+
     private Guid? GetActorId()
     {
         var actorId = userManager.GetUserId(User);

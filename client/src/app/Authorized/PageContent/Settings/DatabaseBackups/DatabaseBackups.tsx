@@ -15,7 +15,8 @@ import AvailableDatabaseBackups from "./AvailableDatabaseBackups/AvailableDataba
 const DatabaseBackups = (): React.ReactNode => {
   const { t } = useTranslation();
   const backupsQuery = useDatabaseBackupsQuery(true);
-  const { restoreBackup, updateSettings } = useDatabaseBackupMutations();
+  const { deleteBackup, restoreBackup, updateSettings } =
+    useDatabaseBackupMutations();
   const [backupToRestore, setBackupToRestore] =
     React.useState<IDatabaseBackupRunResponse | null>(null);
 
@@ -110,7 +111,10 @@ const DatabaseBackups = (): React.ReactNode => {
           !data.storageAvailable || (isOperationPending && !canRetryRestore)
         }
         isRestorePending={restoreBackup.isPending}
+        isDeleteDisabled={isOperationPending}
+        isDeletePending={deleteBackup.isPending}
         onRestore={setBackupToRestore}
+        onDelete={(backup) => deleteBackup.mutate(backup.id)}
       />
       <DatabaseBackupHistory
         data={data}

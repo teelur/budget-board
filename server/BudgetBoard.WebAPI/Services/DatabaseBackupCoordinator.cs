@@ -270,6 +270,87 @@ public sealed class DatabaseBackupCoordinator(
         );
     }
 
+    public async Task<bool> DeleteBackupAsync(
+        Guid backupId,
+        CancellationToken cancellationToken
+    )
+    {
+        await EnsureStorageAvailableAsync(cancellationToken);
+        await using var operationLockLease =
+            await operationCoordinator.AcquireExclusiveLongRunningOperationLockAsync(
+                cancellationToken
+            );
+        if (await operationCoordinator.ReadMaintenanceMarkerAsync(cancellationToken) is not null)
+        {
+            throw new DatabaseBackupServiceException(
+                "restore_recovery_required",
+                StatusCodes.Status409Conflict
+            );
+        }
+
+        return await catalogStore.UpdateAsync(
+            catalog =>
+            {
+                var backup = catalog.Runs.SingleOrDefault(run =>
+                    run.Id == backupId
+                    && run.Operation == "backup"
+                    && IsCompletedBackup(run)
+                );
+                if (backup is null)
+                {
+                    return false;
+                }
+
+                if (
+                    catalog.Runs.Any(run =>
+                        run.Operation == "restore"
+                        && IsActive(run)
+                        && run.TargetBackupId == backupId
+                    )
+                )
+                {
+                    throw new DatabaseBackupServiceException(
+                        "operation_in_progress",
+                        StatusCodes.Status409Conflict
+                    );
+                }
+
+                if (!IsValidArtifactFileName(backup))
+                {
+                    throw new DatabaseBackupServiceException(
+                        "backup_unavailable",
+                        StatusCodes.Status409Conflict
+                    );
+                }
+
+                try
+                {
+                    File.Delete(GetArtifactPath(backup));
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    throw new DatabaseBackupServiceException(
+                        "storage_permission_denied",
+                        StatusCodes.Status500InternalServerError
+                    );
+                }
+                catch (IOException)
+                {
+                    throw new DatabaseBackupServiceException(
+                        "storage_unavailable",
+                        StatusCodes.Status500InternalServerError
+                    );
+                }
+
+                backup.Status = "deleted";
+                backup.ArtifactFileName = null;
+                backup.Sha256 = null;
+                return true;
+            },
+            cancellationToken
+        );
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var startupRecoveryPending = true;

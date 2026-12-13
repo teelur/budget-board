@@ -22,4 +22,6 @@ public interface IDatabaseBackupService
         string confirmationPhrase,
         CancellationToken cancellationToken
     );
+
+    Task<bool> DeleteBackupAsync(Guid backupId, CancellationToken cancellationToken);
 }

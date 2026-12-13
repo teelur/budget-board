@@ -125,5 +125,21 @@ export const useDatabaseBackupMutations = () => {
     onError: notifyError,
   });
 
-  return { updateSettings, createBackup, restoreBackup };
+  const deleteBackup = useMutation({
+    mutationFn: async (backupId: string) =>
+      await request({
+        url: `/api/admin/database-backups/${backupId}`,
+        method: "DELETE",
+      }),
+    onSuccess: async () => {
+      await invalidateBackups();
+      showNotification({
+        type: NotificationType.Success,
+        message: t("database_backup_deleted"),
+      });
+    },
+    onError: notifyError,
+  });
+
+  return { updateSettings, createBackup, restoreBackup, deleteBackup };
 };

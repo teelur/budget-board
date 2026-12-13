@@ -1,5 +1,12 @@
 import { Group, Stack } from "@mantine/core";
-import { BodyText, Button, Card } from "@teelur/budget-board-ui";
+import {
+  ActionIcon,
+  BodyText,
+  Button,
+  Card,
+  Popover,
+} from "@teelur/budget-board-ui";
+import { Trash2Icon } from "lucide-react";
 import React from "react";
 import { useTranslation } from "react-i18next";
 import type { IDatabaseBackupRunResponse } from "~/models/databaseBackup";
@@ -9,14 +16,20 @@ interface AvailableDatabaseBackupsProps {
   runs: IDatabaseBackupRunResponse[];
   disabled: boolean;
   isRestorePending: boolean;
+  isDeleteDisabled: boolean;
+  isDeletePending: boolean;
   onRestore: (run: IDatabaseBackupRunResponse) => void;
+  onDelete: (run: IDatabaseBackupRunResponse) => void;
 }
 
 const AvailableDatabaseBackups = ({
   runs,
   disabled,
   isRestorePending,
+  isDeleteDisabled,
+  isDeletePending,
   onRestore,
+  onDelete,
 }: AvailableDatabaseBackupsProps): React.ReactNode => {
   const { t } = useTranslation();
   const availableBackups = runs.filter((run) => run.canRestore);
@@ -55,15 +68,46 @@ const AvailableDatabaseBackups = ({
                     </BodyText>
                   )}
                 </Stack>
-                <Button
-                  variant="outline"
-                  color="primary"
-                  size="compact-sm"
-                  disabled={disabled || isRestorePending}
-                  onClick={() => onRestore(backup)}
-                >
-                  {t("database_backup_restore")}
-                </Button>
+                <Group gap="0.5rem" wrap="nowrap">
+                  <Button
+                    variant="outline"
+                    color="primary"
+                    size="compact-sm"
+                    disabled={disabled || isRestorePending}
+                    onClick={() => onRestore(backup)}
+                  >
+                    {t("database_backup_restore")}
+                  </Button>
+                  <Popover>
+                    <Popover.Target>
+                      <ActionIcon
+                        variant="filled"
+                        color="error"
+                        size="compact-sm"
+                        aria-label={t("database_backup_delete")}
+                        disabled={isDeleteDisabled || isDeletePending}
+                      >
+                        <Trash2Icon size="1rem" />
+                      </ActionIcon>
+                    </Popover.Target>
+                    <Popover.Dropdown maw={350}>
+                      <Stack gap={10}>
+                        <BodyText tone="primary" size="xs">
+                          {t("database_backup_delete_warning")}
+                        </BodyText>
+                        <Button
+                          variant="filled"
+                          color="error"
+                          size="xs"
+                          loading={isDeletePending}
+                          onClick={() => onDelete(backup)}
+                        >
+                          {t("database_backup_delete")}
+                        </Button>
+                      </Stack>
+                    </Popover.Dropdown>
+                  </Popover>
+                </Group>
               </Group>
             </Card>
           ))}

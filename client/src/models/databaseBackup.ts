@@ -27,6 +27,7 @@ export interface IDatabaseBackupRunResponse {
     | "running"
     | "completed"
     | "completed_with_retention_warning"
+    | "deleted"
     | "failed"
     | "expired"
     | "recovery_required";
