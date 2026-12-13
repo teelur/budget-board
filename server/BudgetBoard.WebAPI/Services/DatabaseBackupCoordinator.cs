@@ -316,17 +316,27 @@ public sealed class DatabaseBackupCoordinator(
     private async Task QueueScheduledRunIfDueAsync(CancellationToken cancellationToken)
     {
         var now = DateTimeOffset.UtcNow;
-        await catalogStore.UpdateAsync(
+        await catalogStore.UpdateIfChangedAsync(
             catalog =>
             {
                 var settings = catalog.Settings;
                 if (!settings.ScheduleEnabled)
                 {
+                    if (settings.NextScheduledAt is null)
+                    {
+                        return false;
+                    }
+
                     settings.NextScheduledAt = null;
-                    return false;
+                    return true;
                 }
 
-                settings.NextScheduledAt ??= GetNextScheduledAt(now, settings);
+                if (settings.NextScheduledAt is null)
+                {
+                    settings.NextScheduledAt = GetNextScheduledAt(now, settings);
+                    return true;
+                }
+
                 if (settings.NextScheduledAt > now || catalog.Runs.Any(IsActive))
                 {
                     return false;

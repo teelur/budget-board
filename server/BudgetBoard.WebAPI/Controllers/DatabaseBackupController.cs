@@ -15,7 +15,6 @@ namespace BudgetBoard.WebAPI.Controllers;
 [Route("api/admin/database-backups")]
 [AllowDuringDatabaseMaintenance]
 [Authorize(Policy = SuperuserConstants.PolicyName)]
-[EnableRateLimiting("superuser-management")]
 public sealed class DatabaseBackupController(
     IDatabaseBackupService service,
     UserManager<ApplicationUser> userManager,
@@ -23,6 +22,7 @@ public sealed class DatabaseBackupController(
 ) : ControllerBase
 {
     [HttpGet]
+    [EnableRateLimiting("database-backup-read")]
     public async Task<IActionResult> Read(CancellationToken cancellationToken)
     {
         return await ExecuteAsync(
@@ -31,6 +31,7 @@ public sealed class DatabaseBackupController(
     }
 
     [HttpPut("settings")]
+    [EnableRateLimiting("superuser-management")]
     public async Task<IActionResult> UpdateSettings(
         [FromBody] DatabaseBackupSettingsRequest request,
         CancellationToken cancellationToken
@@ -42,6 +43,7 @@ public sealed class DatabaseBackupController(
     }
 
     [HttpPost]
+    [EnableRateLimiting("superuser-management")]
     public async Task<IActionResult> CreateManualBackup(CancellationToken cancellationToken)
     {
         var actorId = GetActorId();
@@ -59,6 +61,7 @@ public sealed class DatabaseBackupController(
     }
 
     [HttpPost("{backupId:guid}/restore")]
+    [EnableRateLimiting("superuser-management")]
     public async Task<IActionResult> Restore(
         Guid backupId,
         [FromBody] DatabaseBackupRestoreRequest request,

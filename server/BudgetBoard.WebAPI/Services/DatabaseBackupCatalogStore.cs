@@ -45,6 +45,24 @@ public sealed class DatabaseBackupCatalogStore(DatabaseBackupOptions options)
         return result;
     }
 
+    public async Task<bool> UpdateIfChangedAsync(
+        Func<DatabaseBackupCatalog, bool> updateIfChanged,
+        CancellationToken cancellationToken
+    )
+    {
+        ArgumentNullException.ThrowIfNull(updateIfChanged);
+        await using var catalogLock = await AcquireLockLeaseAsync(cancellationToken);
+        var catalog = await ReadUnlockedAsync(cancellationToken);
+        if (!updateIfChanged(catalog))
+        {
+            return false;
+        }
+
+        catalog.UpdatedAt = DateTimeOffset.UtcNow;
+        await WriteUnlockedAsync(catalog, cancellationToken);
+        return true;
+    }
+
     public async Task WriteMaintenanceMarkerAsync(
         DatabaseBackupMaintenanceMarker marker,
         CancellationToken cancellationToken

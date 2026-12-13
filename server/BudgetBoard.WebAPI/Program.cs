@@ -211,6 +211,22 @@ builder.Services.AddRateLimiter(options =>
             )
     );
     options.AddPolicy(
+        "database-backup-read",
+        context =>
+            RateLimitPartition.GetFixedWindowLimiter(
+                context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
+                    ?? context.Connection.RemoteIpAddress?.ToString()
+                    ?? "unknown",
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 120,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0,
+                    AutoReplenishment = true,
+                }
+            )
+    );
+    options.AddPolicy(
         "notification-test",
         context =>
             RateLimitPartition.GetFixedWindowLimiter(
