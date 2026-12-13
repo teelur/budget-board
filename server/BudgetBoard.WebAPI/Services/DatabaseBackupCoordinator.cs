@@ -9,6 +9,7 @@ using BudgetBoard.WebAPI.Resources;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Localization;
+using Npgsql;
 
 namespace BudgetBoard.WebAPI.Services;
 
@@ -450,9 +451,12 @@ public sealed class DatabaseBackupCoordinator(
             {
                 var failureCode = GetFailureCode(exception);
                 logger.LogError(
-                    "Database backup run {RunId} failed ({ExceptionType})",
+                    "Database backup run {RunId} failed ({ExceptionType}, {FailureCode}); PostgreSQL SQLSTATE: {PostgresSqlState}; affected entities: {AffectedEntities}",
                     run.Id,
-                    exception.GetType().Name
+                    exception.GetType().Name,
+                    failureCode,
+                    GetPostgresSqlState(exception),
+                    GetConcurrencyAffectedEntities(exception)
                 );
                 var failureStatus = exception is DatabaseBackupServiceException
                 {
@@ -480,7 +484,7 @@ public sealed class DatabaseBackupCoordinator(
         }
     }
 
-    private async Task CreateBackupArtifactAsync(
+    private async Task<DatabaseBackupRunData> CreateBackupArtifactAsync(
         DatabaseBackupRunData run,
         CancellationToken cancellationToken
     )
@@ -504,7 +508,7 @@ public sealed class DatabaseBackupCoordinator(
             var hash = await GetSha256Async(temporaryPath, cancellationToken);
             File.Move(temporaryPath, finalPath, overwrite: false);
             finalArtifactCreated = true;
-            await catalogStore.UpdateAsync(
+            var completedRun = await catalogStore.UpdateAsync(
                 catalog =>
                 {
                     var storedRun = catalog.Runs.Single(item => item.Id == run.Id);
@@ -514,10 +518,11 @@ public sealed class DatabaseBackupCoordinator(
                     storedRun.AppliedMigrations = appliedMigrations;
                     storedRun.Status = "completed";
                     storedRun.CompletedAt = DateTimeOffset.UtcNow;
-                    return true;
+                    return storedRun;
                 },
                 cancellationToken
             );
+            return completedRun;
         }
         catch
         {
@@ -531,7 +536,7 @@ public sealed class DatabaseBackupCoordinator(
         }
     }
 
-    private async Task RestoreBackupAsync(
+    internal async Task RestoreBackupAsync(
         DatabaseBackupRunData restoreRun,
         CancellationToken cancellationToken
     )
@@ -569,7 +574,7 @@ public sealed class DatabaseBackupCoordinator(
             );
             try
             {
-                await CreateBackupArtifactAsync(safetyBackup, cancellationToken);
+                safetyBackup = await CreateBackupArtifactAsync(safetyBackup, cancellationToken);
             }
             catch (Exception exception)
             {
@@ -605,32 +610,49 @@ public sealed class DatabaseBackupCoordinator(
             );
         }
 
+        var restorePhase = "restore_backup";
         try
         {
             await backupProcess.RestoreBackupAsync(targetPath, cancellationToken);
+            restorePhase = "apply_migrations";
             await ApplyDatabaseMigrationsAsync(cancellationToken);
+            restorePhase = "validate_database";
             await EnsureDatabaseIsUsableAsync(cancellationToken);
+            restorePhase = "invalidate_sessions";
             await InvalidateUserSessionsAsync(cancellationToken);
+            restorePhase = "mark_restore_completed";
             await MarkRunCompletedAsync(restoreRun.Id, cancellationToken);
+            restorePhase = "clear_maintenance_marker";
             await operationCoordinator.ClearMaintenanceMarkerAsync(cancellationToken);
+            restorePhase = "mark_recovered_runs";
             await MarkRecoveredRestoreRunsAsync(restoreRun.Id, cancellationToken);
         }
         catch (Exception restoreException)
         {
             logger.LogError(
-                "Database restore run {RunId} failed ({ExceptionType})",
+                "Database restore run {RunId} failed during {Phase} ({ExceptionType}, {FailureCode}); PostgreSQL SQLSTATE: {PostgresSqlState}; affected entities: {AffectedEntities}",
                 restoreRun.Id,
-                restoreException.GetType().Name
+                restorePhase,
+                restoreException.GetType().Name,
+                GetFailureCode(restoreException),
+                GetPostgresSqlState(restoreException),
+                GetConcurrencyAffectedEntities(restoreException)
             );
 
+            var recoveryPhase = "verify_safety_backup";
             try
             {
                 var safetyPath = GetArtifactPath(safetyBackup);
                 await VerifyArtifactAsync(safetyBackup, safetyPath, CancellationToken.None);
+                recoveryPhase = "restore_safety_backup";
                 await backupProcess.RestoreBackupAsync(safetyPath, CancellationToken.None);
+                recoveryPhase = "validate_recovered_database";
                 await EnsureDatabaseIsUsableAsync(CancellationToken.None);
+                recoveryPhase = "invalidate_recovered_sessions";
                 await InvalidateUserSessionsAsync(CancellationToken.None);
+                recoveryPhase = "clear_maintenance_marker";
                 await operationCoordinator.ClearMaintenanceMarkerAsync(CancellationToken.None);
+                recoveryPhase = "mark_recovered_runs";
                 await MarkRecoveredRestoreRunsAsync(restoreRun.Id, CancellationToken.None);
                 throw new DatabaseBackupServiceException(
                     "restore_failed_recovered",
@@ -645,9 +667,13 @@ public sealed class DatabaseBackupCoordinator(
             catch (Exception recoveryException)
             {
                 logger.LogCritical(
-                    "Database restore recovery for run {RunId} failed ({ExceptionType})",
+                    "Database restore recovery for run {RunId} failed during {Phase} ({ExceptionType}, {FailureCode}); PostgreSQL SQLSTATE: {PostgresSqlState}; affected entities: {AffectedEntities}",
                     restoreRun.Id,
-                    recoveryException.GetType().Name
+                    recoveryPhase,
+                    recoveryException.GetType().Name,
+                    GetFailureCode(recoveryException),
+                    GetPostgresSqlState(recoveryException),
+                    GetConcurrencyAffectedEntities(recoveryException)
                 );
                 throw new DatabaseBackupServiceException(
                     "restore_recovery_required",
@@ -704,15 +730,22 @@ public sealed class DatabaseBackupCoordinator(
             return;
         }
 
+        var recoveryPhase = "verify_safety_backup";
         try
         {
             var safetyPath = GetArtifactPath(safetyBackup);
             await VerifyArtifactAsync(safetyBackup, safetyPath, cancellationToken);
+            recoveryPhase = "restore_safety_backup";
             await backupProcess.RestoreBackupAsync(safetyPath, cancellationToken);
+            recoveryPhase = "validate_recovered_database";
             await EnsureDatabaseIsUsableAsync(cancellationToken);
+            recoveryPhase = "invalidate_recovered_sessions";
             await InvalidateUserSessionsAsync(cancellationToken);
+            recoveryPhase = "clear_maintenance_marker";
             await operationCoordinator.ClearMaintenanceMarkerAsync(cancellationToken);
+            recoveryPhase = "mark_recovered_runs";
             await MarkRecoveredRestoreRunsAsync(marker.RestoreRunId, cancellationToken);
+            recoveryPhase = "mark_interrupted_run_failed";
             await MarkRunFailedAsync(
                 marker.RestoreRunId,
                 "restore_interrupted_recovered",
@@ -724,8 +757,13 @@ public sealed class DatabaseBackupCoordinator(
         catch (Exception exception)
         {
             logger.LogCritical(
-                "Interrupted database restore recovery failed ({ExceptionType})",
-                exception.GetType().Name
+                "Interrupted database restore recovery for run {RunId} failed during {Phase} ({ExceptionType}, {FailureCode}); PostgreSQL SQLSTATE: {PostgresSqlState}; affected entities: {AffectedEntities}",
+                marker.RestoreRunId,
+                recoveryPhase,
+                exception.GetType().Name,
+                GetFailureCode(exception),
+                GetPostgresSqlState(exception),
+                GetConcurrencyAffectedEntities(exception)
             );
             await MarkRunFailedAsync(
                 marker.RestoreRunId,
@@ -1192,11 +1230,42 @@ public sealed class DatabaseBackupCoordinator(
         exception switch
         {
             PostgresBackupCommandException commandException => commandException.FailureCode,
+            DbUpdateConcurrencyException => "database_concurrency_conflict",
+            PostgresException postgresException => postgresException.SqlState,
             UnauthorizedAccessException => "storage_permission_denied",
             IOException => "storage_unavailable",
             DatabaseBackupServiceException serviceException => serviceException.Code,
             _ => "operation_failed",
         };
+
+    private static string? GetPostgresSqlState(Exception exception)
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is PostgresException postgresException)
+            {
+                return postgresException.SqlState;
+            }
+        }
+
+        return null;
+    }
+
+    private static string? GetConcurrencyAffectedEntities(Exception exception)
+    {
+        if (exception is not DbUpdateConcurrencyException concurrencyException)
+        {
+            return null;
+        }
+
+        return string.Join(
+            ", ",
+            concurrencyException.Entries
+                .Select(entry => $"{entry.Metadata.ClrType.Name}:{entry.State}")
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(entity => entity, StringComparer.Ordinal)
+        );
+    }
 
     private static DateTimeOffset GetNextScheduledAt(
         DateTimeOffset now,

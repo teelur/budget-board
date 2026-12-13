@@ -1,5 +1,4 @@
 using BudgetBoard.Database.Data;
-using BudgetBoard.Database.Models;
 using Microsoft.EntityFrameworkCore;
 
 namespace BudgetBoard.WebAPI.Services;
@@ -8,29 +7,11 @@ public sealed class DatabaseRestoreSessionInvalidator(UserDataContext userDataCo
 {
     public async Task InvalidateAllAsync(CancellationToken cancellationToken)
     {
-        var userIds = await userDataContext.Users
-            .Select(user => user.Id)
-            .ToListAsync(cancellationToken);
-
-        foreach (var userId in userIds)
+        var users = await userDataContext.Users.ToListAsync(cancellationToken);
+        foreach (var user in users)
         {
-            var trackedUser = userDataContext.Users.Local.FirstOrDefault(user =>
-                user.Id == userId
-            );
-            if (trackedUser is not null)
-            {
-                trackedUser.SecurityStamp = Guid.NewGuid().ToString();
-                continue;
-            }
-
-            var user = new ApplicationUser
-            {
-                Id = userId,
-                SecurityStamp = Guid.NewGuid().ToString(),
-            };
-            userDataContext.Users.Attach(user);
-            userDataContext.Entry(user).Property(existingUser => existingUser.SecurityStamp).IsModified =
-                true;
+            user.SecurityStamp = Guid.NewGuid().ToString();
+            user.ConcurrencyStamp = Guid.NewGuid().ToString();
         }
 
         await userDataContext.SaveChangesAsync(cancellationToken);
