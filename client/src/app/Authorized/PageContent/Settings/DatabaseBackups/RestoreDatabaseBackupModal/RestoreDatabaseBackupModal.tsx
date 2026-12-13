@@ -1,9 +1,17 @@
 import { Stack } from "@mantine/core";
-import { Button, Modal, TextInput } from "@teelur/budget-board-ui";
+import {
+  Alert,
+  BodyText,
+  Button,
+  Modal,
+  TextInput,
+} from "@teelur/budget-board-ui";
+import { TriangleAlertIcon } from "lucide-react";
 import { useField } from "@mantine/form";
 import React from "react";
 import { useTranslation } from "react-i18next";
 import type { IDatabaseBackupRunResponse } from "~/models/databaseBackup";
+import { useLocale } from "~/providers/LocaleProvider/LocaleProvider";
 
 interface RestoreDatabaseBackupModalProps {
   backup: IDatabaseBackupRunResponse;
@@ -19,6 +27,7 @@ const RestoreDatabaseBackupModal = ({
   onConfirm,
 }: RestoreDatabaseBackupModalProps): React.ReactNode => {
   const { t } = useTranslation();
+  const { dayjs, dateFormat } = useLocale();
   const confirmationPhrase = useField<string>({ initialValue: "" });
 
   return (
@@ -27,13 +36,25 @@ const RestoreDatabaseBackupModal = ({
       onClose={onClose}
       title={t("database_backup_restore_confirm_title")}
     >
-      <Stack gap="sm">
-        <div>
+      <Stack gap="0.25rem">
+        <BodyText tone="primary" size="sm">
           {t("database_backup_restore_confirm_message", {
-            createdAt: new Date(backup.createdAt).toLocaleString(),
+            createdAt: dayjs(backup.createdAt).format(`${dateFormat} LT`),
           })}
-        </div>
-        <div>{t("database_backup_restore_confirm_warning")}</div>
+        </BodyText>
+        <BodyText tone="secondary" size="sm">
+          {t("database_backup_restore_confirm_warning")}
+        </BodyText>
+        {backup.isSchemaOlder && (
+          <Alert
+            color="warning"
+            variant="light"
+            icon={<TriangleAlertIcon size="1rem" />}
+            title={t("database_backup_restore_older_schema_title")}
+          >
+            {t("database_backup_restore_older_schema_warning")}
+          </Alert>
+        )}
         <TextInput
           label={t("database_backup_restore_confirmation")}
           description={t("database_backup_restore_confirmation_description")}
