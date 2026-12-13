@@ -177,6 +177,145 @@ public class DatabaseBackupCatalogStoreTests
         }
     }
 
+    [Fact]
+    public async Task ReadAsync_WhenCatalogLockRemainsHeld_ThrowsAfterConfiguredTimeout()
+    {
+        var directory = Path.Combine(
+            Path.GetTempPath(),
+            $"budget-board-backups-{Guid.NewGuid():N}"
+        );
+
+        try
+        {
+            Directory.CreateDirectory(directory);
+            var lockPath = Path.Combine(directory, "catalog.lock");
+            using var heldLock = new FileStream(
+                lockPath,
+                FileMode.OpenOrCreate,
+                FileAccess.ReadWrite,
+                FileShare.None
+            );
+            var store = new DatabaseBackupCatalogStore(
+                new DatabaseBackupOptions
+                {
+                    DirectoryPath = directory,
+                    CatalogLockTimeout = TimeSpan.FromMilliseconds(150),
+                }
+            );
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+
+            var exception = await Assert.ThrowsAsync<IOException>(async () =>
+                await store.ReadAsync(timeout.Token)
+            );
+
+            exception.Message.Should().Contain("Timed out");
+            heldLock.Dispose();
+            (await store.ReadAsync(CancellationToken.None)).Should().NotBeNull();
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task ReadAsync_WhenCatalogLockIsReleased_CompletesWaitingRead()
+    {
+        var directory = Path.Combine(
+            Path.GetTempPath(),
+            $"budget-board-backups-{Guid.NewGuid():N}"
+        );
+
+        try
+        {
+            Directory.CreateDirectory(directory);
+            var lockPath = Path.Combine(directory, "catalog.lock");
+            using var heldLock = new FileStream(
+                lockPath,
+                FileMode.OpenOrCreate,
+                FileAccess.ReadWrite,
+                FileShare.None
+            );
+            var store = new DatabaseBackupCatalogStore(
+                new DatabaseBackupOptions
+                {
+                    DirectoryPath = directory,
+                    CatalogLockTimeout = TimeSpan.FromSeconds(2),
+                }
+            );
+
+            var read = store.ReadAsync(CancellationToken.None);
+            await Task.Delay(TimeSpan.FromMilliseconds(100));
+            heldLock.Dispose();
+
+            (await read.WaitAsync(TimeSpan.FromSeconds(2))).Should().NotBeNull();
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void FindVolumeRootForPath_UsesMostSpecificContainingMount()
+    {
+        var mount = Path.Combine(Path.GetTempPath(), "budget-board-nas");
+        var path = Path.Combine(mount, "backups");
+        var root = Path.GetPathRoot(path)!;
+
+        var volumeRoot = DatabaseBackupCatalogStore.FindVolumeRootForPath(
+            path,
+            [root, mount]
+        );
+
+        volumeRoot.Should().Be(Path.GetFullPath(mount));
+    }
+
+    [Fact]
+    public void FindVolumeRootForPath_DoesNotMatchSiblingMountPrefix()
+    {
+        var mount = Path.Combine(Path.GetTempPath(), "budget-board-nas");
+        var siblingPath = Path.Combine(Path.GetTempPath(), "budget-board-nas-backups");
+        var root = Path.GetPathRoot(siblingPath)!;
+
+        var volumeRoot = DatabaseBackupCatalogStore.FindVolumeRootForPath(
+            siblingPath,
+            [root, mount]
+        );
+
+        volumeRoot.Should().Be(Path.GetFullPath(root));
+    }
+
+    [Fact]
+    public void MaintenanceMarkerExists_WhenMarkerPathIsDirectory_FailsClosed()
+    {
+        var directory = Path.Combine(
+            Path.GetTempPath(),
+            $"budget-board-backups-{Guid.NewGuid():N}"
+        );
+
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(directory, "maintenance.json"));
+            var store = CreateStore(directory);
+
+            store.MaintenanceMarkerExists.Should().BeTrue();
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
     private static DatabaseBackupCatalogStore CreateStore(string directory) =>
         new(new DatabaseBackupOptions { DirectoryPath = directory });
 }

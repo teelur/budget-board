@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using BudgetBoard.WebAPI.Models;
@@ -19,11 +20,12 @@ public sealed class DatabaseBackupCatalogStore(DatabaseBackupOptions options)
         options.DirectoryPath,
         "maintenance.json"
     );
+    private readonly TimeSpan _catalogLockTimeout = options.CatalogLockTimeout;
     private readonly SemaphoreSlim _processLock = new(1, 1);
 
     public string DirectoryPath { get; } = options.DirectoryPath;
 
-    public bool MaintenanceMarkerExists => File.Exists(_maintenancePath);
+    public bool MaintenanceMarkerExists => PathExists(_maintenancePath);
 
     public async Task<DatabaseBackupCatalog> ReadAsync(CancellationToken cancellationToken)
     {
@@ -136,7 +138,7 @@ public sealed class DatabaseBackupCatalogStore(DatabaseBackupOptions options)
     public async Task ClearMaintenanceMarkerAsync(CancellationToken cancellationToken)
     {
         await using var catalogLock = await AcquireLockLeaseAsync(cancellationToken);
-        if (File.Exists(_maintenancePath))
+        if (PathExists(_maintenancePath))
         {
             File.Delete(_maintenancePath);
         }
@@ -146,7 +148,7 @@ public sealed class DatabaseBackupCatalogStore(DatabaseBackupOptions options)
         CancellationToken cancellationToken
     )
     {
-        if (!File.Exists(_maintenancePath))
+        if (!PathExists(_maintenancePath))
         {
             return null;
         }
@@ -174,8 +176,13 @@ public sealed class DatabaseBackupCatalogStore(DatabaseBackupOptions options)
             }
             File.Delete(probePath);
 
-            var root = Path.GetPathRoot(Path.GetFullPath(DirectoryPath));
-            long? freeSpace = root is null ? null : new DriveInfo(root).AvailableFreeSpace;
+            var volumeRoot = FindVolumeRootForPath(
+                DirectoryPath,
+                DriveInfo.GetDrives().Select(drive => drive.Name)
+            );
+            long? freeSpace = volumeRoot is null
+                ? null
+                : new DriveInfo(volumeRoot).AvailableFreeSpace;
             return (true, null, freeSpace);
         }
         catch (OperationCanceledException)
@@ -196,12 +203,64 @@ public sealed class DatabaseBackupCatalogStore(DatabaseBackupOptions options)
         }
     }
 
+    internal static string? FindVolumeRootForPath(string path, IEnumerable<string> volumeRoots)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        ArgumentNullException.ThrowIfNull(volumeRoots);
+
+        var fullPath = Path.GetFullPath(path);
+        var comparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+
+        return volumeRoots
+            .Select(root => Path.GetFullPath(root))
+            .Where(root => IsPathWithinRoot(fullPath, root, comparison))
+            .OrderByDescending(root => Path.TrimEndingDirectorySeparator(root).Length)
+            .FirstOrDefault();
+    }
+
+    internal static bool PathExists(string path)
+    {
+        try
+        {
+            _ = File.GetAttributes(path);
+            return true;
+        }
+        catch (FileNotFoundException)
+        {
+            return false;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsPathWithinRoot(
+        string path,
+        string root,
+        StringComparison comparison
+    )
+    {
+        var relativePath = Path.GetRelativePath(root, path);
+        if (relativePath == ".")
+        {
+            return true;
+        }
+
+        return !Path.IsPathRooted(relativePath)
+            && !relativePath.Equals("..", comparison)
+            && !relativePath.StartsWith($"..{Path.DirectorySeparatorChar}", comparison)
+            && !relativePath.StartsWith($"..{Path.AltDirectorySeparatorChar}", comparison);
+    }
+
     private async Task<DatabaseBackupCatalog> ReadUnlockedAsync(
         CancellationToken cancellationToken
     )
     {
         Directory.CreateDirectory(DirectoryPath);
-        if (!File.Exists(_catalogPath))
+        if (!PathExists(_catalogPath))
         {
             return new DatabaseBackupCatalog { Version = CurrentCatalogVersion };
         }
@@ -281,7 +340,7 @@ public sealed class DatabaseBackupCatalogStore(DatabaseBackupOptions options)
 
     private void DeleteTemporaryFile(string path)
     {
-        if (File.Exists(path))
+        if (PathExists(path))
         {
             File.Delete(path);
         }
@@ -311,6 +370,7 @@ public sealed class DatabaseBackupCatalogStore(DatabaseBackupOptions options)
         try
         {
             Directory.CreateDirectory(DirectoryPath);
+            var lockWaitStarted = Stopwatch.GetTimestamp();
             while (true)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -318,9 +378,21 @@ public sealed class DatabaseBackupCatalogStore(DatabaseBackupOptions options)
                 {
                     return CreateLockFile();
                 }
-                catch (IOException)
+                catch (IOException exception)
                 {
-                    await Task.Delay(TimeSpan.FromMilliseconds(50), cancellationToken);
+                    var remaining = _catalogLockTimeout - Stopwatch.GetElapsedTime(lockWaitStarted);
+                    if (remaining <= TimeSpan.Zero)
+                    {
+                        throw new IOException(
+                            "Timed out waiting for the database backup catalog lock.",
+                            exception
+                        );
+                    }
+
+                    var retryDelay = remaining < TimeSpan.FromMilliseconds(50)
+                        ? remaining
+                        : TimeSpan.FromMilliseconds(50);
+                    await Task.Delay(retryDelay, cancellationToken);
                 }
             }
         }

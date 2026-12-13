@@ -9,14 +9,19 @@ export const useDatabaseBackupsQuery = (enabled: boolean) => {
   return useQuery({
     queryKey: [databaseBackupsQueryKey],
     enabled,
-    queryFn: async (): Promise<IDatabaseBackupsResponse> => {
+    queryFn: async ({ signal }): Promise<IDatabaseBackupsResponse> => {
       const response = await request({
         url: "/api/admin/database-backups",
         method: "GET",
+        signal,
+        timeout: 10_000,
       });
       return response.data as IDatabaseBackupsResponse;
     },
+    retry: false,
     refetchInterval: (query) =>
-      query.state.data?.hasActiveOperation ? 2000 : false,
+      query.state.status !== "error" && query.state.data?.hasActiveOperation
+        ? 2000
+        : false,
   });
 };

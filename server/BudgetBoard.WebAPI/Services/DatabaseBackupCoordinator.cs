@@ -34,7 +34,7 @@ public sealed class DatabaseBackupCoordinator(
                 storage.ErrorCode,
                 null,
                 false,
-                operationCoordinator.MaintenanceMarkerExists,
+                GetMaintenanceMarkerStateForResponse(),
                 []
             );
         }
@@ -56,7 +56,7 @@ public sealed class DatabaseBackupCoordinator(
                 "catalog_unavailable",
                 storage.FreeSpaceBytes,
                 false,
-                operationCoordinator.MaintenanceMarkerExists,
+                GetMaintenanceMarkerStateForResponse(),
                 []
             );
         }
@@ -72,7 +72,7 @@ public sealed class DatabaseBackupCoordinator(
             null,
             storage.FreeSpaceBytes,
             catalog.Runs.Any(IsActive),
-            operationCoordinator.MaintenanceMarkerExists,
+            GetMaintenanceMarkerStateForResponse(),
             runs
         );
     }
@@ -300,16 +300,36 @@ public sealed class DatabaseBackupCoordinator(
                 {
                     logger.LogError(
                         exception,
-                        "Database backup worker startup recovery failed; retrying"
+                        "Database backup worker recovery failed; retrying"
                     );
                 }
                 else
                 {
-                    logger.LogError(exception, "Database backup worker iteration failed");
+                    logger.LogError(
+                        exception,
+                        "Database backup worker iteration failed; recovery will be retried"
+                    );
                 }
 
+                startupRecoveryPending = true;
                 await Task.Delay(WorkerDelay, stoppingToken);
             }
+        }
+    }
+
+    private bool GetMaintenanceMarkerStateForResponse()
+    {
+        try
+        {
+            return operationCoordinator.MaintenanceMarkerExists;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning(
+                "Database backup maintenance state could not be read ({ExceptionType})",
+                exception.GetType().Name
+            );
+            return true;
         }
     }
 
@@ -842,7 +862,7 @@ public sealed class DatabaseBackupCoordinator(
         CancellationToken cancellationToken
     )
     {
-        if (!File.Exists(path) || string.IsNullOrWhiteSpace(run.Sha256))
+        if (!DatabaseBackupCatalogStore.PathExists(path) || string.IsNullOrWhiteSpace(run.Sha256))
         {
             throw new DatabaseBackupServiceException(
                 "backup_unavailable",
@@ -1054,7 +1074,7 @@ public sealed class DatabaseBackupCoordinator(
 
     private static void DeleteFileIfExists(string path)
     {
-        if (File.Exists(path))
+        if (DatabaseBackupCatalogStore.PathExists(path))
         {
             File.Delete(path);
         }
@@ -1125,7 +1145,7 @@ public sealed class DatabaseBackupCoordinator(
         var canRestore = run.Operation == "backup"
             && IsCompletedBackup(run)
             && IsValidArtifactFileName(run)
-            && File.Exists(GetArtifactPath(run));
+            && DatabaseBackupCatalogStore.PathExists(GetArtifactPath(run));
         var isSchemaOlder = run.Operation == "backup"
             && IsSchemaOlder(run.AppliedMigrations, availableMigrations);
         return new DatabaseBackupRunResponse(

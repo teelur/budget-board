@@ -1,5 +1,6 @@
 import { Stack } from "@mantine/core";
 import { Alert, BodyText, Skeleton } from "@teelur/budget-board-ui";
+import { isAxiosError } from "axios";
 import { TriangleAlertIcon } from "lucide-react";
 import React from "react";
 import { useTranslation } from "react-i18next";
@@ -23,6 +24,22 @@ const DatabaseBackups = (): React.ReactNode => {
   }
 
   if (backupsQuery.isError || !backupsQuery.data) {
+    if (
+      isAxiosError(backupsQuery.error) &&
+      ["ECONNABORTED", "ETIMEDOUT"].includes(backupsQuery.error.code ?? "")
+    ) {
+      return (
+        <Alert
+          color="error"
+          variant="light"
+          icon={<TriangleAlertIcon size="1rem" />}
+          title={t("database_backup_storage_unavailable")}
+        >
+          {t("database_backup_storage_check_timeout")}
+        </Alert>
+      );
+    }
+
     if (
       backupsQuery.error &&
       typeof backupsQuery.error === "object" &&

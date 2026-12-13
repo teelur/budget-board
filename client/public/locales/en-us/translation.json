@@ -321,6 +321,7 @@
   "database_backup_status_queued": "Queued",
   "database_backup_status_recovery_required": "Recovery required",
   "database_backup_status_running": "Running",
+  "database_backup_storage_check_timeout": "The backup information request timed out. The backup storage or server may be unresponsive. Check the storage mount and try again.",
   "database_backup_storage_error_catalog_unavailable": "The backup catalog could not be read.",
   "database_backup_storage_error_storage_permission_denied": "The backup directory is not writable.",
   "database_backup_storage_error_storage_unavailable": "The backup directory is unavailable.",
