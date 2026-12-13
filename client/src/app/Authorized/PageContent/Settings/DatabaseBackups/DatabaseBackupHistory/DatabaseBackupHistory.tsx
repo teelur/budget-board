@@ -5,26 +5,17 @@ import { useTranslation } from "react-i18next";
 import DatabaseBackupRuns, {
   formatBytes,
 } from "./DatabaseBackupRuns/DatabaseBackupRuns";
-import {
-  IDatabaseBackupRunResponse,
-  IDatabaseBackupsResponse,
-} from "~/models/databaseBackup";
+import { IDatabaseBackupsResponse } from "~/models/databaseBackup";
 import { useDatabaseBackupMutations } from "~/hooks/mutations/useDatabaseBackupMutations";
 
 interface IDatabaseBackupHistoryProps {
   data: IDatabaseBackupsResponse;
   isOperationPending: boolean;
-  canRetryRestore: boolean;
-  isRestorePending: boolean;
-  setBackupToRestore: (run: IDatabaseBackupRunResponse) => void;
 }
 
 const DatabaseBackupHistory = ({
   data,
   isOperationPending,
-  canRetryRestore,
-  isRestorePending,
-  setBackupToRestore,
 }: IDatabaseBackupHistoryProps) => {
   const { t } = useTranslation();
   const { createBackup } = useDatabaseBackupMutations();
@@ -56,14 +47,7 @@ const DatabaseBackupHistory = ({
           </BodyText>
         )}
       </Stack>
-      <DatabaseBackupRuns
-        runs={data.runs}
-        disabled={
-          !data.storageAvailable || (isOperationPending && !canRetryRestore)
-        }
-        isRestorePending={isRestorePending}
-        onRestore={setBackupToRestore}
-      />
+      <DatabaseBackupRuns runs={data.runs} />
     </Stack>
   );
 };

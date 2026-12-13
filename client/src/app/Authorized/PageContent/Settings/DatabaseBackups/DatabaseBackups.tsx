@@ -9,6 +9,7 @@ import { useDatabaseBackupsQuery } from "~/hooks/queries/useDatabaseBackupsQuery
 import type { IDatabaseBackupRunResponse } from "~/models/databaseBackup";
 import DatabaseBackupSettings from "./DatabaseBackupSettings/DatabaseBackupSettings";
 import DatabaseBackupHistory from "./DatabaseBackupHistory/DatabaseBackupHistory";
+import AvailableDatabaseBackups from "./AvailableDatabaseBackups/AvailableDatabaseBackups";
 
 const DatabaseBackups = (): React.ReactNode => {
   const { t } = useTranslation();
@@ -86,12 +87,17 @@ const DatabaseBackups = (): React.ReactNode => {
         isUpdateSettingsPending={updateSettings.isPending}
         saveSettings={updateSettings.mutate}
       />
+      <AvailableDatabaseBackups
+        runs={data.runs}
+        disabled={
+          !data.storageAvailable || (isOperationPending && !canRetryRestore)
+        }
+        isRestorePending={restoreBackup.isPending}
+        onRestore={setBackupToRestore}
+      />
       <DatabaseBackupHistory
         data={data}
         isOperationPending={isOperationPending}
-        canRetryRestore={canRetryRestore}
-        isRestorePending={restoreBackup.isPending}
-        setBackupToRestore={setBackupToRestore}
       />
       {backupToRestore && (
         <RestoreDatabaseBackupModal

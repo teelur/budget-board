@@ -1,14 +1,11 @@
 import { Group, Stack } from "@mantine/core";
-import { Badge, BodyText, Button, Card } from "@teelur/budget-board-ui";
+import { Badge, BodyText, Card } from "@teelur/budget-board-ui";
 import React from "react";
 import { useTranslation } from "react-i18next";
 import type { IDatabaseBackupRunResponse } from "~/models/databaseBackup";
 
 interface DatabaseBackupRunsProps {
   runs: IDatabaseBackupRunResponse[];
-  disabled: boolean;
-  isRestorePending: boolean;
-  onRestore: (run: IDatabaseBackupRunResponse) => void;
 }
 
 const failureMessageKeys: Record<string, string> = {
@@ -46,9 +43,6 @@ const formatElapsedSeconds = (startedAt: string, completedAt: string): string =>
 
 const DatabaseBackupRuns = ({
   runs,
-  disabled,
-  isRestorePending,
-  onRestore,
 }: DatabaseBackupRunsProps): React.ReactNode => {
   const { t } = useTranslation();
 
@@ -142,17 +136,6 @@ const DatabaseBackupRuns = ({
                 </BodyText>
               )}
             </Stack>
-            {run.canRestore && (
-              <Button
-                variant="outline"
-                color="primary"
-                size="compact-sm"
-                disabled={disabled || isRestorePending}
-                onClick={() => onRestore(run)}
-              >
-                {t("database_backup_restore")}
-              </Button>
-            )}
           </Group>
         </Card>
       ))}
