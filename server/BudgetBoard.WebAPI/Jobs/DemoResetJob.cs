@@ -21,13 +21,9 @@ public class DemoResetJob(
     )
     {
         await using var operationLockLease =
-            await _operationCoordinator.AcquireLongRunningOperationIfAvailableAsync(
+            await _operationCoordinator.AcquireExclusiveDatabaseOperationLocksAsync(
             cancellationToken
         );
-        if (operationLockLease is null)
-        {
-            return;
-        }
 
         _logger.LogInformation("Demo reset job starting nightly database reset…");
         try
