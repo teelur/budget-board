@@ -22,6 +22,7 @@ interface TransactionCardsProps {
   selectedIds: Set<string>;
   onToggleSelect: (id: string) => void;
   isViewUpdatePending: boolean;
+  expandOnHover?: boolean;
 }
 
 const TransactionCards = (props: TransactionCardsProps): React.ReactNode => {
@@ -94,6 +95,7 @@ const TransactionCards = (props: TransactionCardsProps): React.ReactNode => {
                         categories={allTransactionCategories}
                         selectedIds={props.selectedIds}
                         onToggleSelect={props.onToggleSelect}
+                        expandOnHover={props.expandOnHover}
                       />
                     ) : (
                       <TransactionCard
@@ -101,6 +103,7 @@ const TransactionCards = (props: TransactionCardsProps): React.ReactNode => {
                         categories={allTransactionCategories}
                         selected={props.selectedIds.has(transaction.id)}
                         onToggleSelect={props.onToggleSelect}
+                        expandOnHover={props.expandOnHover}
                       />
                     )}
                   </div>

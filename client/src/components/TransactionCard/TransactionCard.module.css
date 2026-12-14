@@ -9,6 +9,8 @@
 }
 
 .selectionGroup:hover .checkboxWrapper,
+.selectionGroup:focus-within .checkboxWrapper,
+.selectionGroup[data-show-checkbox="true"] .checkboxWrapper,
 .selectionGroup[data-selected="true"] .checkboxWrapper {
   opacity: 1;
 }
