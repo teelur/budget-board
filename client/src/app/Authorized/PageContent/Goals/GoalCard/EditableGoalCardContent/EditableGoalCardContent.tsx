@@ -21,7 +21,7 @@ import { NotificationType, showNotification } from "~/helpers/notifications";
 import { PencilIcon, TrashIcon } from "lucide-react";
 import { useField } from "@mantine/form";
 import { DateValue } from "@mantine/dates";
-import { getGoalTargetAmount } from "~/helpers/goals";
+import { getGoalCurrentAmount, getGoalTargetAmount } from "~/helpers/goals";
 import { StatusColorType } from "~/helpers/budgets";
 import { Trans, useTranslation } from "react-i18next";
 import { useLocale } from "~/providers/LocaleProvider/LocaleProvider";
@@ -251,6 +251,12 @@ const EditableGoalCardContent = (
                 }}
                 onClick={(e) => e.stopPropagation()}
               />
+              {/* The category is renamed with the goal and cannot be changed here. */}
+              {props.goal.category && (
+                <Badge variant="light" color="secondary" size="xs">
+                  {props.goal.category}
+                </Badge>
+              )}
               {props.includeInterest && props.goal.interestRate && (
                 <Badge variant="light" color="primary" size="xs">
                   {t("interest_rate_apr", {
@@ -293,10 +299,10 @@ const EditableGoalCardContent = (
                 i18nKey="x_of_y"
                 components={[
                   <AmountText
-                    amount={
-                      sumAccountsTotalBalance(props.goal.accounts) -
-                      props.goal.initialAmount
-                    }
+                    amount={getGoalCurrentAmount(
+                      props.goal,
+                      sumAccountsTotalBalance(props.goal.accounts),
+                    )}
                     size="lg"
                     disableStatusColor
                     isSensitive={isPrivacyModeEnabled}

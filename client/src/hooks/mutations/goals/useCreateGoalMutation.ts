@@ -1,6 +1,12 @@
 import { NotificationType, showNotification } from "~/helpers/notifications";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { goalsQueryKey, translateAxiosError } from "~/helpers/requests";
+import {
+  budgetsQueryKey,
+  goalsQueryKey,
+  transactionCategoriesQueryKey,
+  transactionsQueryKey,
+  translateAxiosError,
+} from "~/helpers/requests";
 import { IGoalCreateRequest } from "~/models/goal";
 import { useAuth } from "~/providers/AuthProvider/AuthProvider";
 
@@ -16,7 +22,17 @@ export const useCreateGoalMutation = () => {
         data: newGoal,
       }),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: [goalsQueryKey] });
+      // Goals can create, rename and delete a category, along with its budgets and transactions.
+      await Promise.all(
+        [
+          goalsQueryKey,
+          transactionCategoriesQueryKey,
+          budgetsQueryKey,
+          transactionsQueryKey,
+        ].map((queryKey) =>
+          queryClient.invalidateQueries({ queryKey: [queryKey] }),
+        ),
+      );
     },
     onError: (error: any) => {
       showNotification({

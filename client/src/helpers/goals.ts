@@ -23,6 +23,23 @@ export const getGoalTargetAmount = (
 };
 
 /**
+ * Amount saved towards a goal. Goals with a category use the amount calculated
+ * by the server from the category's transactions; other goals use the account
+ * balance minus the balance when the goal was created.
+ *
+ * @param {IGoalResponse} goal - The goal to evaluate.
+ * @param {number} accountsTotalBalance - The summed balance of the goal's accounts.
+ * @returns {number} The amount counted towards the goal.
+ */
+export const getGoalCurrentAmount = (
+  goal: IGoalResponse,
+  accountsTotalBalance: number
+): number =>
+  goal.categoryID
+    ? goal.currentAmount
+    : accountsTotalBalance - goal.initialAmount;
+
+/**
  * Summarizes transactions for a specific goal in a given month.
  *
  * The function filters the provided transactions to include only those belonging

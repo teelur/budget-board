@@ -14,6 +14,8 @@ export interface IGoalConfiguration {
   accounts: string[];
   targetAmount: number;
   applyAccountAmount: boolean;
+  trackWithCategory: boolean;
+  categoryName: string;
 }
 
 interface ConfigureGoalProps {
@@ -41,17 +43,27 @@ const ConfigureGoal = (props: ConfigureGoalProps): React.ReactNode => {
   const goalApplyAccountAmountField = useField<boolean>({
     initialValue: props.goalConfiguration.applyAccountAmount,
   });
+  const goalTrackWithCategoryField = useField<boolean>({
+    initialValue: props.goalConfiguration.trackWithCategory,
+  });
+  const goalCategoryNameField = useField<string>({
+    initialValue: props.goalConfiguration.categoryName,
+  });
 
   useDidUpdate(() => {
     goalNameField.reset();
     goalAccountsField.reset();
     goalTargetAmountField.reset();
     goalApplyAccountAmountField.reset();
+    goalTrackWithCategoryField.reset();
+    goalCategoryNameField.reset();
     props.setGoalConfiguration({
       name: "",
       accounts: [],
       targetAmount: 0,
       applyAccountAmount: false,
+      trackWithCategory: true,
+      categoryName: "",
     });
   }, [props.selectedGoalType]);
 
@@ -61,18 +73,27 @@ const ConfigureGoal = (props: ConfigureGoalProps): React.ReactNode => {
       accounts: goalAccountsField.getValue(),
       targetAmount: goalTargetAmountField.getValue(),
       applyAccountAmount: goalApplyAccountAmountField.getValue(),
+      trackWithCategory: goalTrackWithCategoryField.getValue(),
+      categoryName: goalCategoryNameField.getValue(),
     });
   }, [
     goalNameField.getValue(),
     goalAccountsField.getValue(),
     goalTargetAmountField.getValue(),
     goalApplyAccountAmountField.getValue(),
+    goalTrackWithCategoryField.getValue(),
+    goalCategoryNameField.getValue(),
   ]);
+
+  // Goals tracked with a category count the category's transactions, so accounts are optional.
+  const isTrackedWithCategory =
+    props.selectedGoalType === GoalType.SaveGoal &&
+    goalTrackWithCategoryField.getValue();
 
   const isNextButtonDisabled = () => {
     let disabled =
       goalNameField.getValue().trim() === "" ||
-      goalAccountsField.getValue().length === 0;
+      (!isTrackedWithCategory && goalAccountsField.getValue().length === 0);
 
     if (props.selectedGoalType === GoalType.SaveGoal) {
       disabled = disabled || goalTargetAmountField.getValue() <= 0;
@@ -97,6 +118,9 @@ const ConfigureGoal = (props: ConfigureGoalProps): React.ReactNode => {
           <SaveGoalOptions
             targetAmountField={goalTargetAmountField}
             applyAccountAmountField={goalApplyAccountAmountField}
+            trackWithCategoryField={goalTrackWithCategoryField}
+            categoryNameField={goalCategoryNameField}
+            goalName={goalNameField.getValue()}
           />
         )}
       </Stack>
@@ -122,6 +146,8 @@ const ConfigureGoal = (props: ConfigureGoalProps): React.ReactNode => {
               accounts: goalAccountsField.getValue(),
               targetAmount: goalTargetAmountField.getValue(),
               applyAccountAmount: goalApplyAccountAmountField.getValue(),
+              trackWithCategory: goalTrackWithCategoryField.getValue(),
+              categoryName: goalCategoryNameField.getValue(),
             });
             props.launchNextDialog();
           }}

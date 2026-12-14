@@ -7,6 +7,7 @@ export interface IGoalCreateRequest {
   applyExistingBalanceTowardsGoal: boolean;
   monthlyContribution: number | null;
   accountIds: string[];
+  categoryName?: string | null;
 }
 
 export interface IGoalUpdateRequest {
@@ -30,7 +31,10 @@ export interface IGoalResponse {
   interestRate: number | null;
   completed: Date | null;
   percentComplete: number;
+  currentAmount: number;
   accounts: IAccountResponse[];
+  categoryID: string | null;
+  category: string | null;
   userID: string;
 }
 

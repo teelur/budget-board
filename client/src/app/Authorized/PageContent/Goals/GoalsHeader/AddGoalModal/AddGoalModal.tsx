@@ -10,7 +10,7 @@ import ConfigureGoal, {
 } from "./ConfigureGoal/ConfigureGoal";
 import SetTarget from "./SetTarget/SetTarget";
 import { useLocale } from "~/providers/LocaleProvider/LocaleProvider";
-import { IGoalCreateRequest } from "~/models/goal";
+import { GoalType, IGoalCreateRequest } from "~/models/goal";
 import { useCreateGoalMutation } from "~/hooks/mutations/goals/useCreateGoalMutation";
 
 const AddGoalModal = (): React.ReactNode => {
@@ -23,6 +23,8 @@ const AddGoalModal = (): React.ReactNode => {
       accounts: [],
       targetAmount: 0,
       applyAccountAmount: false,
+      trackWithCategory: true,
+      categoryName: "",
     });
 
   const [isOpen, { open, close }] = useDisclosure();
@@ -40,6 +42,8 @@ const AddGoalModal = (): React.ReactNode => {
         accounts: [],
         targetAmount: 0,
         applyAccountAmount: false,
+        trackWithCategory: true,
+        categoryName: "",
       });
       setActiveStep(0);
     }
@@ -60,6 +64,13 @@ const AddGoalModal = (): React.ReactNode => {
       monthlyContribution:
         monthlyContribution === 0 ? null : monthlyContribution,
       accountIds: goalConfiguration.accounts,
+      // Only savings goals can be tracked with a category.
+      categoryName:
+        selectedGoalType === GoalType.SaveGoal &&
+        goalConfiguration.trackWithCategory
+          ? goalConfiguration.categoryName.trim() ||
+            goalConfiguration.name.trim()
+          : null,
     };
 
     createGoalMutation.mutate(newGoal, {

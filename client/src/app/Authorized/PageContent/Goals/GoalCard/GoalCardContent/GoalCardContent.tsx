@@ -12,7 +12,7 @@ import React from "react";
 import { useUserSettings } from "~/providers/UserSettingsProvider/UserSettingsProvider";
 import { sumAccountsTotalBalance } from "~/helpers/accounts";
 import { SignDisplay } from "~/helpers/currency";
-import { getGoalTargetAmount } from "~/helpers/goals";
+import { getGoalCurrentAmount, getGoalTargetAmount } from "~/helpers/goals";
 import { IGoalResponse } from "~/models/goal";
 import { PencilIcon } from "lucide-react";
 import { useSensitiveAmountFormatter } from "~/hooks/useSensitiveAmountFormatter";
@@ -44,6 +44,11 @@ const GoalCardContent = (props: GoalCardContentProps): React.ReactNode => {
             <BodyText tone="primary" size="lg" fw={500}>
               {props.goal.name}
             </BodyText>
+            {props.goal.category && (
+              <Badge variant="light" color="secondary" size="xs">
+                {props.goal.category}
+              </Badge>
+            )}
             {props.includeInterest && props.goal.interestRate && (
               <Badge variant="light" color="primary" size="xs">
                 {t("interest_rate_apr", {
@@ -71,10 +76,10 @@ const GoalCardContent = (props: GoalCardContentProps): React.ReactNode => {
               i18nKey="x_of_y"
               components={[
                 <AmountText
-                  amount={
-                    sumAccountsTotalBalance(props.goal.accounts) -
-                    props.goal.initialAmount
-                  }
+                  amount={getGoalCurrentAmount(
+                    props.goal,
+                    sumAccountsTotalBalance(props.goal.accounts),
+                  )}
                   disableStatusColor
                   size="lg"
                   isSensitive={isPrivacyModeEnabled}
