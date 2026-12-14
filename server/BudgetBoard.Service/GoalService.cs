@@ -289,11 +289,6 @@ public class GoalService(
 
         if (goal.CategoryID is Guid categoryId)
         {
-            if (goal.Category != null)
-            {
-                await LowerParentBudgetsAsync(userData.Id, goal.Category);
-            }
-
             // The goal's category goes too. Its transactions move to the parent category so the
             // history is kept. This saves the goal removal with it.
             await transactionCategoryService.DeleteTransactionCategoryIntoParentAsync(
@@ -541,6 +536,7 @@ public class GoalService(
 
         try
         {
+            var isNew = budget == null;
             if (budget == null)
             {
                 await budgetService.CreateBudgetsAsync(
@@ -553,10 +549,19 @@ public class GoalService(
                             Limit = limit,
                         },
                     ],
-                    autoManageParents: true
+                    autoManageParents: false
+                );
+                budget = await userDataContext.Budgets.FirstAsync(b =>
+                    b.UserID == userId
+                    && b.Month == month
+                    && b.Category == goal.Category.Value
                 );
             }
-            else if (budget.Limit != limit)
+
+            // Saving the limit through the budget service also raises the parent limit to cover its
+            // children, but only when their sum goes over it (the same rule as editing a child
+            // limit on the budgets page). A new budget is saved again for that reason.
+            if (isNew || budget.Limit != limit)
             {
                 await budgetService.UpdateBudgetAsync(
                     userId,
@@ -576,36 +581,6 @@ public class GoalService(
                 "{LogMessage}",
                 logLocalizer["GoalBudgetUpdateFailedLog", exception.Message]
             );
-        }
-    }
-
-    /// <summary>
-    /// Takes the goal's budgets off its parent's budgets before the goal's category is deleted,
-    /// so the parent does not keep budgeting for a goal that no longer exists.
-    /// </summary>
-    private async Task LowerParentBudgetsAsync(Guid userId, Category category)
-    {
-        if (string.IsNullOrEmpty(category.Parent))
-        {
-            return;
-        }
-
-        var budgets = await userDataContext.Budgets.Where(b => b.UserID == userId).ToListAsync();
-        foreach (
-            var childBudget in budgets.Where(b =>
-                b.Category.Equals(category.Value, StringComparison.InvariantCultureIgnoreCase)
-            )
-        )
-        {
-            var parentBudget = budgets.FirstOrDefault(b =>
-                b.Category.Equals(category.Parent, StringComparison.InvariantCultureIgnoreCase)
-                && b.Month.Year == childBudget.Month.Year
-                && b.Month.Month == childBudget.Month.Month
-            );
-            if (parentBudget != null)
-            {
-                parentBudget.Limit = Math.Max(0, parentBudget.Limit - childBudget.Limit);
-            }
         }
     }
 

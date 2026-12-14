@@ -474,7 +474,7 @@ public class GoalServiceCategoryTests
     }
 
     [Fact]
-    public async Task CreateGoalAsync_WhenParentBudgetExists_ShouldRaiseParentByGoalBudget()
+    public async Task CreateGoalAsync_WhenGoalBudgetsExceedParent_ShouldRaiseParentToTheirSum()
     {
         // Arrange
         var helper = new TestHelper();
@@ -486,8 +486,24 @@ public class GoalServiceCategoryTests
         await goalService.CreateGoalAsync(helper.demoUser.Id, CreateRequest("Trip"));
 
         // Assert
-        parentBudget.Limit.Should().Be(150);
+        parentBudget.Limit.Should().Be(100);
         helper.UserDataContext.Budgets.Single(b => b.Category == "Trip").Limit.Should().Be(100);
+    }
+
+    [Fact]
+    public async Task CreateGoalAsync_WhenParentCoversGoalBudgets_ShouldLeaveParentAlone()
+    {
+        // Arrange
+        var helper = new TestHelper();
+        var parentBudget = AddBudget(helper, "Goals", 1000);
+        helper.UserDataContext.SaveChanges();
+        var (goalService, _) = CreateServices(helper);
+
+        // Act
+        await goalService.CreateGoalAsync(helper.demoUser.Id, CreateRequest("Trip"));
+
+        // Assert
+        parentBudget.Limit.Should().Be(1000);
     }
 
     [Fact]
@@ -536,7 +552,7 @@ public class GoalServiceCategoryTests
     }
 
     [Fact]
-    public async Task DeleteGoalAsync_WithCategory_ShouldLowerParentBudgetsByGoalBudgets()
+    public async Task DeleteGoalAsync_WithCategory_ShouldRemoveGoalBudgetsAndKeepParentLimit()
     {
         // Arrange
         var helper = new TestHelper();
@@ -545,12 +561,10 @@ public class GoalServiceCategoryTests
         await goalService.CreateGoalAsync(helper.demoUser.Id, CreateRequest("Trip"));
         var goal = helper.UserDataContext.Goals.Single();
 
-        // This month: the goal's budget (100) plus another child (200). Last month: only the goal.
         var otherChildBudget = AddBudget(helper, "Wedding", 200);
         var parentBudget = helper.UserDataContext.Budgets.Single(b => b.Category == "Goals");
         parentBudget.Limit = 300;
         AddBudget(helper, "Trip", 100, CurrentMonth.AddMonths(-1));
-        var lastMonthParentBudget = AddBudget(helper, "Goals", 100, CurrentMonth.AddMonths(-1));
         helper.UserDataContext.SaveChanges();
 
         // Act
@@ -558,8 +572,7 @@ public class GoalServiceCategoryTests
 
         // Assert
         helper.UserDataContext.Budgets.Should().NotContain(b => b.Category == "Trip");
-        parentBudget.Limit.Should().Be(200);
-        lastMonthParentBudget.Limit.Should().Be(0);
+        parentBudget.Limit.Should().Be(300);
         otherChildBudget.Limit.Should().Be(200);
     }
     #endregion
