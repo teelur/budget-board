@@ -58,6 +58,7 @@ public sealed class DatabaseOperationLockMiddleware(
 
             if (maintenanceMarkerExists)
             {
+                DatabaseMaintenanceRecoveryRequest.Mark(context);
                 await next(context);
                 return;
             }

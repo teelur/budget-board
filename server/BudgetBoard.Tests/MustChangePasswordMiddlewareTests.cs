@@ -112,6 +112,26 @@ public sealed class MustChangePasswordMiddlewareTests
         userManager.Verify(manager => manager.GetUserAsync(It.IsAny<ClaimsPrincipal>()), Times.Never);
     }
 
+    [Fact]
+    public async Task InvokeAsync_SkipsDatabaseUserLookupForMaintenanceRecovery()
+    {
+        await using var provider = CreateProvider();
+        var userManager = CreateUserManagerMock();
+        var context = CreateContext(provider, Guid.NewGuid(), "/api/admin/database-backups", HttpMethods.Get);
+        DatabaseMaintenanceRecoveryRequest.Mark(context);
+        var nextCalled = false;
+        var middleware = new MustChangePasswordMiddleware(_ =>
+        {
+            nextCalled = true;
+            return Task.CompletedTask;
+        }, provider.GetRequiredService<IStringLocalizer<ApiResponseStrings>>());
+
+        await middleware.InvokeAsync(context, userManager.Object);
+
+        nextCalled.Should().BeTrue();
+        userManager.Verify(manager => manager.GetUserAsync(It.IsAny<ClaimsPrincipal>()), Times.Never);
+    }
+
     private static DefaultHttpContext CreateContext(
         IServiceProvider provider,
         Guid userId,

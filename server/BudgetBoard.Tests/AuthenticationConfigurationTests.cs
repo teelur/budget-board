@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using BudgetBoard.Database.Models;
 using BudgetBoard.WebAPI.Extensions;
+using BudgetBoard.WebAPI.Middleware;
 using FluentAssertions;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -92,5 +93,57 @@ public class AuthenticationConfigurationTests
         await options.Events.OnValidatePrincipal(validationContext);
 
         httpContext.Items[typeof(ApplicationUser)].Should().BeSameAs(user);
+    }
+
+    [Fact]
+    public async Task AddBudgetBoardAuthentication_SkipsDatabaseValidationForMaintenanceRecovery()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddBudgetBoardAuthentication();
+        var principal = new ClaimsPrincipal(
+            new ClaimsIdentity(
+                [new Claim(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString())],
+                IdentityConstants.ApplicationScheme
+            )
+        );
+        var userManager = new Mock<UserManager<ApplicationUser>>(
+            Mock.Of<IUserStore<ApplicationUser>>(),
+            Options.Create(new IdentityOptions()),
+            Mock.Of<IPasswordHasher<ApplicationUser>>(),
+            Array.Empty<IUserValidator<ApplicationUser>>(),
+            Array.Empty<IPasswordValidator<ApplicationUser>>(),
+            Mock.Of<ILookupNormalizer>(),
+            new IdentityErrorDescriber(),
+            Mock.Of<IServiceProvider>(),
+            NullLogger<UserManager<ApplicationUser>>.Instance
+        );
+        services.AddSingleton(userManager.Object);
+
+        using var provider = services.BuildServiceProvider();
+        var scheme = (
+            await provider
+                .GetRequiredService<IAuthenticationSchemeProvider>()
+                .GetSchemeAsync(IdentityConstants.ApplicationScheme)
+        )!;
+        var options = provider
+            .GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
+            .Get(IdentityConstants.ApplicationScheme);
+        var httpContext = new DefaultHttpContext { RequestServices = provider };
+        DatabaseMaintenanceRecoveryRequest.Mark(httpContext);
+        var validationContext = new CookieValidatePrincipalContext(
+            httpContext,
+            scheme,
+            options,
+            new AuthenticationTicket(principal, scheme.Name)
+        );
+
+        await options.Events.OnValidatePrincipal(validationContext);
+
+        userManager.Verify(
+            manager => manager.GetUserAsync(It.IsAny<ClaimsPrincipal>()),
+            Times.Never
+        );
+        validationContext.Principal.Should().BeSameAs(principal);
     }
 }

@@ -172,6 +172,7 @@ public sealed class DatabaseOperationLockMiddlewareTests
         await middleware.InvokeAsync(context);
 
         nextCalled.Should().BeTrue();
+        DatabaseMaintenanceRecoveryRequest.IsActive(context).Should().BeTrue();
         operationCoordinator.Verify(
             coordinator =>
                 coordinator.TryAcquireApplicationRequestLockAsync(
@@ -215,6 +216,7 @@ public sealed class DatabaseOperationLockMiddlewareTests
 
         await middleware.InvokeAsync(context);
 
+        DatabaseMaintenanceRecoveryRequest.IsActive(context).Should().BeFalse();
         operationCoordinator.Verify(
             coordinator =>
                 coordinator.TryAcquireApplicationRequestLockAsync(

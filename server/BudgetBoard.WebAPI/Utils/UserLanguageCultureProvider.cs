@@ -1,5 +1,6 @@
 using BudgetBoard.Database.Data;
 using BudgetBoard.Database.Models;
+using BudgetBoard.WebAPI.Middleware;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Localization;
 using Microsoft.EntityFrameworkCore;
@@ -16,6 +17,11 @@ public class UserLanguageCultureProvider : RequestCultureProvider
     )
     {
         if (httpContext.User.Identity?.IsAuthenticated != true)
+        {
+            return null;
+        }
+
+        if (DatabaseMaintenanceRecoveryRequest.IsActive(httpContext))
         {
             return null;
         }

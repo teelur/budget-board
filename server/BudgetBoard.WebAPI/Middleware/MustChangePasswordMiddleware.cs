@@ -16,6 +16,12 @@ public sealed class MustChangePasswordMiddleware(
         UserManager<ApplicationUser> userManager
     )
     {
+        if (DatabaseMaintenanceRecoveryRequest.IsActive(context))
+        {
+            await next(context);
+            return;
+        }
+
         if (context.User.Identity?.IsAuthenticated == true)
         {
             var user = context.Items.TryGetValue(typeof(ApplicationUser), out var cachedUser)
