@@ -433,6 +433,8 @@ public sealed class DatabaseBackupRunData
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset? StartedAt { get; set; }
     public DateTimeOffset? CompletedAt { get; set; }
+    // Set on restore runs once the target is validated, just before the maintenance marker is cleared.
+    public DateTimeOffset? RestoreTargetAppliedAt { get; set; }
     public string? ArtifactFileName { get; set; }
     public string? Sha256 { get; set; }
     public long? SizeBytes { get; set; }

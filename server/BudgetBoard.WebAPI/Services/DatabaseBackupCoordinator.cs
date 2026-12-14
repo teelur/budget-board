@@ -706,12 +706,14 @@ public sealed class DatabaseBackupCoordinator(
             await EnsureDatabaseIsUsableAsync(cancellationToken);
             restorePhase = "invalidate_sessions";
             await InvalidateUserSessionsAsync(cancellationToken);
-            restorePhase = "mark_restore_completed";
-            await MarkRunCompletedAsync(restoreRun.Id, cancellationToken);
+            restorePhase = "record_restore_target_applied";
+            await MarkRestoreTargetAppliedAsync(restoreRun.Id, cancellationToken);
             restorePhase = "clear_maintenance_marker";
             await operationCoordinator.ClearMaintenanceMarkerAsync(cancellationToken);
             restorePhase = "mark_recovered_runs";
             await MarkRecoveredRestoreRunsAsync(restoreRun.Id, cancellationToken);
+            restorePhase = "mark_restore_completed";
+            await MarkRunCompletedAsync(restoreRun.Id, cancellationToken);
         }
         catch (Exception restoreException)
         {
@@ -725,9 +727,11 @@ public sealed class DatabaseBackupCoordinator(
                 GetConcurrencyAffectedEntities(restoreException)
             );
 
-            var recoveryPhase = "verify_safety_backup";
+            var recoveryPhase = "clear_restore_target_applied";
             try
             {
+                await ClearRestoreTargetAppliedAsync(restoreRun.Id, CancellationToken.None);
+                recoveryPhase = "verify_safety_backup";
                 var safetyPath = GetArtifactPath(safetyBackup);
                 await VerifyArtifactAsync(safetyBackup, safetyPath, CancellationToken.None);
                 recoveryPhase = "restore_safety_backup";
@@ -816,9 +820,11 @@ public sealed class DatabaseBackupCoordinator(
             return;
         }
 
-        var recoveryPhase = "verify_safety_backup";
+        var recoveryPhase = "clear_restore_target_applied";
         try
         {
+            await ClearRestoreTargetAppliedAsync(marker.RestoreRunId, cancellationToken);
+            recoveryPhase = "verify_safety_backup";
             var safetyPath = GetArtifactPath(safetyBackup);
             await VerifyArtifactAsync(safetyBackup, safetyPath, cancellationToken);
             recoveryPhase = "restore_safety_backup";
@@ -861,7 +867,7 @@ public sealed class DatabaseBackupCoordinator(
         }
     }
 
-    private async Task ReconcileInterruptedOperationsAsync(
+    internal async Task ReconcileInterruptedOperationsAsync(
         CancellationToken cancellationToken
     )
     {
@@ -874,6 +880,7 @@ public sealed class DatabaseBackupCoordinator(
             return;
         }
 
+        await CompleteRestoresWithAppliedTargetAsync(cancellationToken);
         await MarkInterruptedRunsAsync(cancellationToken);
         var deletedArtifactCount = await catalogStore.DeleteOrphanedBackupArtifactsAsync(
             cancellationToken
@@ -885,6 +892,59 @@ public sealed class DatabaseBackupCoordinator(
                 deletedArtifactCount
             );
         }
+    }
+
+    private async Task CompleteRestoresWithAppliedTargetAsync(CancellationToken cancellationToken)
+    {
+        var catalog = await catalogStore.ReadAsync(cancellationToken);
+        var appliedRunIds = catalog
+            .Runs.Where(run =>
+                run.Operation == "restore"
+                && run.Status == "running"
+                && run.RestoreTargetAppliedAt is not null
+            )
+            .Select(run => run.Id)
+            .ToList();
+        foreach (var runId in appliedRunIds)
+        {
+            logger.LogInformation(
+                "Completing database restore run {RunId} that was applied before a server restart",
+                runId
+            );
+            await MarkRecoveredRestoreRunsAsync(runId, cancellationToken);
+            await MarkRunCompletedAsync(runId, cancellationToken);
+        }
+    }
+
+    private async Task MarkRestoreTargetAppliedAsync(Guid runId, CancellationToken cancellationToken)
+    {
+        await catalogStore.UpdateAsync(
+            catalog =>
+            {
+                var run = catalog.Runs.Single(item => item.Id == runId);
+                run.RestoreTargetAppliedAt = DateTimeOffset.UtcNow;
+                return true;
+            },
+            cancellationToken
+        );
+    }
+
+    private async Task ClearRestoreTargetAppliedAsync(Guid runId, CancellationToken cancellationToken)
+    {
+        await catalogStore.UpdateIfChangedAsync(
+            catalog =>
+            {
+                var run = catalog.Runs.SingleOrDefault(item => item.Id == runId);
+                if (run?.RestoreTargetAppliedAt is null)
+                {
+                    return false;
+                }
+
+                run.RestoreTargetAppliedAt = null;
+                return true;
+            },
+            cancellationToken
+        );
     }
 
     private async Task MarkInterruptedRunsAsync(CancellationToken cancellationToken)

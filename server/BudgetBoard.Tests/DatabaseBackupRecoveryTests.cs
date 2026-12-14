@@ -5,6 +5,7 @@ using BudgetBoard.WebAPI.Resources;
 using BudgetBoard.WebAPI.Services;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Logging;
@@ -204,32 +205,7 @@ public class DatabaseBackupRecoveryTests
 
         try
         {
-            var dbOptions = new DbContextOptionsBuilder<UserDataContext>()
-                .UseSqlite(sqliteConnection)
-                .Options;
-            await using (var setupContext = new UserDataContext(dbOptions))
-            {
-                var migrations = setupContext.Database.GetMigrations().ToArray();
-                await setupContext.Database.EnsureCreatedAsync();
-                await setupContext.Database.ExecuteSqlRawAsync(
-                    """
-                    CREATE TABLE "__EFMigrationsHistory" (
-                        "MigrationId" TEXT NOT NULL PRIMARY KEY,
-                        "ProductVersion" TEXT NOT NULL
-                    )
-                    """
-                );
-                foreach (var migration in migrations)
-                {
-                    await setupContext.Database.ExecuteSqlAsync(
-                        $"""
-                        INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
-                        VALUES ({migration}, '11.0.0')
-                        """
-                    );
-                }
-                Assert.Empty(await setupContext.Database.GetPendingMigrationsAsync());
-            }
+            await MarkAllMigrationsAppliedAsync(sqliteConnection);
 
             var targetBackupId = Guid.NewGuid();
             var restoreRun = new DatabaseBackupRunData
@@ -374,6 +350,352 @@ public class DatabaseBackupRecoveryTests
                 Directory.Delete(directory, recursive: true);
             }
         }
+    }
+
+    [Fact]
+    public async Task RestoreBackupAsync_WhenClearingMaintenanceMarkerFails_DoesNotRecordRestoreAsCompleted()
+    {
+        var directory = Path.Combine(
+            Path.GetTempPath(),
+            $"budget-board-backups-{Guid.NewGuid():N}"
+        );
+        await using var sqliteConnection = new SqliteConnection("Data Source=:memory:");
+        await sqliteConnection.OpenAsync();
+
+        try
+        {
+            await MarkAllMigrationsAppliedAsync(sqliteConnection);
+
+            var targetBackupId = Guid.NewGuid();
+            var restoreRun = new DatabaseBackupRunData
+            {
+                Id = Guid.NewGuid(),
+                TargetBackupId = targetBackupId,
+                Operation = "restore",
+                Status = "running",
+            };
+            const string targetContents = "target backup";
+            Directory.CreateDirectory(directory);
+            await File.WriteAllTextAsync(
+                Path.Combine(directory, $"{targetBackupId:N}.dump"),
+                targetContents
+            );
+            var catalogStore = new DatabaseBackupCatalogStore(
+                new DatabaseBackupOptions { DirectoryPath = directory }
+            );
+            await catalogStore.UpdateAsync(
+                catalog =>
+                {
+                    catalog.Runs.Add(
+                        new DatabaseBackupRunData
+                        {
+                            Id = targetBackupId,
+                            Operation = "backup",
+                            Status = "completed",
+                            ArtifactFileName = $"{targetBackupId:N}.dump",
+                            Sha256 = Convert.ToHexString(
+                                SHA256.HashData(Encoding.UTF8.GetBytes(targetContents))
+                            ),
+                        }
+                    );
+                    catalog.Runs.Add(restoreRun);
+                    return true;
+                },
+                CancellationToken.None
+            );
+
+            var services = new ServiceCollection();
+            services.AddDbContext<UserDataContext>(options =>
+                options
+                    .UseSqlite(sqliteConnection)
+                    // The SQLite test model differs from the Npgsql migration snapshot; the
+                    // migration history is seeded above, so the restore's migrate step is a no-op.
+                    .ConfigureWarnings(warnings =>
+                        warnings.Ignore(RelationalEventId.PendingModelChangesWarning)
+                    )
+            );
+            services.AddScoped<DatabaseRestoreSessionInvalidator>();
+            using var serviceProvider = services.BuildServiceProvider();
+
+            var operationCoordinator = new Mock<IDatabaseOperationCoordinator>();
+            operationCoordinator
+                .Setup(coordinator =>
+                    coordinator.ReadMaintenanceMarkerAsync(It.IsAny<CancellationToken>())
+                )
+                .ReturnsAsync((DatabaseBackupMaintenanceMarker?)null);
+            operationCoordinator
+                .Setup(coordinator =>
+                    coordinator.WriteMaintenanceMarkerAsync(
+                        It.IsAny<DatabaseBackupMaintenanceMarker>(),
+                        It.IsAny<CancellationToken>()
+                    )
+                )
+                .Returns(Task.CompletedTask);
+            operationCoordinator
+                .SetupSequence(coordinator =>
+                    coordinator.ClearMaintenanceMarkerAsync(It.IsAny<CancellationToken>())
+                )
+                .Returns(Task.FromException(new IOException("Simulated marker clear failure")))
+                .Returns(Task.CompletedTask);
+
+            var backupProcess = new Mock<IPostgresBackupProcess>();
+            backupProcess
+                .Setup(process =>
+                    process.CreateBackupAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())
+                )
+                .Returns(
+                    (string path, CancellationToken _) =>
+                        File.WriteAllTextAsync(path, "safety backup")
+                );
+            backupProcess
+                .Setup(process =>
+                    process.ValidateBackupAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())
+                )
+                .Returns(Task.CompletedTask);
+            backupProcess
+                .Setup(process =>
+                    process.RestoreBackupAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())
+                )
+                .Returns(Task.CompletedTask);
+
+            var coordinator = new DatabaseBackupCoordinator(
+                catalogStore,
+                operationCoordinator.Object,
+                backupProcess.Object,
+                serviceProvider.GetRequiredService<IServiceScopeFactory>(),
+                Mock.Of<IStringLocalizer<ApiResponseStrings>>(),
+                NullLogger<DatabaseBackupCoordinator>.Instance
+            );
+
+            var exception = await Assert.ThrowsAsync<DatabaseBackupServiceException>(() =>
+                coordinator.RestoreBackupAsync(restoreRun, CancellationToken.None)
+            );
+            Assert.Equal("restore_failed_recovered", exception.Code);
+            var storedRestoreRun = (
+                await catalogStore.ReadAsync(CancellationToken.None)
+            ).Runs.Single(run => run.Id == restoreRun.Id);
+            Assert.NotEqual("completed", storedRestoreRun.Status);
+            Assert.Null(storedRestoreRun.RestoreTargetAppliedAt);
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task RecoverInterruptedRestoreAsync_ClearsAppliedStampBeforeRestoringSafetyBackup()
+    {
+        var directory = Path.Combine(
+            Path.GetTempPath(),
+            $"budget-board-backups-{Guid.NewGuid():N}"
+        );
+
+        try
+        {
+            var restoreRunId = Guid.NewGuid();
+            var safetyBackupId = Guid.NewGuid();
+            const string safetyContents = "safety backup";
+            Directory.CreateDirectory(directory);
+            await File.WriteAllTextAsync(
+                Path.Combine(directory, $"{safetyBackupId:N}.dump"),
+                safetyContents
+            );
+            var catalogStore = new DatabaseBackupCatalogStore(
+                new DatabaseBackupOptions { DirectoryPath = directory }
+            );
+            await catalogStore.UpdateAsync(
+                catalog =>
+                {
+                    catalog.Runs.Add(
+                        new DatabaseBackupRunData
+                        {
+                            Id = safetyBackupId,
+                            Operation = "backup",
+                            Status = "completed",
+                            ArtifactFileName = $"{safetyBackupId:N}.dump",
+                            Sha256 = Convert.ToHexString(
+                                SHA256.HashData(Encoding.UTF8.GetBytes(safetyContents))
+                            ),
+                        }
+                    );
+                    catalog.Runs.Add(
+                        new DatabaseBackupRunData
+                        {
+                            Id = restoreRunId,
+                            Operation = "restore",
+                            Status = "running",
+                            RestoreTargetAppliedAt = DateTimeOffset.UtcNow,
+                        }
+                    );
+                    return true;
+                },
+                CancellationToken.None
+            );
+
+            var marker = new DatabaseBackupMaintenanceMarker(
+                restoreRunId,
+                safetyBackupId,
+                DateTimeOffset.UtcNow
+            );
+            var operationCoordinator = new Mock<IDatabaseOperationCoordinator>();
+            operationCoordinator
+                .Setup(coordinator => coordinator.ReadMaintenanceMarkerAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(marker);
+            operationCoordinator
+                .Setup(coordinator =>
+                    coordinator.AcquireExclusiveDatabaseOperationLocksAsync(
+                        It.IsAny<CancellationToken>()
+                    )
+                )
+                .Returns((CancellationToken _) => Task.FromResult<IAsyncDisposable>(new NoopAsyncDisposable()));
+
+            // Simulates a crash while the safety backup is being restored; the stamp must already be gone.
+            var stampedDuringSafetyRestore = true;
+            var backupProcess = new Mock<IPostgresBackupProcess>();
+            backupProcess
+                .Setup(process => process.RestoreBackupAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .Returns(async (string _, CancellationToken _) =>
+                {
+                    var run = (await catalogStore.ReadAsync(CancellationToken.None)).Runs.Single(item =>
+                        item.Id == restoreRunId
+                    );
+                    stampedDuringSafetyRestore = run.RestoreTargetAppliedAt is not null;
+                    throw new IOException("Simulated safety restore failure");
+                });
+
+            var coordinator = new DatabaseBackupCoordinator(
+                catalogStore,
+                operationCoordinator.Object,
+                backupProcess.Object,
+                Mock.Of<IServiceScopeFactory>(),
+                Mock.Of<IStringLocalizer<ApiResponseStrings>>(),
+                NullLogger<DatabaseBackupCoordinator>.Instance
+            );
+
+            await coordinator.RecoverInterruptedRestoreAsync(CancellationToken.None);
+
+            Assert.False(stampedDuringSafetyRestore);
+            var storedRestoreRun = (
+                await catalogStore.ReadAsync(CancellationToken.None)
+            ).Runs.Single(run => run.Id == restoreRunId);
+            Assert.Equal("recovery_required", storedRestoreRun.Status);
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task ReconcileInterruptedOperationsAsync_CompletesAppliedRestoreAndInterruptsUnappliedRestore()
+    {
+        var directory = Path.Combine(
+            Path.GetTempPath(),
+            $"budget-board-backups-{Guid.NewGuid():N}"
+        );
+
+        try
+        {
+            var appliedRestoreId = Guid.NewGuid();
+            var unappliedRestoreId = Guid.NewGuid();
+            Directory.CreateDirectory(directory);
+            var catalogStore = new DatabaseBackupCatalogStore(
+                new DatabaseBackupOptions { DirectoryPath = directory }
+            );
+            await catalogStore.UpdateAsync(
+                catalog =>
+                {
+                    catalog.Runs.Add(
+                        new DatabaseBackupRunData
+                        {
+                            Id = appliedRestoreId,
+                            Operation = "restore",
+                            Status = "running",
+                            RestoreTargetAppliedAt = DateTimeOffset.UtcNow,
+                        }
+                    );
+                    catalog.Runs.Add(
+                        new DatabaseBackupRunData
+                        {
+                            Id = unappliedRestoreId,
+                            Operation = "restore",
+                            Status = "running",
+                        }
+                    );
+                    return true;
+                },
+                CancellationToken.None
+            );
+
+            var operationCoordinator = new Mock<IDatabaseOperationCoordinator>();
+            operationCoordinator
+                .Setup(coordinator =>
+                    coordinator.AcquireExclusiveLongRunningOperationLockAsync(
+                        It.IsAny<CancellationToken>()
+                    )
+                )
+                .Returns((CancellationToken _) => Task.FromResult<IAsyncDisposable>(new NoopAsyncDisposable()));
+
+            var coordinator = new DatabaseBackupCoordinator(
+                catalogStore,
+                operationCoordinator.Object,
+                Mock.Of<IPostgresBackupProcess>(),
+                Mock.Of<IServiceScopeFactory>(),
+                Mock.Of<IStringLocalizer<ApiResponseStrings>>(),
+                NullLogger<DatabaseBackupCoordinator>.Instance
+            );
+
+            await coordinator.ReconcileInterruptedOperationsAsync(CancellationToken.None);
+
+            var runs = (await catalogStore.ReadAsync(CancellationToken.None)).Runs;
+            var appliedRun = runs.Single(run => run.Id == appliedRestoreId);
+            Assert.Equal("completed", appliedRun.Status);
+            var unappliedRun = runs.Single(run => run.Id == unappliedRestoreId);
+            Assert.Equal("failed", unappliedRun.Status);
+            Assert.Equal("operation_interrupted", unappliedRun.FailureCode);
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    private static async Task MarkAllMigrationsAppliedAsync(SqliteConnection sqliteConnection)
+    {
+        var dbOptions = new DbContextOptionsBuilder<UserDataContext>()
+            .UseSqlite(sqliteConnection)
+            .Options;
+        await using var setupContext = new UserDataContext(dbOptions);
+        var migrations = setupContext.Database.GetMigrations().ToArray();
+        await setupContext.Database.EnsureCreatedAsync();
+        await setupContext.Database.ExecuteSqlRawAsync(
+            """
+            CREATE TABLE "__EFMigrationsHistory" (
+                "MigrationId" TEXT NOT NULL PRIMARY KEY,
+                "ProductVersion" TEXT NOT NULL
+            )
+            """
+        );
+        foreach (var migration in migrations)
+        {
+            await setupContext.Database.ExecuteSqlAsync(
+                $"""
+                INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+                VALUES ({migration}, '11.0.0')
+                """
+            );
+        }
+        Assert.Empty(await setupContext.Database.GetPendingMigrationsAsync());
     }
 
     private sealed class NoopAsyncDisposable : IAsyncDisposable
