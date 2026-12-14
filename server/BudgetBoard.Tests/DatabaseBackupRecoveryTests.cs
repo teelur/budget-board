@@ -352,8 +352,12 @@ public class DatabaseBackupRecoveryTests
         }
     }
 
-    [Fact]
-    public async Task RestoreBackupAsync_WhenClearingMaintenanceMarkerFails_DoesNotRecordRestoreAsCompleted()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RestoreBackupAsync_WhenClearingMaintenanceMarkerFails_DoesNotRecordRestoreAsCompleted(
+        bool recoveryClearFailsAfterRemovingMarker
+    )
     {
         var directory = Path.Combine(
             Path.GetTempPath(),
@@ -417,12 +421,17 @@ public class DatabaseBackupRecoveryTests
             services.AddScoped<DatabaseRestoreSessionInvalidator>();
             using var serviceProvider = services.BuildServiceProvider();
 
+            DatabaseBackupMaintenanceMarker? currentMarker = null;
+            var clearAttempts = 0;
             var operationCoordinator = new Mock<IDatabaseOperationCoordinator>();
             operationCoordinator
                 .Setup(coordinator =>
                     coordinator.ReadMaintenanceMarkerAsync(It.IsAny<CancellationToken>())
                 )
-                .ReturnsAsync((DatabaseBackupMaintenanceMarker?)null);
+                .ReturnsAsync(() => currentMarker);
+            operationCoordinator
+                .SetupGet(coordinator => coordinator.MaintenanceMarkerExists)
+                .Returns(() => currentMarker is not null);
             operationCoordinator
                 .Setup(coordinator =>
                     coordinator.WriteMaintenanceMarkerAsync(
@@ -430,13 +439,32 @@ public class DatabaseBackupRecoveryTests
                         It.IsAny<CancellationToken>()
                     )
                 )
+                .Callback(
+                    (DatabaseBackupMaintenanceMarker marker, CancellationToken _) =>
+                        currentMarker = marker
+                )
                 .Returns(Task.CompletedTask);
             operationCoordinator
-                .SetupSequence(coordinator =>
+                .Setup(coordinator =>
                     coordinator.ClearMaintenanceMarkerAsync(It.IsAny<CancellationToken>())
                 )
-                .Returns(Task.FromException(new IOException("Simulated marker clear failure")))
-                .Returns(Task.CompletedTask);
+                .Returns(() =>
+                {
+                    clearAttempts++;
+                    if (clearAttempts == 1)
+                    {
+                        return Task.FromException(
+                            new IOException("Simulated marker clear failure")
+                        );
+                    }
+
+                    currentMarker = null;
+                    return recoveryClearFailsAfterRemovingMarker
+                        ? Task.FromException(
+                            new IOException("Simulated marker clear failure after removal")
+                        )
+                        : Task.CompletedTask;
+                });
 
             var backupProcess = new Mock<IPostgresBackupProcess>();
             backupProcess
@@ -476,6 +504,153 @@ public class DatabaseBackupRecoveryTests
             ).Runs.Single(run => run.Id == restoreRun.Id);
             Assert.NotEqual("completed", storedRestoreRun.Status);
             Assert.Null(storedRestoreRun.RestoreTargetAppliedAt);
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task RestoreBackupAsync_WhenRecordingCommittedRestoreFails_DoesNotRollBack()
+    {
+        var directory = Path.Combine(
+            Path.GetTempPath(),
+            $"budget-board-backups-{Guid.NewGuid():N}"
+        );
+        await using var sqliteConnection = new SqliteConnection("Data Source=:memory:");
+        await sqliteConnection.OpenAsync();
+
+        try
+        {
+            await MarkAllMigrationsAppliedAsync(sqliteConnection);
+
+            var targetBackupId = Guid.NewGuid();
+            var restoreRun = new DatabaseBackupRunData
+            {
+                Id = Guid.NewGuid(),
+                TargetBackupId = targetBackupId,
+                Operation = "restore",
+                Status = "running",
+            };
+            const string targetContents = "target backup";
+            Directory.CreateDirectory(directory);
+            await File.WriteAllTextAsync(
+                Path.Combine(directory, $"{targetBackupId:N}.dump"),
+                targetContents
+            );
+            var catalogStore = new DatabaseBackupCatalogStore(
+                new DatabaseBackupOptions { DirectoryPath = directory }
+            );
+            await catalogStore.UpdateAsync(
+                catalog =>
+                {
+                    catalog.Runs.Add(
+                        new DatabaseBackupRunData
+                        {
+                            Id = targetBackupId,
+                            Operation = "backup",
+                            Status = "completed",
+                            ArtifactFileName = $"{targetBackupId:N}.dump",
+                            Sha256 = Convert.ToHexString(
+                                SHA256.HashData(Encoding.UTF8.GetBytes(targetContents))
+                            ),
+                        }
+                    );
+                    catalog.Runs.Add(restoreRun);
+                    return true;
+                },
+                CancellationToken.None
+            );
+
+            var services = new ServiceCollection();
+            services.AddDbContext<UserDataContext>(options =>
+                options
+                    .UseSqlite(sqliteConnection)
+                    // The SQLite test model differs from the Npgsql migration snapshot; the
+                    // migration history is seeded above, so the restore's migrate step is a no-op.
+                    .ConfigureWarnings(warnings =>
+                        warnings.Ignore(RelationalEventId.PendingModelChangesWarning)
+                    )
+            );
+            services.AddScoped<DatabaseRestoreSessionInvalidator>();
+            using var serviceProvider = services.BuildServiceProvider();
+
+            DatabaseBackupMaintenanceMarker? currentMarker = null;
+            var operationCoordinator = new Mock<IDatabaseOperationCoordinator>();
+            operationCoordinator
+                .Setup(coordinator =>
+                    coordinator.ReadMaintenanceMarkerAsync(It.IsAny<CancellationToken>())
+                )
+                .ReturnsAsync(() => currentMarker);
+            operationCoordinator
+                .SetupGet(coordinator => coordinator.MaintenanceMarkerExists)
+                .Returns(() => currentMarker is not null);
+            operationCoordinator
+                .Setup(coordinator =>
+                    coordinator.WriteMaintenanceMarkerAsync(
+                        It.IsAny<DatabaseBackupMaintenanceMarker>(),
+                        It.IsAny<CancellationToken>()
+                    )
+                )
+                .Callback(
+                    (DatabaseBackupMaintenanceMarker marker, CancellationToken _) =>
+                        currentMarker = marker
+                )
+                .Returns(Task.CompletedTask);
+            operationCoordinator
+                .Setup(coordinator =>
+                    coordinator.ClearMaintenanceMarkerAsync(It.IsAny<CancellationToken>())
+                )
+                .Returns(() =>
+                {
+                    currentMarker = null;
+                    // An unsupported catalog version makes the next catalog write fail.
+                    File.WriteAllText(Path.Combine(directory, "catalog.json"), "{\"version\":999}");
+                    return Task.CompletedTask;
+                });
+
+            var backupProcess = new Mock<IPostgresBackupProcess>();
+            backupProcess
+                .Setup(process =>
+                    process.CreateBackupAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())
+                )
+                .Returns(
+                    (string path, CancellationToken _) =>
+                        File.WriteAllTextAsync(path, "safety backup")
+                );
+            backupProcess
+                .Setup(process =>
+                    process.ValidateBackupAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())
+                )
+                .Returns(Task.CompletedTask);
+            backupProcess
+                .Setup(process =>
+                    process.RestoreBackupAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())
+                )
+                .Returns(Task.CompletedTask);
+
+            var coordinator = new DatabaseBackupCoordinator(
+                catalogStore,
+                operationCoordinator.Object,
+                backupProcess.Object,
+                serviceProvider.GetRequiredService<IServiceScopeFactory>(),
+                Mock.Of<IStringLocalizer<ApiResponseStrings>>(),
+                NullLogger<DatabaseBackupCoordinator>.Instance
+            );
+
+            await coordinator.RestoreBackupAsync(restoreRun, CancellationToken.None);
+
+            Assert.Null(currentMarker);
+            // Only the target is restored; a rollback would restore the safety backup as well.
+            backupProcess.Verify(
+                process =>
+                    process.RestoreBackupAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
+                Times.Once
+            );
         }
         finally
         {
@@ -545,6 +720,7 @@ public class DatabaseBackupRecoveryTests
             operationCoordinator
                 .Setup(coordinator => coordinator.ReadMaintenanceMarkerAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(marker);
+            operationCoordinator.SetupGet(item => item.MaintenanceMarkerExists).Returns(true);
             operationCoordinator
                 .Setup(coordinator =>
                     coordinator.AcquireExclusiveDatabaseOperationLocksAsync(
@@ -583,6 +759,141 @@ public class DatabaseBackupRecoveryTests
                 await catalogStore.ReadAsync(CancellationToken.None)
             ).Runs.Single(run => run.Id == restoreRunId);
             Assert.Equal("recovery_required", storedRestoreRun.Status);
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task RecoverInterruptedRestoreAsync_WhenRecoveryClearsMarkerBeforeFailing_FinalizesRunAsFailed()
+    {
+        var directory = Path.Combine(
+            Path.GetTempPath(),
+            $"budget-board-backups-{Guid.NewGuid():N}"
+        );
+        await using var sqliteConnection = new SqliteConnection("Data Source=:memory:");
+        await sqliteConnection.OpenAsync();
+
+        try
+        {
+            await MarkAllMigrationsAppliedAsync(sqliteConnection);
+
+            var restoreRunId = Guid.NewGuid();
+            var safetyBackupId = Guid.NewGuid();
+            const string safetyContents = "safety backup";
+            Directory.CreateDirectory(directory);
+            await File.WriteAllTextAsync(
+                Path.Combine(directory, $"{safetyBackupId:N}.dump"),
+                safetyContents
+            );
+            var catalogStore = new DatabaseBackupCatalogStore(
+                new DatabaseBackupOptions { DirectoryPath = directory }
+            );
+            await catalogStore.UpdateAsync(
+                catalog =>
+                {
+                    catalog.Runs.Add(
+                        new DatabaseBackupRunData
+                        {
+                            Id = safetyBackupId,
+                            Operation = "backup",
+                            Status = "completed",
+                            ArtifactFileName = $"{safetyBackupId:N}.dump",
+                            Sha256 = Convert.ToHexString(
+                                SHA256.HashData(Encoding.UTF8.GetBytes(safetyContents))
+                            ),
+                        }
+                    );
+                    catalog.Runs.Add(
+                        new DatabaseBackupRunData
+                        {
+                            Id = restoreRunId,
+                            Operation = "restore",
+                            Status = "running",
+                            RestoreTargetAppliedAt = DateTimeOffset.UtcNow,
+                        }
+                    );
+                    return true;
+                },
+                CancellationToken.None
+            );
+
+            // The clear deletes the marker and then fails, so recovery finishes without a marker.
+            DatabaseBackupMaintenanceMarker? currentMarker = new DatabaseBackupMaintenanceMarker(
+                restoreRunId,
+                safetyBackupId,
+                DateTimeOffset.UtcNow
+            );
+            var operationCoordinator = new Mock<IDatabaseOperationCoordinator>();
+            operationCoordinator
+                .Setup(coordinator =>
+                    coordinator.ReadMaintenanceMarkerAsync(It.IsAny<CancellationToken>())
+                )
+                .ReturnsAsync(() => currentMarker);
+            operationCoordinator
+                .SetupGet(coordinator => coordinator.MaintenanceMarkerExists)
+                .Returns(() => currentMarker is not null);
+            operationCoordinator
+                .Setup(coordinator =>
+                    coordinator.AcquireExclusiveDatabaseOperationLocksAsync(
+                        It.IsAny<CancellationToken>()
+                    )
+                )
+                .Returns(
+                    (CancellationToken _) =>
+                        Task.FromResult<IAsyncDisposable>(new NoopAsyncDisposable())
+                );
+            operationCoordinator
+                .Setup(coordinator =>
+                    coordinator.ClearMaintenanceMarkerAsync(It.IsAny<CancellationToken>())
+                )
+                .Returns(() =>
+                {
+                    currentMarker = null;
+                    return Task.FromException(new IOException("Simulated marker clear failure"));
+                });
+
+            var backupProcess = new Mock<IPostgresBackupProcess>();
+            backupProcess
+                .Setup(process =>
+                    process.RestoreBackupAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())
+                )
+                .Returns(Task.CompletedTask);
+
+            var services = new ServiceCollection();
+            services.AddDbContext<UserDataContext>(options =>
+                options
+                    .UseSqlite(sqliteConnection)
+                    // The SQLite test model differs from the Npgsql migration snapshot; the
+                    // migration history is seeded above, so the recovery's migrate step is a no-op.
+                    .ConfigureWarnings(warnings =>
+                        warnings.Ignore(RelationalEventId.PendingModelChangesWarning)
+                    )
+            );
+            services.AddScoped<DatabaseRestoreSessionInvalidator>();
+            using var serviceProvider = services.BuildServiceProvider();
+
+            var coordinator = new DatabaseBackupCoordinator(
+                catalogStore,
+                operationCoordinator.Object,
+                backupProcess.Object,
+                serviceProvider.GetRequiredService<IServiceScopeFactory>(),
+                Mock.Of<IStringLocalizer<ApiResponseStrings>>(),
+                NullLogger<DatabaseBackupCoordinator>.Instance
+            );
+
+            await coordinator.RecoverInterruptedRestoreAsync(CancellationToken.None);
+
+            var storedRestoreRun = (
+                await catalogStore.ReadAsync(CancellationToken.None)
+            ).Runs.Single(run => run.Id == restoreRunId);
+            Assert.Equal("failed", storedRestoreRun.Status);
+            Assert.Equal("restore_interrupted_recovered", storedRestoreRun.FailureCode);
         }
         finally
         {
@@ -660,6 +971,76 @@ public class DatabaseBackupRecoveryTests
             var unappliedRun = runs.Single(run => run.Id == unappliedRestoreId);
             Assert.Equal("failed", unappliedRun.Status);
             Assert.Equal("operation_interrupted", unappliedRun.FailureCode);
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task ReconcileInterruptedOperationsAsync_FinalizesRecoveryRequiredRunWhenMarkerIsMissing()
+    {
+        var directory = Path.Combine(
+            Path.GetTempPath(),
+            $"budget-board-backups-{Guid.NewGuid():N}"
+        );
+
+        try
+        {
+            var recoveryRunId = Guid.NewGuid();
+            Directory.CreateDirectory(directory);
+            var catalogStore = new DatabaseBackupCatalogStore(
+                new DatabaseBackupOptions { DirectoryPath = directory }
+            );
+            await catalogStore.UpdateAsync(
+                catalog =>
+                {
+                    catalog.Runs.Add(
+                        new DatabaseBackupRunData
+                        {
+                            Id = recoveryRunId,
+                            Operation = "restore",
+                            Status = "recovery_required",
+                        }
+                    );
+                    return true;
+                },
+                CancellationToken.None
+            );
+
+            var operationCoordinator = new Mock<IDatabaseOperationCoordinator>();
+            operationCoordinator
+                .Setup(coordinator =>
+                    coordinator.AcquireExclusiveLongRunningOperationLockAsync(
+                        It.IsAny<CancellationToken>()
+                    )
+                )
+                .Returns(
+                    (CancellationToken _) =>
+                        Task.FromResult<IAsyncDisposable>(new NoopAsyncDisposable())
+                );
+
+            var coordinator = new DatabaseBackupCoordinator(
+                catalogStore,
+                operationCoordinator.Object,
+                Mock.Of<IPostgresBackupProcess>(),
+                Mock.Of<IServiceScopeFactory>(),
+                Mock.Of<IStringLocalizer<ApiResponseStrings>>(),
+                NullLogger<DatabaseBackupCoordinator>.Instance
+            );
+
+            await coordinator.ReconcileInterruptedOperationsAsync(CancellationToken.None);
+
+            var recoveryRun = (await catalogStore.ReadAsync(CancellationToken.None)).Runs.Single(
+                run => run.Id == recoveryRunId
+            );
+            Assert.Equal("failed", recoveryRun.Status);
+            Assert.Equal("restore_interrupted_recovered", recoveryRun.FailureCode);
+            Assert.NotNull(recoveryRun.CompletedAt);
         }
         finally
         {

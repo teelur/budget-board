@@ -710,10 +710,6 @@ public sealed class DatabaseBackupCoordinator(
             await MarkRestoreTargetAppliedAsync(restoreRun.Id, cancellationToken);
             restorePhase = "clear_maintenance_marker";
             await operationCoordinator.ClearMaintenanceMarkerAsync(cancellationToken);
-            restorePhase = "mark_recovered_runs";
-            await MarkRecoveredRestoreRunsAsync(restoreRun.Id, cancellationToken);
-            restorePhase = "mark_restore_completed";
-            await MarkRunCompletedAsync(restoreRun.Id, cancellationToken);
         }
         catch (Exception restoreException)
         {
@@ -765,11 +761,35 @@ public sealed class DatabaseBackupCoordinator(
                     GetPostgresSqlState(recoveryException),
                     GetConcurrencyAffectedEntities(recoveryException)
                 );
+                // Without the marker the safety backup is live, so the run can end as failed.
                 throw new DatabaseBackupServiceException(
-                    "restore_recovery_required",
+                    operationCoordinator.MaintenanceMarkerExists
+                        ? "restore_recovery_required"
+                        : "restore_failed_recovered",
                     StatusCodes.Status500InternalServerError
                 );
             }
+        }
+
+        // The marker is cleared, so the restore is committed. Failures here must not roll it back.
+        try
+        {
+            restorePhase = "mark_recovered_runs";
+            await MarkRecoveredRestoreRunsAsync(restoreRun.Id, CancellationToken.None);
+            restorePhase = "mark_restore_completed";
+            await MarkRunCompletedAsync(restoreRun.Id, CancellationToken.None);
+        }
+        catch (Exception bookkeepingException)
+        {
+            logger.LogCritical(
+                "Database restore run {RunId} was committed, but recording it failed during {Phase} ({ExceptionType}, {FailureCode}); PostgreSQL SQLSTATE: {PostgresSqlState}; affected entities: {AffectedEntities}. Startup will finish the run.",
+                restoreRun.Id,
+                restorePhase,
+                bookkeepingException.GetType().Name,
+                GetFailureCode(bookkeepingException),
+                GetPostgresSqlState(bookkeepingException),
+                GetConcurrencyAffectedEntities(bookkeepingException)
+            );
         }
 
         try
@@ -857,10 +877,12 @@ public sealed class DatabaseBackupCoordinator(
                 GetPostgresSqlState(exception),
                 GetConcurrencyAffectedEntities(exception)
             );
+            // Without the marker the run cannot stay recovery_required.
+            var markerStillExists = operationCoordinator.MaintenanceMarkerExists;
             await MarkRunFailedAsync(
                 marker.RestoreRunId,
-                "restore_recovery_required",
-                "recovery_required",
+                markerStillExists ? "restore_recovery_required" : "restore_interrupted_recovered",
+                markerStillExists ? "recovery_required" : "failed",
                 CancellationToken.None
             );
             await DispatchBackupFailureAsync(marker.RestoreRunId);
@@ -881,6 +903,7 @@ public sealed class DatabaseBackupCoordinator(
         }
 
         await CompleteRestoresWithAppliedTargetAsync(cancellationToken);
+        await MarkStaleRecoveryRequiredRunsAsync(cancellationToken);
         await MarkInterruptedRunsAsync(cancellationToken);
         var deletedArtifactCount = await catalogStore.DeleteOrphanedBackupArtifactsAsync(
             cancellationToken
@@ -914,6 +937,32 @@ public sealed class DatabaseBackupCoordinator(
             await MarkRecoveredRestoreRunsAsync(runId, cancellationToken);
             await MarkRunCompletedAsync(runId, cancellationToken);
         }
+    }
+
+    // Without a maintenance marker, a recovery_required run was left behind by a crash.
+    private async Task MarkStaleRecoveryRequiredRunsAsync(CancellationToken cancellationToken)
+    {
+        await catalogStore.UpdateIfChangedAsync(
+            catalog =>
+            {
+                var changed = false;
+                foreach (
+                    var run in catalog.Runs.Where(run =>
+                        run.Operation == "restore" && run.Status == "recovery_required"
+                    )
+                )
+                {
+                    run.Status = "failed";
+                    run.FailureCode = "restore_interrupted_recovered";
+                    run.FailureMessage = GetSafeFailureMessage(run.FailureCode);
+                    run.CompletedAt = DateTimeOffset.UtcNow;
+                    changed = true;
+                }
+
+                return changed;
+            },
+            cancellationToken
+        );
     }
 
     private async Task MarkRestoreTargetAppliedAsync(Guid runId, CancellationToken cancellationToken)
