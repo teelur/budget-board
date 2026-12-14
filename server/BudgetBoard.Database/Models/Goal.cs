@@ -46,6 +46,16 @@ public class Goal
     public ICollection<Account> Accounts { get; set; } = [];
 
     /// <summary>
+    /// Identifier for the custom transaction category that tracks contributions to the goal, if any.
+    /// </summary>
+    public Guid? CategoryID { get; set; } = null;
+
+    /// <summary>
+    /// Reference to the custom transaction category that tracks contributions to the goal.
+    /// </summary>
+    public Category? Category { get; set; } = null;
+
+    /// <summary>
     /// Identifier for the user who owns the goal.
     /// </summary>
     public required Guid UserID { get; set; }

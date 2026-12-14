@@ -255,6 +255,12 @@ public class UserDataContext(DbContextOptions<UserDataContext> options)
             {
                 g.HasMany(e => e.Accounts).WithMany(e => e.Goals);
 
+                // A category linked to a goal can only be removed by deleting the goal.
+                g.HasOne(e => e.Category)
+                    .WithMany()
+                    .HasForeignKey(e => e.CategoryID)
+                    .OnDelete(DeleteBehavior.NoAction);
+
                 g.ToTable("Goal");
             }
         );
