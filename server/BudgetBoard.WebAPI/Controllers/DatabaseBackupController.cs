@@ -23,6 +23,7 @@ public sealed class DatabaseBackupController(
 {
     [HttpGet]
     [EnableRateLimiting("database-backup-read")]
+    [BypassDatabaseOperationLockDuringMaintenance]
     public async Task<IActionResult> Read(CancellationToken cancellationToken)
     {
         return await ExecuteAsync(
@@ -62,6 +63,7 @@ public sealed class DatabaseBackupController(
 
     [HttpPost("{backupId:guid}/restore")]
     [EnableRateLimiting("superuser-management")]
+    [BypassDatabaseOperationLockDuringMaintenance]
     public async Task<IActionResult> Restore(
         Guid backupId,
         [FromBody] DatabaseBackupRestoreRequest request,

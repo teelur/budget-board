@@ -4,6 +4,7 @@ using BudgetBoard.WebAPI.Services;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Localization;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using System.Net;
 using System.Threading.RateLimiting;
@@ -43,6 +44,7 @@ public sealed class DatabaseOperationLockMiddlewareTests
             },
             operationCoordinator.Object,
             localizer.Object,
+            NullLogger<DatabaseOperationLockMiddleware>.Instance,
             requestLimiter
         );
         var context = new DefaultHttpContext();
@@ -70,6 +72,7 @@ public sealed class DatabaseOperationLockMiddlewareTests
             _ => Task.CompletedTask,
             operationCoordinator.Object,
             Mock.Of<IStringLocalizer<ApiResponseStrings>>(),
+            NullLogger<DatabaseOperationLockMiddleware>.Instance,
             requestLimiter
         );
         var context = new DefaultHttpContext();
@@ -112,6 +115,7 @@ public sealed class DatabaseOperationLockMiddlewareTests
             },
             operationCoordinator.Object,
             Mock.Of<IStringLocalizer<ApiResponseStrings>>(),
+            NullLogger<DatabaseOperationLockMiddleware>.Instance,
             requestLimiter
         );
 
@@ -133,6 +137,142 @@ public sealed class DatabaseOperationLockMiddlewareTests
 
         releaseNext.TrySetResult(true);
         await firstRequest;
+    }
+
+    [Fact]
+    public async Task InvokeAsync_WhenRecoveryEndpointAndMaintenanceMarkerExists_BypassesApplicationLock()
+    {
+        using var requestLimiter = CreateRequestConcurrencyLimiter();
+        var operationCoordinator = new Mock<IDatabaseOperationCoordinator>();
+        operationCoordinator.SetupGet(coordinator => coordinator.MaintenanceMarkerExists).Returns(true);
+        var nextCalled = false;
+        var middleware = new DatabaseOperationLockMiddleware(
+            _ =>
+            {
+                nextCalled = true;
+                return Task.CompletedTask;
+            },
+            operationCoordinator.Object,
+            Mock.Of<IStringLocalizer<ApiResponseStrings>>(),
+            NullLogger<DatabaseOperationLockMiddleware>.Instance,
+            requestLimiter
+        );
+        var context = new DefaultHttpContext();
+        context.SetEndpoint(
+            new Endpoint(
+                null,
+                new EndpointMetadataCollection(
+                    new AllowDuringDatabaseMaintenanceAttribute(),
+                    new BypassDatabaseOperationLockDuringMaintenanceAttribute()
+                ),
+                "recovery"
+            )
+        );
+
+        await middleware.InvokeAsync(context);
+
+        nextCalled.Should().BeTrue();
+        operationCoordinator.Verify(
+            coordinator =>
+                coordinator.TryAcquireApplicationRequestLockAsync(
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Never
+        );
+    }
+
+    [Fact]
+    public async Task InvokeAsync_WhenMaintenanceMarkerIsMissing_AcquiresApplicationLockForRecoveryEndpoint()
+    {
+        using var requestLimiter = CreateRequestConcurrencyLimiter();
+        var operationCoordinator = new Mock<IDatabaseOperationCoordinator>();
+        operationCoordinator.SetupGet(coordinator => coordinator.MaintenanceMarkerExists).Returns(false);
+        operationCoordinator
+            .Setup(coordinator =>
+                coordinator.TryAcquireApplicationRequestLockAsync(
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync((IAsyncDisposable?)new NoopAsyncDisposable());
+        var middleware = new DatabaseOperationLockMiddleware(
+            _ => Task.CompletedTask,
+            operationCoordinator.Object,
+            Mock.Of<IStringLocalizer<ApiResponseStrings>>(),
+            NullLogger<DatabaseOperationLockMiddleware>.Instance,
+            requestLimiter
+        );
+        var context = new DefaultHttpContext();
+        context.SetEndpoint(
+            new Endpoint(
+                null,
+                new EndpointMetadataCollection(
+                    new AllowDuringDatabaseMaintenanceAttribute(),
+                    new BypassDatabaseOperationLockDuringMaintenanceAttribute()
+                ),
+                "recovery"
+            )
+        );
+
+        await middleware.InvokeAsync(context);
+
+        operationCoordinator.Verify(
+            coordinator =>
+                coordinator.TryAcquireApplicationRequestLockAsync(
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Once
+        );
+    }
+
+    [Fact]
+    public async Task InvokeAsync_WhenOnlyMaintenanceIsAllowed_DoesNotBypassApplicationLock()
+    {
+        using var requestLimiter = CreateRequestConcurrencyLimiter();
+        var operationCoordinator = new Mock<IDatabaseOperationCoordinator>();
+        operationCoordinator.SetupGet(coordinator => coordinator.MaintenanceMarkerExists).Returns(true);
+        operationCoordinator
+            .Setup(coordinator =>
+                coordinator.TryAcquireApplicationRequestLockAsync(
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync((IAsyncDisposable?)null);
+        var localizer = new Mock<IStringLocalizer<ApiResponseStrings>>();
+        localizer
+            .Setup(strings => strings["DatabaseOperationInProgress"])
+            .Returns(
+                new LocalizedString(
+                    "DatabaseOperationInProgress",
+                    "The database is temporarily unavailable while a restore is in progress."
+                )
+            );
+        var middleware = new DatabaseOperationLockMiddleware(
+            _ => Task.CompletedTask,
+            operationCoordinator.Object,
+            localizer.Object,
+            NullLogger<DatabaseOperationLockMiddleware>.Instance,
+            requestLimiter
+        );
+        var context = new DefaultHttpContext();
+        context.SetEndpoint(
+            new Endpoint(
+                null,
+                new EndpointMetadataCollection(new AllowDuringDatabaseMaintenanceAttribute()),
+                "database-backed-maintenance"
+            )
+        );
+        context.Response.Body = new MemoryStream();
+
+        await middleware.InvokeAsync(context);
+
+        context.Response.StatusCode.Should().Be(StatusCodes.Status503ServiceUnavailable);
+        operationCoordinator.Verify(
+            coordinator =>
+                coordinator.TryAcquireApplicationRequestLockAsync(
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Once
+        );
     }
 
     private static PartitionedRateLimiter<HttpContext> CreateRequestConcurrencyLimiter(

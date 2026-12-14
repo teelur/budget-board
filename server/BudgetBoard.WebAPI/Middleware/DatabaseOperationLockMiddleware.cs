@@ -2,6 +2,7 @@ using BudgetBoard.WebAPI.Resources;
 using BudgetBoard.WebAPI.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Localization;
+using Microsoft.Extensions.Logging;
 using System.Threading.RateLimiting;
 
 namespace BudgetBoard.WebAPI.Middleware;
@@ -10,6 +11,7 @@ public sealed class DatabaseOperationLockMiddleware(
     RequestDelegate next,
     IDatabaseOperationCoordinator operationCoordinator,
     IStringLocalizer<ApiResponseStrings> localizer,
+    ILogger<DatabaseOperationLockMiddleware> logger,
     PartitionedRateLimiter<HttpContext> requestConcurrencyLimiter
 )
 {
@@ -31,6 +33,34 @@ public sealed class DatabaseOperationLockMiddleware(
             context.Response.StatusCode = StatusCodes.Status429TooManyRequests;
             context.Response.Headers.RetryAfter = "1";
             return;
+        }
+
+        var endpointMetadata = context.GetEndpoint()?.Metadata;
+        var canBypassApplicationLock =
+            endpointMetadata?.GetMetadata<AllowDuringDatabaseMaintenanceAttribute>() is not null
+            && endpointMetadata?.GetMetadata<BypassDatabaseOperationLockDuringMaintenanceAttribute>()
+                is not null;
+        if (canBypassApplicationLock)
+        {
+            bool maintenanceMarkerExists;
+            try
+            {
+                maintenanceMarkerExists = operationCoordinator.MaintenanceMarkerExists;
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                logger.LogWarning(
+                    "Database maintenance state could not be read before acquiring the application lock ({ExceptionType})",
+                    exception.GetType().Name
+                );
+                maintenanceMarkerExists = false;
+            }
+
+            if (maintenanceMarkerExists)
+            {
+                await next(context);
+                return;
+            }
         }
 
         await using var lease = await operationCoordinator.TryAcquireApplicationRequestLockAsync(
