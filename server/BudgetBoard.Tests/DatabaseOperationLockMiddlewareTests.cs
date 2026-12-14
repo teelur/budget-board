@@ -1,11 +1,13 @@
 using BudgetBoard.WebAPI.Middleware;
 using BudgetBoard.WebAPI.Resources;
 using BudgetBoard.WebAPI.Services;
+using BudgetBoard.WebAPI.Controllers;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using System.Reflection;
 using System.Net;
 using System.Threading.RateLimiting;
 using System.Text.Json;
@@ -172,6 +174,39 @@ public sealed class DatabaseOperationLockMiddlewareTests
         await middleware.InvokeAsync(context);
 
         nextCalled.Should().BeTrue();
+        DatabaseMaintenanceRecoveryRequest.IsActive(context).Should().BeTrue();
+        operationCoordinator.Verify(
+            coordinator =>
+                coordinator.TryAcquireApplicationRequestLockAsync(
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Never
+        );
+    }
+
+    [Fact]
+    public async Task InvokeAsync_WhenApplicationUserReadAndMaintenanceMarkerExists_BypassesApplicationLock()
+    {
+        using var requestLimiter = CreateRequestConcurrencyLimiter();
+        var operationCoordinator = new Mock<IDatabaseOperationCoordinator>();
+        operationCoordinator.SetupGet(coordinator => coordinator.MaintenanceMarkerExists).Returns(true);
+        var middleware = new DatabaseOperationLockMiddleware(
+            _ => Task.CompletedTask,
+            operationCoordinator.Object,
+            Mock.Of<IStringLocalizer<ApiResponseStrings>>(),
+            NullLogger<DatabaseOperationLockMiddleware>.Instance,
+            requestLimiter
+        );
+        var actionMetadata = typeof(ApplicationUserController)
+            .GetMethod(nameof(ApplicationUserController.Read))!
+            .GetCustomAttributes(inherit: true);
+        var context = new DefaultHttpContext();
+        context.SetEndpoint(
+            new Endpoint(null, new EndpointMetadataCollection(actionMetadata), "application-user")
+        );
+
+        await middleware.InvokeAsync(context);
+
         DatabaseMaintenanceRecoveryRequest.IsActive(context).Should().BeTrue();
         operationCoordinator.Verify(
             coordinator =>

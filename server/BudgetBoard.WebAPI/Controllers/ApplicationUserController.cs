@@ -28,6 +28,7 @@ public class ApplicationUserController(
     [HttpGet]
     [Authorize]
     [AllowDuringDatabaseMaintenance]
+    [BypassDatabaseOperationLockDuringMaintenance]
     public async Task<IActionResult> Read()
     {
         return await HandleRequestAsync(async () =>
