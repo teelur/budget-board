@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using BudgetBoard.Database.Data;
+using BudgetBoard.Database.Models;
 using BudgetBoard.WebAPI.Resources;
 using BudgetBoard.WebAPI.Services;
 using Microsoft.Data.Sqlite;
@@ -528,6 +529,23 @@ public class DatabaseBackupRecoveryTests
         {
             await MarkAllMigrationsAppliedAsync(sqliteConnection);
 
+            var sessionUserId = Guid.NewGuid();
+            const string originalSecurityStamp = "before-restore";
+            await using (var setupContext = new UserDataContext(
+                new DbContextOptionsBuilder<UserDataContext>().UseSqlite(sqliteConnection).Options
+            ))
+            {
+                setupContext.Users.Add(
+                    new ApplicationUser
+                    {
+                        Id = sessionUserId,
+                        UserName = "restore-session",
+                        SecurityStamp = originalSecurityStamp,
+                    }
+                );
+                await setupContext.SaveChangesAsync();
+            }
+
             var targetBackupId = Guid.NewGuid();
             var restoreRun = new DatabaseBackupRunData
             {
@@ -580,6 +598,7 @@ public class DatabaseBackupRecoveryTests
             using var serviceProvider = services.BuildServiceProvider();
 
             DatabaseBackupMaintenanceMarker? currentMarker = null;
+            string? securityStampAtMarkerClear = null;
             var operationCoordinator = new Mock<IDatabaseOperationCoordinator>();
             operationCoordinator
                 .Setup(coordinator =>
@@ -605,12 +624,17 @@ public class DatabaseBackupRecoveryTests
                 .Setup(coordinator =>
                     coordinator.ClearMaintenanceMarkerAsync(It.IsAny<CancellationToken>())
                 )
-                .Returns(() =>
+                .Returns(async () =>
                 {
                     currentMarker = null;
+                    await using var scope = serviceProvider.CreateAsyncScope();
+                    securityStampAtMarkerClear = await scope.ServiceProvider
+                        .GetRequiredService<UserDataContext>()
+                        .Users.Where(user => user.Id == sessionUserId)
+                        .Select(user => user.SecurityStamp)
+                        .SingleAsync();
                     // An unsupported catalog version makes the next catalog write fail.
                     File.WriteAllText(Path.Combine(directory, "catalog.json"), "{\"version\":999}");
-                    return Task.CompletedTask;
                 });
 
             var backupProcess = new Mock<IPostgresBackupProcess>();
@@ -645,6 +669,17 @@ public class DatabaseBackupRecoveryTests
             await coordinator.RestoreBackupAsync(restoreRun, CancellationToken.None);
 
             Assert.Null(currentMarker);
+            Assert.Equal(originalSecurityStamp, securityStampAtMarkerClear);
+            await using (var scope = serviceProvider.CreateAsyncScope())
+            {
+                var invalidatedSecurityStamp = await scope.ServiceProvider
+                    .GetRequiredService<UserDataContext>()
+                    .Users.Where(user => user.Id == sessionUserId)
+                    .Select(user => user.SecurityStamp)
+                    .SingleAsync();
+                Assert.NotEqual(originalSecurityStamp, invalidatedSecurityStamp);
+            }
+
             // Only the target is restored; a rollback would restore the safety backup as well.
             backupProcess.Verify(
                 process =>

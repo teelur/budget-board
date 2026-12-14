@@ -704,8 +704,6 @@ public sealed class DatabaseBackupCoordinator(
             await ApplyDatabaseMigrationsAsync(cancellationToken);
             restorePhase = "validate_database";
             await EnsureDatabaseIsUsableAsync(cancellationToken);
-            restorePhase = "invalidate_sessions";
-            await InvalidateUserSessionsAsync(cancellationToken);
             restorePhase = "record_restore_target_applied";
             await MarkRestoreTargetAppliedAsync(restoreRun.Id, cancellationToken);
             restorePhase = "clear_maintenance_marker";
@@ -734,10 +732,10 @@ public sealed class DatabaseBackupCoordinator(
                 await backupProcess.RestoreBackupAsync(safetyPath, CancellationToken.None);
                 recoveryPhase = "validate_recovered_database";
                 await EnsureDatabaseIsUsableAsync(CancellationToken.None);
-                recoveryPhase = "invalidate_recovered_sessions";
-                await InvalidateUserSessionsAsync(CancellationToken.None);
                 recoveryPhase = "clear_maintenance_marker";
                 await operationCoordinator.ClearMaintenanceMarkerAsync(CancellationToken.None);
+                recoveryPhase = "invalidate_recovered_sessions";
+                await InvalidateUserSessionsAsync(CancellationToken.None);
                 recoveryPhase = "mark_recovered_runs";
                 await MarkRecoveredRestoreRunsAsync(restoreRun.Id, CancellationToken.None);
                 throw new DatabaseBackupServiceException(
@@ -770,6 +768,9 @@ public sealed class DatabaseBackupCoordinator(
                 );
             }
         }
+
+        // Keep sessions usable until clearing the marker commits the restore.
+        await InvalidateUserSessionsAsync(cancellationToken);
 
         // The marker is cleared, so the restore is committed. Failures here must not roll it back.
         try
@@ -851,10 +852,10 @@ public sealed class DatabaseBackupCoordinator(
             await backupProcess.RestoreBackupAsync(safetyPath, cancellationToken);
             recoveryPhase = "validate_recovered_database";
             await EnsureDatabaseIsUsableAsync(cancellationToken);
-            recoveryPhase = "invalidate_recovered_sessions";
-            await InvalidateUserSessionsAsync(cancellationToken);
             recoveryPhase = "clear_maintenance_marker";
             await operationCoordinator.ClearMaintenanceMarkerAsync(cancellationToken);
+            recoveryPhase = "invalidate_recovered_sessions";
+            await InvalidateUserSessionsAsync(cancellationToken);
             recoveryPhase = "mark_recovered_runs";
             await MarkRecoveredRestoreRunsAsync(marker.RestoreRunId, cancellationToken);
             recoveryPhase = "mark_interrupted_run_failed";
