@@ -506,11 +506,13 @@ public sealed class DatabaseBackupCoordinator(
                 return false;
             }
 
+            var backupArtifactCompleted = false;
             try
             {
                 if (run.Operation == "backup")
                 {
                     await CreateBackupArtifactAsync(run, cancellationToken);
+                    backupArtifactCompleted = true;
                     await ApplyRetentionAsync(run.Id, cancellationToken);
                 }
                 else if (run.Operation == "restore")
@@ -524,6 +526,16 @@ public sealed class DatabaseBackupCoordinator(
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
+                if (backupArtifactCompleted)
+                {
+                    logger.LogWarning(
+                        "Database backup run {RunId} completed, but retention cleanup was interrupted",
+                        run.Id
+                    );
+                    await MarkRetentionWarningAsync(run.Id, CancellationToken.None);
+                    return true;
+                }
+
                 await MarkRunFailedAsync(
                     run.Id,
                     "operation_interrupted",
@@ -535,6 +547,17 @@ public sealed class DatabaseBackupCoordinator(
             }
             catch (Exception exception)
             {
+                if (backupArtifactCompleted)
+                {
+                    logger.LogWarning(
+                        exception,
+                        "Database backup run {RunId} completed, but retention cleanup failed",
+                        run.Id
+                    );
+                    await MarkRetentionWarningAsync(run.Id, CancellationToken.None);
+                    return true;
+                }
+
                 var failureCode = GetFailureCode(exception);
                 logger.LogError(
                     "Database backup run {RunId} failed ({ExceptionType}, {FailureCode}); PostgreSQL SQLSTATE: {PostgresSqlState}; affected entities: {AffectedEntities}",
@@ -1073,21 +1096,29 @@ public sealed class DatabaseBackupCoordinator(
 
         if (cleanupFailed)
         {
-            await catalogStore.UpdateAsync(
-                document =>
-                {
-                    var run = document.Runs.SingleOrDefault(item => item.Id == completedRunId);
-                    if (run is not null && run.Status == "completed")
-                    {
-                        run.Status = "completed_with_retention_warning";
-                        run.FailureCode = "retention_cleanup_failed";
-                    }
-
-                    return true;
-                },
-                cancellationToken
-            );
+            await MarkRetentionWarningAsync(completedRunId, cancellationToken);
         }
+    }
+
+    private async Task MarkRetentionWarningAsync(
+        Guid completedRunId,
+        CancellationToken cancellationToken
+    )
+    {
+        await catalogStore.UpdateAsync(
+            document =>
+            {
+                var run = document.Runs.SingleOrDefault(item => item.Id == completedRunId);
+                if (run is not null && run.Status == "completed")
+                {
+                    run.Status = "completed_with_retention_warning";
+                    run.FailureCode = "retention_cleanup_failed";
+                }
+
+                return true;
+            },
+            cancellationToken
+        );
     }
 
     private async Task VerifyArtifactAsync(
