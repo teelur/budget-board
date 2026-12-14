@@ -54,8 +54,7 @@ public class GoalService(
             throw new BudgetBoardServiceException(responseLocalizer["GoalCreateInPastError"]);
         }
 
-        var hasCategory =
-            request.CategoryID.HasValue || !string.IsNullOrWhiteSpace(request.CategoryName);
+        var hasCategory = !string.IsNullOrWhiteSpace(request.CategoryName);
 
         // Goals with a category count what is spent in the category, so accounts are optional.
         if (!hasCategory && !request.AccountIds.Any())
@@ -93,10 +92,6 @@ public class GoalService(
             );
         }
 
-        var existingCategory = request.CategoryID.HasValue
-            ? GetLinkableCategory(userData, request.CategoryID.Value)
-            : null;
-
         var newGoal = new Goal
         {
             Name = request.Name,
@@ -107,15 +102,14 @@ public class GoalService(
                 hasCategory || request.ApplyExistingBalanceTowardsGoal ? 0.0M : runningBalance,
             MonthlyContribution = request.MonthlyContribution,
             Accounts = accounts,
-            CategoryID = existingCategory?.ID,
             UserID = userData.Id,
         };
 
         userDataContext.Goals.Add(newGoal);
 
-        if (hasCategory && existingCategory == null)
+        if (hasCategory)
         {
-            // Creating the category saves the goal with it, so neither is kept if validation fails.
+            // Creating the category saves the goal as well; the goal is linked to the category below.
             newGoal.CategoryID = await CreateGoalCategoryAsync(
                 userData,
                 request.CategoryName!.Trim()
@@ -637,32 +631,6 @@ public class GoalService(
         }
 
         return candidate;
-    }
-
-    /// <summary>
-    /// An existing category can track a goal when it is a custom expense category without
-    /// subcategories that no other goal uses.
-    /// </summary>
-    private Category GetLinkableCategory(ApplicationUser userData, Guid categoryId)
-    {
-        var category = userData.TransactionCategories.FirstOrDefault(c => c.ID == categoryId);
-        if (
-            category == null
-            || !category.CategoryType.Equals(
-                TransactionCategoryTypes.Expense,
-                StringComparison.OrdinalIgnoreCase
-            )
-            || userData.TransactionCategories.Any(c =>
-                c.Parent.Equals(category.Value, StringComparison.OrdinalIgnoreCase)
-            )
-            || userData.Goals.Any(g => g.CategoryID == categoryId)
-        )
-        {
-            logger.LogError("{LogMessage}", logLocalizer["GoalCategoryInvalidLog"]);
-            throw new BudgetBoardServiceException(responseLocalizer["GoalCategoryInvalidError"]);
-        }
-
-        return category;
     }
 
     /// <summary>

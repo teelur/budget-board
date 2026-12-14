@@ -1,4 +1,4 @@
-﻿using BudgetBoard.Database.Data;
+using BudgetBoard.Database.Data;
 using BudgetBoard.Database.Models;
 using BudgetBoard.IntegrationTests.Fakers;
 using BudgetBoard.Service;

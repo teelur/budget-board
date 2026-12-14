@@ -11,7 +11,6 @@ public interface IGoalCreateRequest
     decimal? MonthlyContribution { get; }
     IEnumerable<Guid> AccountIds { get; }
     string? CategoryName { get; }
-    Guid? CategoryID { get; }
 }
 
 public class GoalCreateRequest : IGoalCreateRequest
@@ -27,11 +26,6 @@ public class GoalCreateRequest : IGoalCreateRequest
     /// Creates a new category with this name to track the goal.
     /// </summary>
     public string? CategoryName { get; set; } = null;
-
-    /// <summary>
-    /// Tracks the goal with an existing custom category instead of creating one.
-    /// </summary>
-    public Guid? CategoryID { get; set; } = null;
 }
 
 public interface IGoalUpdateRequest

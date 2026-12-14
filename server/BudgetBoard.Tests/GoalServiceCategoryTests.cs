@@ -115,51 +115,6 @@ public class GoalServiceCategoryTests
         helper.UserDataContext.TransactionCategories.Should().BeEmpty();
         helper.UserDataContext.Goals.Should().BeEmpty();
     }
-
-    [Fact]
-    public async Task CreateGoalAsync_WithExistingCustomCategory_ShouldLinkIt()
-    {
-        // Arrange
-        var helper = new TestHelper();
-        var category = AddCategory(helper, "Vacation Fund", "Goals");
-        var (goalService, _) = CreateServices(helper);
-        var request = CreateRequest("Vacation");
-        request.CategoryName = null;
-        request.CategoryID = category.ID;
-
-        // Act
-        await goalService.CreateGoalAsync(helper.demoUser.Id, request);
-
-        // Assert
-        helper.UserDataContext.Goals.Single().CategoryID.Should().Be(category.ID);
-        helper.UserDataContext.TransactionCategories.Should().ContainSingle();
-    }
-
-    [Fact]
-    public async Task CreateGoalAsync_WithIncomeCategory_ShouldThrowInvalidCategory()
-    {
-        // Arrange
-        var helper = new TestHelper();
-        var category = AddCategory(
-            helper,
-            "Side Job",
-            "Income",
-            TransactionCategoryTypes.Income
-        );
-        var (goalService, _) = CreateServices(helper);
-        var request = CreateRequest("Vacation");
-        request.CategoryName = null;
-        request.CategoryID = category.ID;
-
-        // Act
-        Func<Task> act = async () =>
-            await goalService.CreateGoalAsync(helper.demoUser.Id, request);
-
-        // Assert
-        await act.Should()
-            .ThrowAsync<BudgetBoardServiceException>()
-            .WithMessage("GoalCategoryInvalidError");
-    }
     #endregion
 
     #region ReadGoalsAsync
@@ -451,6 +406,50 @@ public class GoalServiceCategoryTests
         // Assert
         helper.UserDataContext.Goals.Single().Completed.Should().Be(Today);
         helper.UserDataContext.TransactionCategories.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task DeleteGoalAsync_WhenCategoryHasSubcategories_ShouldMoveThemToParentAndKeepTheirTransactions()
+    {
+        // Arrange
+        var helper = new TestHelper();
+        var (goalService, _) = CreateServices(helper);
+        await goalService.CreateGoalAsync(helper.demoUser.Id, CreateRequest("Trip"));
+        var goal = helper.UserDataContext.Goals.Single();
+        var child = AddCategory(helper, "Flights", "Trip");
+        var account = AddAccount(helper);
+        var childTransaction = AddTransaction(helper, account, -50, Today, "Trip", "Flights");
+        helper.UserDataContext.SaveChanges();
+
+        // Act
+        await goalService.DeleteGoalAsync(helper.demoUser.Id, goal.ID);
+
+        // Assert
+        child.Parent.Should().Be("Goals");
+        childTransaction.Category.Should().Be("Goals");
+        childTransaction.Subcategory.Should().Be("Flights");
+    }
+
+    [Fact]
+    public async Task ClearBuiltInTransactionCategoryReferencesAsync_WithGoalCategory_ShouldKeepGoalTransactionsInTheCategory()
+    {
+        // Arrange
+        var helper = new TestHelper();
+        var (goalService, categoryService) = CreateServices(helper);
+        await goalService.CreateGoalAsync(helper.demoUser.Id, CreateRequest("Trip"));
+        var account = AddAccount(helper);
+        var goalTransaction = AddTransaction(helper, account, -50, Today, "Goals", "Trip");
+        var otherTransaction = AddTransaction(helper, account, -20, Today, "Travel", "Hotel");
+        helper.UserDataContext.SaveChanges();
+
+        // Act
+        await categoryService.ClearBuiltInTransactionCategoryReferencesAsync(helper.demoUser.Id);
+
+        // Assert
+        goalTransaction.Category.Should().Be("Trip");
+        goalTransaction.Subcategory.Should().BeNull();
+        otherTransaction.Category.Should().BeNull();
+        otherTransaction.Subcategory.Should().BeNull();
     }
     #endregion
 

@@ -232,6 +232,28 @@ public class TransactionCategoryService(
             StringComparer.OrdinalIgnoreCase
         );
 
+        // A goal's category is a custom category under the built-in "Goals" parent. Clearing both
+        // fields would erase the goal's progress, so the category moves up to be the transaction's
+        // category, as the category itself moves to the top level below.
+        var goalCategoryValues = userData
+            .Goals.Where(g => g.CategoryID.HasValue)
+            .Select(g => userData.TransactionCategories.FirstOrDefault(c => c.ID == g.CategoryID)?.Value)
+            .OfType<string>()
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var transaction in transactions)
+        {
+            if (
+                transaction.Category != null
+                && builtInCategoryValues.Contains(transaction.Category)
+                && transaction.Subcategory != null
+                && goalCategoryValues.Contains(transaction.Subcategory)
+            )
+            {
+                transaction.Category = transaction.Subcategory;
+                transaction.Subcategory = null;
+            }
+        }
+
         foreach (var category in builtInCategoryValues)
         {
             UpdateTransactionsUsingCategory(category, null, transactions, true);
@@ -343,6 +365,41 @@ public class TransactionCategoryService(
         var parent = string.IsNullOrEmpty(transactionCategory.Parent)
             ? null
             : transactionCategory.Parent;
+
+        // Subcategories of the deleted category move up to its parent (or to the top level), and
+        // their transactions keep them.
+        var childValues = userData
+            .TransactionCategories.Where(c =>
+                c.Parent.Equals(value, StringComparison.OrdinalIgnoreCase)
+            )
+            .Select(c => c.Value)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var child in userData.TransactionCategories.Where(c => childValues.Contains(c.Value)))
+        {
+            child.Parent = parent ?? string.Empty;
+        }
+        foreach (var transaction in userData.Accounts.SelectMany(a => a.Transactions))
+        {
+            if (
+                (transaction.Category ?? string.Empty).Equals(
+                    value,
+                    StringComparison.OrdinalIgnoreCase
+                )
+                && transaction.Subcategory != null
+                && childValues.Contains(transaction.Subcategory)
+            )
+            {
+                if (parent == null)
+                {
+                    transaction.Category = transaction.Subcategory;
+                    transaction.Subcategory = null;
+                }
+                else
+                {
+                    transaction.Category = parent;
+                }
+            }
+        }
 
         // Unlike UpdateTransactionsUsingCategory, this keeps the parent when the subcategory
         // matches, so the transaction stays in the parent category instead of becoming

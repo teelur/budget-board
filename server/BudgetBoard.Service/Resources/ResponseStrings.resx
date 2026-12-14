@@ -220,9 +220,6 @@
     <data name="GoalBothDateAndContributionError" xml:space="preserve">
         <value>A goal cannot have both a target date and a monthly contribution.</value>
     </data>
-    <data name="GoalCategoryInvalidError" xml:space="preserve">
-        <value>This category cannot be used for a goal. Choose a custom expense category without subcategories that no other goal uses.</value>
-    </data>
     <data name="GoalCategoryNotSupportedError" xml:space="preserve">
         <value>Payoff goals cannot be tracked with a category.</value>
     </data>
