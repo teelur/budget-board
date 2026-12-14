@@ -551,7 +551,7 @@ public class GoalService(
                     ],
                     autoManageParents: false
                 );
-                budget = await userDataContext.Budgets.FirstAsync(b =>
+                budget = await userDataContext.Budgets.FirstOrDefaultAsync(b =>
                     b.UserID == userId
                     && b.Month == month
                     && b.Category == goal.Category.Value
@@ -561,7 +561,7 @@ public class GoalService(
             // Saving the limit through the budget service also raises the parent limit to cover its
             // children, but only when their sum goes over it (the same rule as editing a child
             // limit on the budgets page). A new budget is saved again for that reason.
-            if (isNew || budget.Limit != limit)
+            if (budget != null && (isNew || budget.Limit != limit))
             {
                 await budgetService.UpdateBudgetAsync(
                     userId,
