@@ -251,7 +251,12 @@ public sealed class DatabaseBackupCoordinator(
                 }
 
                 var activeRuns = catalog.Runs.Where(IsActive).ToArray();
-                var canRecover = operationCoordinator.MaintenanceMarkerExists
+                var hasQueuedOrRunningRun = activeRuns.Any(run =>
+                    run.Status is "queued" or "running"
+                );
+                var canRecover =
+                    operationCoordinator.MaintenanceMarkerExists
+                    && !hasQueuedOrRunningRun
                     && activeRuns.Any(run => run.Status == "recovery_required");
                 if (activeRuns.Length > 0 && !canRecover)
                 {
