@@ -199,6 +199,12 @@
     <data name="GoalBothDateAndContributionLog" xml:space="preserve">
         <value>Goal cannot have both a target date and a monthly contribution.</value>
     </data>
+    <data name="GoalCategoryInvalidLog" xml:space="preserve">
+        <value>Attempted to track a goal with a category that cannot be used for a goal.</value>
+    </data>
+    <data name="GoalCategoryNotSupportedLog" xml:space="preserve">
+        <value>Attempted to track a payoff goal with a category.</value>
+    </data>
     <data name="GoalCompleteAlreadyCompletedLog" xml:space="preserve">
         <value>Attempted to complete a goal that is already completed.</value>
     </data>
@@ -432,6 +438,9 @@
     </data>
     <data name="TransactionCategoryIconTooLongLog" xml:space="preserve">
         <value>Attempted to save a transaction category icon that is too long.</value>
+    </data>
+    <data name="TransactionCategoryLinkedToGoalLog" xml:space="preserve">
+        <value>Attempted to delete a transaction category that is used by a goal.</value>
     </data>
     <data name="TransactionCategoryNotFoundLog" xml:space="preserve">
         <value>Attempted to access a transaction category that does not exist.</value>

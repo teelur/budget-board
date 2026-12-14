@@ -10,6 +10,8 @@ public interface IGoalCreateRequest
     bool ApplyExistingBalanceTowardsGoal { get; }
     decimal? MonthlyContribution { get; }
     IEnumerable<Guid> AccountIds { get; }
+    string? CategoryName { get; }
+    Guid? CategoryID { get; }
 }
 
 public class GoalCreateRequest : IGoalCreateRequest
@@ -20,6 +22,16 @@ public class GoalCreateRequest : IGoalCreateRequest
     public bool ApplyExistingBalanceTowardsGoal { get; set; } = false;
     public decimal? MonthlyContribution { get; set; } = null;
     public required IEnumerable<Guid> AccountIds { get; set; } = [];
+
+    /// <summary>
+    /// Creates a new category with this name to track the goal.
+    /// </summary>
+    public string? CategoryName { get; set; } = null;
+
+    /// <summary>
+    /// Tracks the goal with an existing custom category instead of creating one.
+    /// </summary>
+    public Guid? CategoryID { get; set; } = null;
 }
 
 public interface IGoalUpdateRequest
@@ -55,7 +67,10 @@ public interface IGoalResponse
     decimal? InterestRate { get; }
     DateOnly? Completed { get; }
     decimal PercentComplete { get; }
+    decimal CurrentAmount { get; }
     IEnumerable<IAccountResponse> Accounts { get; }
+    Guid? CategoryID { get; }
+    string? Category { get; }
     Guid UserID { get; }
 }
 
@@ -73,7 +88,10 @@ public class GoalResponse : IGoalResponse
     public decimal? InterestRate { get; set; } = null;
     public DateOnly? Completed { get; set; } = null;
     public decimal PercentComplete { get; set; } = 0.0M;
+    public decimal CurrentAmount { get; set; } = 0.0M;
     public IEnumerable<IAccountResponse> Accounts { get; set; } = [];
+    public Guid? CategoryID { get; set; } = null;
+    public string? Category { get; set; } = null;
     public Guid UserID { get; set; } = Guid.NewGuid();
 
     public GoalResponse(Goal goal, DateOnly asOfDate)
@@ -90,7 +108,10 @@ public class GoalResponse : IGoalResponse
         InterestRate = null;
         Completed = goal.Completed;
         PercentComplete = 0.0M;
+        CurrentAmount = 0.0M;
         Accounts = goal.Accounts.Select(a => new AccountResponse(a, asOfDate));
+        CategoryID = goal.CategoryID;
+        Category = goal.Category?.Value;
         UserID = goal.UserID;
     }
 }
