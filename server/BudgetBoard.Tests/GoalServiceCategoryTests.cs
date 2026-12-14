@@ -406,7 +406,8 @@ public class GoalServiceCategoryTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             Mock.Of<INotificationDispatcher>(),
-            categoryService
+            categoryService,
+            Mock.Of<IBudgetService>()
         );
         await goalService.CreateGoalAsync(user.Id, CreateRequest("Trip"));
         var goal = await context.Goals.SingleAsync();
@@ -453,6 +454,118 @@ public class GoalServiceCategoryTests
     }
     #endregion
 
+    #region Goal budgets
+    [Fact]
+    public async Task CreateGoalAsync_WithCategory_ShouldBudgetMonthlyContributionForCurrentMonth()
+    {
+        // Arrange
+        var helper = new TestHelper();
+        var (goalService, _) = CreateServices(helper);
+
+        // Act
+        await goalService.CreateGoalAsync(helper.demoUser.Id, CreateRequest("Trip"));
+
+        // Assert
+        var budgets = helper.UserDataContext.Budgets.ToList();
+        budgets.Should().HaveCount(2);
+        budgets.Should().OnlyContain(b => b.Month == CurrentMonth);
+        budgets.Single(b => b.Category == "Trip").Limit.Should().Be(100);
+        budgets.Single(b => b.Category == "Goals").Limit.Should().Be(100);
+    }
+
+    [Fact]
+    public async Task CreateGoalAsync_WhenParentBudgetExists_ShouldRaiseParentByGoalBudget()
+    {
+        // Arrange
+        var helper = new TestHelper();
+        var parentBudget = AddBudget(helper, "Goals", 50);
+        helper.UserDataContext.SaveChanges();
+        var (goalService, _) = CreateServices(helper);
+
+        // Act
+        await goalService.CreateGoalAsync(helper.demoUser.Id, CreateRequest("Trip"));
+
+        // Assert
+        parentBudget.Limit.Should().Be(150);
+        helper.UserDataContext.Budgets.Single(b => b.Category == "Trip").Limit.Should().Be(100);
+    }
+
+    [Fact]
+    public async Task CreateGoalAsync_WithCompleteDate_ShouldBudgetEstimatedContribution()
+    {
+        // Arrange
+        var helper = new TestHelper();
+        var (goalService, _) = CreateServices(helper);
+        var request = CreateRequest("Trip", 1200);
+        request.MonthlyContribution = null;
+        request.CompleteDate = Today.AddMonths(12);
+
+        // Act
+        await goalService.CreateGoalAsync(helper.demoUser.Id, request);
+
+        // Assert
+        helper.UserDataContext.Budgets.Single(b => b.Category == "Trip").Limit.Should().Be(100);
+    }
+
+    [Fact]
+    public async Task UpdateGoalAsync_WhenMonthlyContributionChanges_ShouldOnlyUpdateCurrentMonthBudget()
+    {
+        // Arrange
+        var helper = new TestHelper();
+        var (goalService, _) = CreateServices(helper);
+        await goalService.CreateGoalAsync(helper.demoUser.Id, CreateRequest("Trip"));
+        var goal = helper.UserDataContext.Goals.Single();
+        var lastMonthBudget = AddBudget(helper, "Trip", 100, CurrentMonth.AddMonths(-1));
+        helper.UserDataContext.SaveChanges();
+
+        // Act
+        await goalService.UpdateGoalAsync(
+            helper.demoUser.Id,
+            new GoalUpdateRequest
+            {
+                ID = goal.ID,
+                MonthlyContribution = new OptionalField<decimal?>(250),
+            }
+        );
+
+        // Assert
+        var budgets = helper.UserDataContext.Budgets.Where(b => b.Month == CurrentMonth).ToList();
+        budgets.Single(b => b.Category == "Trip").Limit.Should().Be(250);
+        budgets.Single(b => b.Category == "Goals").Limit.Should().Be(250);
+        lastMonthBudget.Limit.Should().Be(100);
+    }
+
+    [Fact]
+    public async Task DeleteGoalAsync_WithCategory_ShouldLowerParentBudgetsByGoalBudgets()
+    {
+        // Arrange
+        var helper = new TestHelper();
+        var (goalService, _) = CreateServices(helper);
+        AddCategory(helper, "Wedding", "Goals");
+        await goalService.CreateGoalAsync(helper.demoUser.Id, CreateRequest("Trip"));
+        var goal = helper.UserDataContext.Goals.Single();
+
+        // This month: the goal's budget (100) plus another child (200). Last month: only the goal.
+        var otherChildBudget = AddBudget(helper, "Wedding", 200);
+        var parentBudget = helper.UserDataContext.Budgets.Single(b => b.Category == "Goals");
+        parentBudget.Limit = 300;
+        AddBudget(helper, "Trip", 100, CurrentMonth.AddMonths(-1));
+        var lastMonthParentBudget = AddBudget(helper, "Goals", 100, CurrentMonth.AddMonths(-1));
+        helper.UserDataContext.SaveChanges();
+
+        // Act
+        await goalService.DeleteGoalAsync(helper.demoUser.Id, goal.ID);
+
+        // Assert
+        helper.UserDataContext.Budgets.Should().NotContain(b => b.Category == "Trip");
+        parentBudget.Limit.Should().Be(200);
+        lastMonthParentBudget.Limit.Should().Be(0);
+        otherChildBudget.Limit.Should().Be(200);
+    }
+    #endregion
+
+    private static readonly DateOnly CurrentMonth = new(Today.Year, Today.Month, 1);
+
     private static (GoalService, TransactionCategoryService) CreateServices(TestHelper helper)
     {
         var nowProvider = new Mock<INowProvider>();
@@ -465,6 +578,13 @@ public class GoalServiceCategoryTests
             TestHelper.CreateMockLocalizer<LogStrings>()
         );
 
+        var budgetService = new BudgetService(
+            Mock.Of<ILogger<IBudgetService>>(),
+            helper.UserDataContext,
+            TestHelper.CreateMockLocalizer<ResponseStrings>(),
+            TestHelper.CreateMockLocalizer<LogStrings>()
+        );
+
         var goalService = new GoalService(
             Mock.Of<ILogger<IGoalService>>(),
             helper.UserDataContext,
@@ -472,7 +592,8 @@ public class GoalServiceCategoryTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             Mock.Of<INotificationDispatcher>(),
-            categoryService
+            categoryService,
+            budgetService
         );
 
         return (goalService, categoryService);

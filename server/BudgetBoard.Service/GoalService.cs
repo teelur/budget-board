@@ -17,7 +17,8 @@ public class GoalService(
     IStringLocalizer<ResponseStrings> responseLocalizer,
     IStringLocalizer<LogStrings> logLocalizer,
     INotificationDispatcher notificationDispatcher,
-    ITransactionCategoryService transactionCategoryService
+    ITransactionCategoryService transactionCategoryService,
+    IBudgetService budgetService
 ) : IGoalService
 {
     private const string GoalsParentCategory = "Goals";
@@ -122,6 +123,8 @@ public class GoalService(
         }
 
         await userDataContext.SaveChangesAsync();
+
+        await UpdateGoalBudgetAsync(userData.Id, newGoal);
     }
 
     /// <inheritdoc />
@@ -265,6 +268,15 @@ public class GoalService(
         }
 
         await userDataContext.SaveChangesAsync();
+
+        if (
+            request.MonthlyContribution.IsSpecified
+            || request.CompleteDate.IsSpecified
+            || request.Amount.HasValue
+        )
+        {
+            await UpdateGoalBudgetAsync(userData.Id, goal);
+        }
     }
 
     /// <inheritdoc />
@@ -277,6 +289,11 @@ public class GoalService(
 
         if (goal.CategoryID is Guid categoryId)
         {
+            if (goal.Category != null)
+            {
+                await LowerParentBudgetsAsync(userData.Id, goal.Category);
+            }
+
             // The goal's category goes too. Its transactions move to the parent category so the
             // history is kept. This saves the goal removal with it.
             await transactionCategoryService.DeleteTransactionCategoryIntoParentAsync(
@@ -479,6 +496,117 @@ public class GoalService(
         );
 
         return userData.TransactionCategories.Single(c => c.Value == value).ID;
+    }
+
+    /// <summary>
+    /// Budgets the goal's monthly contribution in the goal's category for the current month.
+    /// Earlier and later months are left alone. Budgets are created and updated through the budget
+    /// service, so the parent budget is raised to cover the goal.
+    /// </summary>
+    private async Task UpdateGoalBudgetAsync(Guid userId, Goal goal)
+    {
+        if (goal.CategoryID is not Guid categoryId)
+        {
+            return;
+        }
+
+        goal.Category ??= await userDataContext.TransactionCategories.FindAsync(categoryId);
+        if (goal.Category == null)
+        {
+            return;
+        }
+
+        var today = nowProvider.Today;
+        var progress = await GetCategoryProgressAsync(userId, [goal], today);
+        var limit = Math.Round(
+            EstimateGoalMonthlyContribution(goal, today, progress.GetValueOrDefault(goal.ID).Total),
+            2,
+            MidpointRounding.AwayFromZero
+        );
+        if (limit <= 0)
+        {
+            return;
+        }
+
+        var month = new DateOnly(today.Year, today.Month, 1);
+        var budget = (
+            await userDataContext
+                .Budgets.Where(b =>
+                    b.UserID == userId && b.Month.Year == month.Year && b.Month.Month == month.Month
+                )
+                .ToListAsync()
+        ).FirstOrDefault(b =>
+            b.Category.Equals(goal.Category.Value, StringComparison.InvariantCultureIgnoreCase)
+        );
+
+        try
+        {
+            if (budget == null)
+            {
+                await budgetService.CreateBudgetsAsync(
+                    userId,
+                    [
+                        new BudgetCreateRequest
+                        {
+                            Month = month,
+                            Category = goal.Category.Value,
+                            Limit = limit,
+                        },
+                    ],
+                    autoManageParents: true
+                );
+            }
+            else if (budget.Limit != limit)
+            {
+                await budgetService.UpdateBudgetAsync(
+                    userId,
+                    new BudgetUpdateRequest
+                    {
+                        ID = budget.ID,
+                        Limit = limit,
+                        RolloverStartMonth = budget.RolloverStartMonth,
+                    }
+                );
+            }
+        }
+        catch (BudgetBoardServiceException exception)
+        {
+            // The goal is saved already; a missing budget can still be added on the budgets page.
+            logger.LogWarning(
+                "{LogMessage}",
+                logLocalizer["GoalBudgetUpdateFailedLog", exception.Message]
+            );
+        }
+    }
+
+    /// <summary>
+    /// Takes the goal's budgets off its parent's budgets before the goal's category is deleted,
+    /// so the parent does not keep budgeting for a goal that no longer exists.
+    /// </summary>
+    private async Task LowerParentBudgetsAsync(Guid userId, Category category)
+    {
+        if (string.IsNullOrEmpty(category.Parent))
+        {
+            return;
+        }
+
+        var budgets = await userDataContext.Budgets.Where(b => b.UserID == userId).ToListAsync();
+        foreach (
+            var childBudget in budgets.Where(b =>
+                b.Category.Equals(category.Value, StringComparison.InvariantCultureIgnoreCase)
+            )
+        )
+        {
+            var parentBudget = budgets.FirstOrDefault(b =>
+                b.Category.Equals(category.Parent, StringComparison.InvariantCultureIgnoreCase)
+                && b.Month.Year == childBudget.Month.Year
+                && b.Month.Month == childBudget.Month.Month
+            );
+            if (parentBudget != null)
+            {
+                parentBudget.Limit = Math.Max(0, parentBudget.Limit - childBudget.Limit);
+            }
+        }
     }
 
     private async Task RenameGoalCategoryAsync(ApplicationUser userData, Goal goal)

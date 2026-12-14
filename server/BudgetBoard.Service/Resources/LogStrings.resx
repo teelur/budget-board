@@ -199,6 +199,9 @@
     <data name="GoalBothDateAndContributionLog" xml:space="preserve">
         <value>Goal cannot have both a target date and a monthly contribution.</value>
     </data>
+    <data name="GoalBudgetUpdateFailedLog" xml:space="preserve">
+        <value>Could not update the budget for a goal's category: {0}</value>
+    </data>
     <data name="GoalCategoryInvalidLog" xml:space="preserve">
         <value>Attempted to track a goal with a category that cannot be used for a goal.</value>
     </data>

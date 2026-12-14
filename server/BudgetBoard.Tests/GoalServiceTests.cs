@@ -1,4 +1,4 @@
-using BudgetBoard.Database.Data;
+﻿using BudgetBoard.Database.Data;
 using BudgetBoard.Database.Models;
 using BudgetBoard.IntegrationTests.Fakers;
 using BudgetBoard.Service;
@@ -31,7 +31,8 @@ public class GoalServiceTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             Mock.Of<INotificationDispatcher>(),
-            Mock.Of<ITransactionCategoryService>()
+            Mock.Of<ITransactionCategoryService>(),
+            Mock.Of<IBudgetService>()
         );
 
         var accountFaker = new AccountFaker(helper.demoUser.Id);
@@ -103,7 +104,8 @@ public class GoalServiceTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             Mock.Of<INotificationDispatcher>(),
-            Mock.Of<ITransactionCategoryService>()
+            Mock.Of<ITransactionCategoryService>(),
+            Mock.Of<IBudgetService>()
         );
 
         var accountFaker = new AccountFaker(helper.demoUser.Id);
@@ -159,7 +161,8 @@ public class GoalServiceTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             Mock.Of<INotificationDispatcher>(),
-            Mock.Of<ITransactionCategoryService>()
+            Mock.Of<ITransactionCategoryService>(),
+            Mock.Of<IBudgetService>()
         );
 
         var accountFaker = new AccountFaker(helper.demoUser.Id);
@@ -199,7 +202,8 @@ public class GoalServiceTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             Mock.Of<INotificationDispatcher>(),
-            Mock.Of<ITransactionCategoryService>()
+            Mock.Of<ITransactionCategoryService>(),
+            Mock.Of<IBudgetService>()
         );
 
         var accountFaker = new AccountFaker(helper.demoUser.Id);
@@ -240,7 +244,8 @@ public class GoalServiceTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             Mock.Of<INotificationDispatcher>(),
-            Mock.Of<ITransactionCategoryService>()
+            Mock.Of<ITransactionCategoryService>(),
+            Mock.Of<IBudgetService>()
         );
 
         var goal = new GoalCreateRequest
@@ -275,7 +280,8 @@ public class GoalServiceTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             Mock.Of<INotificationDispatcher>(),
-            Mock.Of<ITransactionCategoryService>()
+            Mock.Of<ITransactionCategoryService>(),
+            Mock.Of<IBudgetService>()
         );
 
         var accountFaker = new AccountFaker(helper.demoUser.Id);
@@ -316,7 +322,8 @@ public class GoalServiceTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             Mock.Of<INotificationDispatcher>(),
-            Mock.Of<ITransactionCategoryService>()
+            Mock.Of<ITransactionCategoryService>(),
+            Mock.Of<IBudgetService>()
         );
 
         var accountFaker = new AccountFaker(helper.demoUser.Id);
@@ -357,7 +364,8 @@ public class GoalServiceTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             Mock.Of<INotificationDispatcher>(),
-            Mock.Of<ITransactionCategoryService>()
+            Mock.Of<ITransactionCategoryService>(),
+            Mock.Of<IBudgetService>()
         );
 
         var accountFaker = new AccountFaker(helper.demoUser.Id);
@@ -398,7 +406,8 @@ public class GoalServiceTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             Mock.Of<INotificationDispatcher>(),
-            Mock.Of<ITransactionCategoryService>()
+            Mock.Of<ITransactionCategoryService>(),
+            Mock.Of<IBudgetService>()
         );
 
         var goal = new GoalCreateRequest
@@ -433,7 +442,8 @@ public class GoalServiceTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             Mock.Of<INotificationDispatcher>(),
-            Mock.Of<ITransactionCategoryService>()
+            Mock.Of<ITransactionCategoryService>(),
+            Mock.Of<IBudgetService>()
         );
 
         var goal = new GoalCreateRequest
@@ -470,7 +480,8 @@ public class GoalServiceTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             Mock.Of<INotificationDispatcher>(),
-            Mock.Of<ITransactionCategoryService>()
+            Mock.Of<ITransactionCategoryService>(),
+            Mock.Of<IBudgetService>()
         );
 
         var accountFaker = new AccountFaker(helper.demoUser.Id);
@@ -530,7 +541,8 @@ public class GoalServiceTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             Mock.Of<INotificationDispatcher>(),
-            Mock.Of<ITransactionCategoryService>()
+            Mock.Of<ITransactionCategoryService>(),
+            Mock.Of<IBudgetService>()
         );
 
         var accountFaker = new AccountFaker(helper.demoUser.Id);
@@ -604,7 +616,8 @@ public class GoalServiceTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             Mock.Of<INotificationDispatcher>(),
-            Mock.Of<ITransactionCategoryService>()
+            Mock.Of<ITransactionCategoryService>(),
+            Mock.Of<IBudgetService>()
         );
 
         var accountFaker = new AccountFaker(helper.demoUser.Id);
@@ -658,7 +671,8 @@ public class GoalServiceTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             Mock.Of<INotificationDispatcher>(),
-            Mock.Of<ITransactionCategoryService>()
+            Mock.Of<ITransactionCategoryService>(),
+            Mock.Of<IBudgetService>()
         );
 
         var accountFaker = new AccountFaker(helper.demoUser.Id);
@@ -797,7 +811,8 @@ public class GoalServiceTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             Mock.Of<INotificationDispatcher>(),
-            Mock.Of<ITransactionCategoryService>()
+            Mock.Of<ITransactionCategoryService>(),
+            Mock.Of<IBudgetService>()
         );
 
         var accountFaker = new AccountFaker(helper.demoUser.Id);
@@ -833,7 +848,8 @@ public class GoalServiceTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             Mock.Of<INotificationDispatcher>(),
-            Mock.Of<ITransactionCategoryService>()
+            Mock.Of<ITransactionCategoryService>(),
+            Mock.Of<IBudgetService>()
         );
 
         var accountFaker = new AccountFaker(helper.demoUser.Id);
@@ -882,7 +898,8 @@ public class GoalServiceTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             Mock.Of<INotificationDispatcher>(),
-            Mock.Of<ITransactionCategoryService>()
+            Mock.Of<ITransactionCategoryService>(),
+            Mock.Of<IBudgetService>()
         );
 
         var accountFaker = new AccountFaker(helper.demoUser.Id);
@@ -928,7 +945,8 @@ public class GoalServiceTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             Mock.Of<INotificationDispatcher>(),
-            Mock.Of<ITransactionCategoryService>()
+            Mock.Of<ITransactionCategoryService>(),
+            Mock.Of<IBudgetService>()
         );
 
         var accountFaker = new AccountFaker(helper.demoUser.Id);
@@ -976,7 +994,8 @@ public class GoalServiceTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             Mock.Of<INotificationDispatcher>(),
-            Mock.Of<ITransactionCategoryService>()
+            Mock.Of<ITransactionCategoryService>(),
+            Mock.Of<IBudgetService>()
         );
 
         var accountFaker = new AccountFaker(helper.demoUser.Id);
@@ -1016,7 +1035,8 @@ public class GoalServiceTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             Mock.Of<INotificationDispatcher>(),
-            Mock.Of<ITransactionCategoryService>()
+            Mock.Of<ITransactionCategoryService>(),
+            Mock.Of<IBudgetService>()
         );
 
         var accountFaker = new AccountFaker(helper.demoUser.Id);
@@ -1056,7 +1076,8 @@ public class GoalServiceTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             Mock.Of<INotificationDispatcher>(),
-            Mock.Of<ITransactionCategoryService>()
+            Mock.Of<ITransactionCategoryService>(),
+            Mock.Of<IBudgetService>()
         );
 
         var accountFaker = new AccountFaker(helper.demoUser.Id);
@@ -1104,7 +1125,8 @@ public class GoalServiceTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             Mock.Of<INotificationDispatcher>(),
-            Mock.Of<ITransactionCategoryService>()
+            Mock.Of<ITransactionCategoryService>(),
+            Mock.Of<IBudgetService>()
         );
 
         var accountFaker = new AccountFaker(helper.demoUser.Id);
@@ -1176,7 +1198,8 @@ public class GoalServiceTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             Mock.Of<INotificationDispatcher>(),
-            Mock.Of<ITransactionCategoryService>()
+            Mock.Of<ITransactionCategoryService>(),
+            Mock.Of<IBudgetService>()
         );
 
         var accountFaker = new AccountFaker(helper.demoUser.Id);
@@ -1228,7 +1251,8 @@ public class GoalServiceTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             Mock.Of<INotificationDispatcher>(),
-            Mock.Of<ITransactionCategoryService>()
+            Mock.Of<ITransactionCategoryService>(),
+            Mock.Of<IBudgetService>()
         );
 
         var accountFaker = new AccountFaker(helper.demoUser.Id);
@@ -1277,7 +1301,8 @@ public class GoalServiceTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             Mock.Of<INotificationDispatcher>(),
-            Mock.Of<ITransactionCategoryService>()
+            Mock.Of<ITransactionCategoryService>(),
+            Mock.Of<IBudgetService>()
         );
 
         var accountFaker = new AccountFaker(helper.demoUser.Id);
@@ -1326,7 +1351,8 @@ public class GoalServiceTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             Mock.Of<INotificationDispatcher>(),
-            Mock.Of<ITransactionCategoryService>()
+            Mock.Of<ITransactionCategoryService>(),
+            Mock.Of<IBudgetService>()
         );
 
         var accountFaker = new AccountFaker(helper.demoUser.Id);
@@ -1375,7 +1401,8 @@ public class GoalServiceTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             Mock.Of<INotificationDispatcher>(),
-            Mock.Of<ITransactionCategoryService>()
+            Mock.Of<ITransactionCategoryService>(),
+            Mock.Of<IBudgetService>()
         );
 
         var updatedGoal = new GoalUpdateRequest
@@ -1409,7 +1436,8 @@ public class GoalServiceTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             Mock.Of<INotificationDispatcher>(),
-            Mock.Of<ITransactionCategoryService>()
+            Mock.Of<ITransactionCategoryService>(),
+            Mock.Of<IBudgetService>()
         );
 
         var accountFaker = new AccountFaker(helper.demoUser.Id);
@@ -1457,7 +1485,8 @@ public class GoalServiceTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             Mock.Of<INotificationDispatcher>(),
-            Mock.Of<ITransactionCategoryService>()
+            Mock.Of<ITransactionCategoryService>(),
+            Mock.Of<IBudgetService>()
         );
 
         var accountFaker = new AccountFaker(helper.demoUser.Id);
@@ -1506,7 +1535,8 @@ public class GoalServiceTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             Mock.Of<INotificationDispatcher>(),
-            Mock.Of<ITransactionCategoryService>()
+            Mock.Of<ITransactionCategoryService>(),
+            Mock.Of<IBudgetService>()
         );
 
         var accountFaker = new AccountFaker(helper.demoUser.Id);
@@ -1552,7 +1582,8 @@ public class GoalServiceTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             Mock.Of<INotificationDispatcher>(),
-            Mock.Of<ITransactionCategoryService>()
+            Mock.Of<ITransactionCategoryService>(),
+            Mock.Of<IBudgetService>()
         );
 
         var accountFaker = new AccountFaker(helper.demoUser.Id);
@@ -1602,7 +1633,8 @@ public class GoalServiceTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             Mock.Of<INotificationDispatcher>(),
-            Mock.Of<ITransactionCategoryService>()
+            Mock.Of<ITransactionCategoryService>(),
+            Mock.Of<IBudgetService>()
         );
 
         var accountFaker = new AccountFaker(helper.demoUser.Id);
@@ -1649,7 +1681,8 @@ public class GoalServiceTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             Mock.Of<INotificationDispatcher>(),
-            Mock.Of<ITransactionCategoryService>()
+            Mock.Of<ITransactionCategoryService>(),
+            Mock.Of<IBudgetService>()
         );
 
         var accountFaker = new AccountFaker(helper.demoUser.Id);
@@ -1682,7 +1715,8 @@ public class GoalServiceTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             Mock.Of<INotificationDispatcher>(),
-            Mock.Of<ITransactionCategoryService>()
+            Mock.Of<ITransactionCategoryService>(),
+            Mock.Of<IBudgetService>()
         );
 
         // Act
@@ -1711,7 +1745,8 @@ public class GoalServiceTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             dispatcher.Object,
-            Mock.Of<ITransactionCategoryService>()
+            Mock.Of<ITransactionCategoryService>(),
+            Mock.Of<IBudgetService>()
         );
 
         var accountFaker = new AccountFaker(helper.demoUser.Id);
@@ -1762,7 +1797,8 @@ public class GoalServiceTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             dispatcher.Object,
-            Mock.Of<ITransactionCategoryService>()
+            Mock.Of<ITransactionCategoryService>(),
+            Mock.Of<IBudgetService>()
         );
         var goal = new GoalFaker(helper.demoUser.Id).Generate();
         goal.Completed = null;
@@ -1788,7 +1824,8 @@ public class GoalServiceTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             dispatcher.Object,
-            Mock.Of<ITransactionCategoryService>()
+            Mock.Of<ITransactionCategoryService>(),
+            Mock.Of<IBudgetService>()
         );
 
         var accountFaker = new AccountFaker(helper.demoUser.Id);
@@ -1830,7 +1867,8 @@ public class GoalServiceTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             Mock.Of<INotificationDispatcher>(),
-            Mock.Of<ITransactionCategoryService>()
+            Mock.Of<ITransactionCategoryService>(),
+            Mock.Of<IBudgetService>()
         );
 
         var completedDate = fakeNowProvider.Today.AddDays(-1);
@@ -1951,7 +1989,8 @@ public class GoalServiceTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             dispatcher.Object,
-            Mock.Of<ITransactionCategoryService>()
+            Mock.Of<ITransactionCategoryService>(),
+            Mock.Of<IBudgetService>()
         );
 
         var accountFaker = new AccountFaker(helper.demoUser.Id);
@@ -2029,7 +2068,8 @@ public class GoalServiceTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             Mock.Of<INotificationDispatcher>(),
-            Mock.Of<ITransactionCategoryService>()
+            Mock.Of<ITransactionCategoryService>(),
+            Mock.Of<IBudgetService>()
         );
 
         var accountFaker = new AccountFaker(helper.demoUser.Id);
@@ -2091,6 +2131,7 @@ public class GoalServiceTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             dispatcher,
-            Mock.Of<ITransactionCategoryService>()
+            Mock.Of<ITransactionCategoryService>(),
+            Mock.Of<IBudgetService>()
         );
 }
