@@ -516,6 +516,163 @@ public class DatabaseBackupRecoveryTests
     }
 
     [Fact]
+    public async Task RestoreBackupAsync_WhenSessionInvalidationFailsAfterCommit_FinalizesRestoreRun()
+    {
+        var directory = Path.Combine(
+            Path.GetTempPath(),
+            $"budget-board-backups-{Guid.NewGuid():N}"
+        );
+        await using var sqliteConnection = new SqliteConnection("Data Source=:memory:");
+        await sqliteConnection.OpenAsync();
+
+        try
+        {
+            await MarkAllMigrationsAppliedAsync(sqliteConnection);
+
+            var targetBackupId = Guid.NewGuid();
+            var restoreRun = new DatabaseBackupRunData
+            {
+                Id = Guid.NewGuid(),
+                TargetBackupId = targetBackupId,
+                Operation = "restore",
+                Status = "running",
+            };
+            const string targetContents = "target backup";
+            Directory.CreateDirectory(directory);
+            await File.WriteAllTextAsync(
+                Path.Combine(directory, $"{targetBackupId:N}.dump"),
+                targetContents
+            );
+            var catalogStore = new DatabaseBackupCatalogStore(
+                new DatabaseBackupOptions { DirectoryPath = directory }
+            );
+            await catalogStore.UpdateAsync(
+                catalog =>
+                {
+                    catalog.Runs.Add(
+                        new DatabaseBackupRunData
+                        {
+                            Id = targetBackupId,
+                            Operation = "backup",
+                            Status = "completed",
+                            ArtifactFileName = $"{targetBackupId:N}.dump",
+                            Sha256 = Convert.ToHexString(
+                                SHA256.HashData(Encoding.UTF8.GetBytes(targetContents))
+                            ),
+                        }
+                    );
+                    catalog.Runs.Add(restoreRun);
+                    return true;
+                },
+                CancellationToken.None
+            );
+
+            var services = new ServiceCollection();
+            services.AddDbContext<UserDataContext>(options =>
+                options
+                    .UseSqlite(sqliteConnection)
+                    .ConfigureWarnings(warnings =>
+                        warnings.Ignore(RelationalEventId.PendingModelChangesWarning)
+                    )
+            );
+            services.AddScoped<DatabaseRestoreSessionInvalidator>(_ =>
+                throw new InvalidOperationException("Simulated session invalidation failure")
+            );
+            using var serviceProvider = services.BuildServiceProvider();
+
+            DatabaseBackupMaintenanceMarker? currentMarker = null;
+            var operationCoordinator = new Mock<IDatabaseOperationCoordinator>();
+            operationCoordinator
+                .Setup(coordinator =>
+                    coordinator.ReadMaintenanceMarkerAsync(It.IsAny<CancellationToken>())
+                )
+                .ReturnsAsync(() => currentMarker);
+            operationCoordinator
+                .SetupGet(coordinator => coordinator.MaintenanceMarkerExists)
+                .Returns(() => currentMarker is not null);
+            operationCoordinator
+                .Setup(coordinator =>
+                    coordinator.WriteMaintenanceMarkerAsync(
+                        It.IsAny<DatabaseBackupMaintenanceMarker>(),
+                        It.IsAny<CancellationToken>()
+                    )
+                )
+                .Callback(
+                    (DatabaseBackupMaintenanceMarker marker, CancellationToken _) =>
+                        currentMarker = marker
+                )
+                .Returns(Task.CompletedTask);
+            operationCoordinator
+                .Setup(coordinator =>
+                    coordinator.ClearMaintenanceMarkerAsync(It.IsAny<CancellationToken>())
+                )
+                .Returns(() =>
+                {
+                    currentMarker = null;
+                    return Task.CompletedTask;
+                });
+
+            var backupProcess = new Mock<IPostgresBackupProcess>();
+            backupProcess
+                .Setup(process =>
+                    process.CreateBackupAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())
+                )
+                .Returns(
+                    (string path, CancellationToken _) =>
+                        File.WriteAllTextAsync(path, "safety backup")
+                );
+            backupProcess
+                .Setup(process =>
+                    process.ValidateBackupAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())
+                )
+                .Returns(Task.CompletedTask);
+            backupProcess
+                .Setup(process =>
+                    process.RestoreBackupAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())
+                )
+                .Returns(Task.CompletedTask);
+
+            var logger = new CapturingLogger<DatabaseBackupCoordinator>();
+            var coordinator = new DatabaseBackupCoordinator(
+                catalogStore,
+                operationCoordinator.Object,
+                backupProcess.Object,
+                serviceProvider.GetRequiredService<IServiceScopeFactory>(),
+                Mock.Of<IStringLocalizer<ApiResponseStrings>>(),
+                logger
+            );
+
+            await coordinator.RestoreBackupAsync(restoreRun, CancellationToken.None);
+
+            Assert.Null(currentMarker);
+            var storedRestoreRun = (await catalogStore.ReadAsync(CancellationToken.None)).Runs
+                .Single(run => run.Id == restoreRun.Id);
+            Assert.Equal("completed", storedRestoreRun.Status);
+            Assert.Null(storedRestoreRun.FailureCode);
+            Assert.Contains(
+                logger.Messages,
+                message =>
+                    message.Contains(
+                        $"Database restore run {restoreRun.Id} was committed, but session invalidation failed",
+                        StringComparison.Ordinal
+                    )
+            );
+            backupProcess.Verify(
+                process =>
+                    process.RestoreBackupAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
+                Times.Once
+            );
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
     public async Task RestoreBackupAsync_WhenRecordingCommittedRestoreFails_DoesNotRollBack()
     {
         var directory = Path.Combine(

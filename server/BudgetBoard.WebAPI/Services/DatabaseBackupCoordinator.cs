@@ -793,7 +793,22 @@ public sealed class DatabaseBackupCoordinator(
         }
 
         // Keep sessions usable until clearing the marker commits the restore.
-        await InvalidateUserSessionsAsync(cancellationToken);
+        try
+        {
+            restorePhase = "invalidate_committed_sessions";
+            await InvalidateUserSessionsAsync(CancellationToken.None);
+        }
+        catch (Exception sessionInvalidationException)
+        {
+            logger.LogCritical(
+                "Database restore run {RunId} was committed, but session invalidation failed ({ExceptionType}, {FailureCode}); PostgreSQL SQLSTATE: {PostgresSqlState}; affected entities: {AffectedEntities}. The run will still be finalized.",
+                restoreRun.Id,
+                sessionInvalidationException.GetType().Name,
+                GetFailureCode(sessionInvalidationException),
+                GetPostgresSqlState(sessionInvalidationException),
+                GetConcurrencyAffectedEntities(sessionInvalidationException)
+            );
+        }
 
         // The marker is cleared, so the restore is committed. Failures here must not roll it back.
         try
