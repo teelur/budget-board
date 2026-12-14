@@ -15,6 +15,8 @@ const failureMessageKeys: Record<string, string> = {
   restore_failed_recovered: "database_backup_failure_restore_recovered",
   restore_interrupted_recovered: "database_backup_failure_restore_recovered",
   restore_recovery_required: "database_backup_failure_recovery_required",
+  restore_session_invalidation_required:
+    "database_backup_failure_session_invalidation_pending",
   retention_cleanup_failed: "database_backup_failure_retention",
   safety_backup_failed: "database_backup_failure_safety",
   safety_backup_unavailable: "database_backup_failure_recovery_required",

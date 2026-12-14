@@ -27,6 +27,8 @@ const backupErrorMessageKeys: Record<string, string> = {
   restore_confirmation_required: "database_backup_error_confirmation",
   restore_failed_recovered: "database_backup_failure_restore_recovered",
   restore_recovery_required: "database_backup_failure_recovery_required",
+  restore_session_invalidation_required:
+    "database_backup_failure_session_invalidation_pending",
   safety_backup_failed: "database_backup_failure_safety",
   safety_backup_unavailable: "database_backup_failure_recovery_required",
   storage_permission_denied: "database_backup_failure_permissions",

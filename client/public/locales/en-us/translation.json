@@ -278,6 +278,7 @@
   "database_backup_failure_interrupted": "The operation was interrupted by a server restart.",
   "database_backup_failure_permissions": "The backup directory is not writable.",
   "database_backup_failure_recovery_required": "Restore recovery is required before normal use can resume.",
+  "database_backup_failure_session_invalidation_pending": "The database restore committed, but session invalidation is pending.",
   "database_backup_failure_restore_recovered": "The restore failed. The database was recovered from the pre-restore safety backup.",
   "database_backup_failure_retention": "The backup completed, but older backup files could not all be removed.",
   "database_backup_failure_safety": "The pre-restore safety backup failed, so the restore was not started.",

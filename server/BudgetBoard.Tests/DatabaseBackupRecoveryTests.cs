@@ -499,12 +499,28 @@ public class DatabaseBackupRecoveryTests
             var exception = await Assert.ThrowsAsync<DatabaseBackupServiceException>(() =>
                 coordinator.RestoreBackupAsync(restoreRun, CancellationToken.None)
             );
-            Assert.Equal("restore_failed_recovered", exception.Code);
+            Assert.Equal(
+                recoveryClearFailsAfterRemovingMarker
+                    ? "restore_session_invalidation_required"
+                    : "restore_failed_recovered",
+                exception.Code
+            );
             var storedRestoreRun = (
                 await catalogStore.ReadAsync(CancellationToken.None)
             ).Runs.Single(run => run.Id == restoreRun.Id);
-            Assert.NotEqual("completed", storedRestoreRun.Status);
+            Assert.Equal(
+                recoveryClearFailsAfterRemovingMarker ? "recovery_required" : "failed",
+                storedRestoreRun.Status
+            );
             Assert.Null(storedRestoreRun.RestoreTargetAppliedAt);
+            Assert.Equal(
+                recoveryClearFailsAfterRemovingMarker ? "restore_failed_recovered" : null,
+                storedRestoreRun.SessionInvalidationFailureCode
+            );
+            Assert.Equal(
+                recoveryClearFailsAfterRemovingMarker,
+                storedRestoreRun.SessionInvalidationPendingAt is not null
+            );
         }
         finally
         {
@@ -516,7 +532,7 @@ public class DatabaseBackupRecoveryTests
     }
 
     [Fact]
-    public async Task RestoreBackupAsync_WhenSessionInvalidationFailsAfterCommit_FinalizesRestoreRun()
+    public async Task RestoreBackupAsync_WhenInvalidationFails_RetriesPendingStepWithoutRollingBack()
     {
         var directory = Path.Combine(
             Path.GetTempPath(),
@@ -575,12 +591,24 @@ public class DatabaseBackupRecoveryTests
                         warnings.Ignore(RelationalEventId.PendingModelChangesWarning)
                     )
             );
-            services.AddScoped<DatabaseRestoreSessionInvalidator>(_ =>
-                throw new InvalidOperationException("Simulated session invalidation failure")
-            );
+            var invalidationAttempts = 0;
+            services.AddScoped<DatabaseRestoreSessionInvalidator>(provider =>
+            {
+                if (++invalidationAttempts == 1)
+                {
+                    throw new InvalidOperationException(
+                        "Simulated session invalidation failure"
+                    );
+                }
+
+                return new DatabaseRestoreSessionInvalidator(
+                    provider.GetRequiredService<UserDataContext>()
+                );
+            });
             using var serviceProvider = services.BuildServiceProvider();
 
             DatabaseBackupMaintenanceMarker? currentMarker = null;
+            var invalidationAttemptsAtMarkerClear = 0;
             var operationCoordinator = new Mock<IDatabaseOperationCoordinator>();
             operationCoordinator
                 .Setup(coordinator =>
@@ -590,6 +618,26 @@ public class DatabaseBackupRecoveryTests
             operationCoordinator
                 .SetupGet(coordinator => coordinator.MaintenanceMarkerExists)
                 .Returns(() => currentMarker is not null);
+            operationCoordinator
+                .Setup(coordinator =>
+                    coordinator.AcquireExclusiveDatabaseOperationLocksAsync(
+                        It.IsAny<CancellationToken>()
+                    )
+                )
+                .Returns(
+                    (CancellationToken _) =>
+                        Task.FromResult<IAsyncDisposable>(new NoopAsyncDisposable())
+                );
+            operationCoordinator
+                .Setup(coordinator =>
+                    coordinator.AcquireExclusiveLongRunningOperationLockAsync(
+                        It.IsAny<CancellationToken>()
+                    )
+                )
+                .Returns(
+                    (CancellationToken _) =>
+                        Task.FromResult<IAsyncDisposable>(new NoopAsyncDisposable())
+                );
             operationCoordinator
                 .Setup(coordinator =>
                     coordinator.WriteMaintenanceMarkerAsync(
@@ -608,6 +656,7 @@ public class DatabaseBackupRecoveryTests
                 )
                 .Returns(() =>
                 {
+                    invalidationAttemptsAtMarkerClear = invalidationAttempts;
                     currentMarker = null;
                     return Task.CompletedTask;
                 });
@@ -632,31 +681,47 @@ public class DatabaseBackupRecoveryTests
                 )
                 .Returns(Task.CompletedTask);
 
-            var logger = new CapturingLogger<DatabaseBackupCoordinator>();
             var coordinator = new DatabaseBackupCoordinator(
                 catalogStore,
                 operationCoordinator.Object,
                 backupProcess.Object,
                 serviceProvider.GetRequiredService<IServiceScopeFactory>(),
                 Mock.Of<IStringLocalizer<ApiResponseStrings>>(),
-                logger
+                NullLogger<DatabaseBackupCoordinator>.Instance
             );
 
-            await coordinator.RestoreBackupAsync(restoreRun, CancellationToken.None);
-
+            var exception = await Assert.ThrowsAsync<DatabaseBackupServiceException>(() =>
+                coordinator.RestoreBackupAsync(restoreRun, CancellationToken.None)
+            );
+            Assert.Equal("restore_session_invalidation_required", exception.Code);
             Assert.Null(currentMarker);
+            Assert.Equal(1, invalidationAttempts);
+            Assert.Equal(0, invalidationAttemptsAtMarkerClear);
+            operationCoordinator.Verify(
+                item => item.ClearMaintenanceMarkerAsync(It.IsAny<CancellationToken>()),
+                Times.Once
+            );
+            backupProcess.Verify(
+                process =>
+                    process.RestoreBackupAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
+                Times.Once
+            );
+            var pendingRun = (await catalogStore.ReadAsync(CancellationToken.None)).Runs.Single(
+                run => run.Id == restoreRun.Id
+            );
+            Assert.Equal("recovery_required", pendingRun.Status);
+            Assert.NotNull(pendingRun.SessionInvalidationPendingAt);
+            Assert.Null(pendingRun.SessionInvalidationFailureCode);
+
+            await coordinator.ReconcileInterruptedOperationsAsync(CancellationToken.None);
+
+            Assert.Equal(2, invalidationAttempts);
+            Assert.Equal(0, invalidationAttemptsAtMarkerClear);
             var storedRestoreRun = (await catalogStore.ReadAsync(CancellationToken.None)).Runs
                 .Single(run => run.Id == restoreRun.Id);
             Assert.Equal("completed", storedRestoreRun.Status);
             Assert.Null(storedRestoreRun.FailureCode);
-            Assert.Contains(
-                logger.Messages,
-                message =>
-                    message.Contains(
-                        $"Database restore run {restoreRun.Id} was committed, but session invalidation failed",
-                        StringComparison.Ordinal
-                    )
-            );
+            Assert.Null(storedRestoreRun.SessionInvalidationPendingAt);
             backupProcess.Verify(
                 process =>
                     process.RestoreBackupAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
@@ -823,9 +888,12 @@ public class DatabaseBackupRecoveryTests
                 NullLogger<DatabaseBackupCoordinator>.Instance
             );
 
-            await coordinator.RestoreBackupAsync(restoreRun, CancellationToken.None);
+            var exception = await Assert.ThrowsAsync<DatabaseBackupServiceException>(() =>
+                coordinator.RestoreBackupAsync(restoreRun, CancellationToken.None)
+            );
 
             Assert.Null(currentMarker);
+            Assert.Equal("restore_session_invalidation_required", exception.Code);
             Assert.Equal(originalSecurityStamp, securityStampAtMarkerClear);
             await using (var scope = serviceProvider.CreateAsyncScope())
             {
@@ -834,7 +902,8 @@ public class DatabaseBackupRecoveryTests
                     .Users.Where(user => user.Id == sessionUserId)
                     .Select(user => user.SecurityStamp)
                     .SingleAsync();
-                Assert.NotEqual(originalSecurityStamp, invalidatedSecurityStamp);
+                Assert.Equal(originalSecurityStamp, invalidatedSecurityStamp);
+                Assert.Equal(securityStampAtMarkerClear, invalidatedSecurityStamp);
             }
 
             // Only the target is restored; a rollback would restore the safety backup as well.
@@ -1042,6 +1111,16 @@ public class DatabaseBackupRecoveryTests
                 );
             operationCoordinator
                 .Setup(coordinator =>
+                    coordinator.AcquireExclusiveLongRunningOperationLockAsync(
+                        It.IsAny<CancellationToken>()
+                    )
+                )
+                .Returns(
+                    (CancellationToken _) =>
+                        Task.FromResult<IAsyncDisposable>(new NoopAsyncDisposable())
+                );
+            operationCoordinator
+                .Setup(coordinator =>
                     coordinator.ClearMaintenanceMarkerAsync(It.IsAny<CancellationToken>())
                 )
                 .Returns(() =>
@@ -1081,11 +1160,24 @@ public class DatabaseBackupRecoveryTests
 
             await coordinator.RecoverInterruptedRestoreAsync(CancellationToken.None);
 
+            var pendingRestoreRun = (
+                await catalogStore.ReadAsync(CancellationToken.None)
+            ).Runs.Single(run => run.Id == restoreRunId);
+            Assert.Equal("recovery_required", pendingRestoreRun.Status);
+            Assert.Equal(
+                "restore_session_invalidation_required",
+                pendingRestoreRun.FailureCode
+            );
+            Assert.NotNull(pendingRestoreRun.SessionInvalidationPendingAt);
+
+            await coordinator.ReconcileInterruptedOperationsAsync(CancellationToken.None);
+
             var storedRestoreRun = (
                 await catalogStore.ReadAsync(CancellationToken.None)
             ).Runs.Single(run => run.Id == restoreRunId);
             Assert.Equal("failed", storedRestoreRun.Status);
             Assert.Equal("restore_interrupted_recovered", storedRestoreRun.FailureCode);
+            Assert.Null(storedRestoreRun.SessionInvalidationPendingAt);
         }
         finally
         {
@@ -1103,9 +1195,13 @@ public class DatabaseBackupRecoveryTests
             Path.GetTempPath(),
             $"budget-board-backups-{Guid.NewGuid():N}"
         );
+        await using var sqliteConnection = new SqliteConnection("Data Source=:memory:");
+        await sqliteConnection.OpenAsync();
 
         try
         {
+            await MarkAllMigrationsAppliedAsync(sqliteConnection);
+
             var appliedRestoreId = Guid.NewGuid();
             var unappliedRestoreId = Guid.NewGuid();
             Directory.CreateDirectory(directory);
@@ -1146,11 +1242,22 @@ public class DatabaseBackupRecoveryTests
                 )
                 .Returns((CancellationToken _) => Task.FromResult<IAsyncDisposable>(new NoopAsyncDisposable()));
 
+            var services = new ServiceCollection();
+            services.AddDbContext<UserDataContext>(options =>
+                options
+                    .UseSqlite(sqliteConnection)
+                    .ConfigureWarnings(warnings =>
+                        warnings.Ignore(RelationalEventId.PendingModelChangesWarning)
+                    )
+            );
+            services.AddScoped<DatabaseRestoreSessionInvalidator>();
+            using var serviceProvider = services.BuildServiceProvider();
+
             var coordinator = new DatabaseBackupCoordinator(
                 catalogStore,
                 operationCoordinator.Object,
                 Mock.Of<IPostgresBackupProcess>(),
-                Mock.Of<IServiceScopeFactory>(),
+                serviceProvider.GetRequiredService<IServiceScopeFactory>(),
                 Mock.Of<IStringLocalizer<ApiResponseStrings>>(),
                 NullLogger<DatabaseBackupCoordinator>.Instance
             );
