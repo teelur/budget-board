@@ -7,11 +7,7 @@ import {
   Stack,
   useComputedColorScheme,
 } from "@mantine/core";
-import {
-  ActionIcon,
-  NavbarLink,
-  Tooltip,
-} from "@teelur/budget-board-ui";
+import { ActionIcon, NavbarLink, Tooltip } from "@teelur/budget-board-ui";
 import { darkTextPrimaryGhostActionIconStyle } from "./darkActionIconStyles";
 import {
   getNavbarBurgerColor,
@@ -35,7 +31,7 @@ import NavbarFooter from "./NavbarFooter/NavbarFooter";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useLocation } from "react-router";
 import { useLogoutMutation } from "~/hooks/mutations/auth/useLogoutMutation";
-import { useApplicationUserQuery } from "~/hooks/queries/useApplicationUserQuery";
+import { useApplicationUserNavigationState } from "~/hooks/queries/useApplicationUserNavigationState";
 import React from "react";
 
 interface NavbarProps {
@@ -68,7 +64,7 @@ const Navbar = (props: NavbarProps) => {
   const navigate = useNavigate();
   const location = useLocation();
   const logoutMutation = useLogoutMutation();
-  const applicationUserQuery = useApplicationUserQuery();
+  const applicationUserNavigationState = useApplicationUserNavigationState();
 
   const sidebarItems: NavbarItem[] = [
     {
@@ -142,11 +138,14 @@ const Navbar = (props: NavbarProps) => {
       { path: "/settings/notifications", label: t("notification_settings") },
       { path: "/settings/security", label: t("security") },
       { path: "/settings/advanced", label: t("advanced_settings") },
-      ...(applicationUserQuery.data?.isSuperuser
+      ...(applicationUserNavigationState.isSuperuser
         ? [
             { path: "/settings/user-management", label: t("user_management") },
             { path: "/settings/admin-history", label: t("admin_history") },
-            { path: "/settings/database-backups", label: t("database_backups") },
+            {
+              path: "/settings/database-backups",
+              label: t("database_backups"),
+            },
           ]
         : []),
     ],
@@ -278,7 +277,7 @@ const Navbar = (props: NavbarProps) => {
           />
           <NavbarFooter
             showExpandedNav={showExpandedNav}
-            username={applicationUserQuery.data?.username}
+            username={applicationUserNavigationState.username}
           />
         </Stack>
       </Stack>

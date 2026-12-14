@@ -28,7 +28,6 @@ public class ApplicationUserController(
     [HttpGet]
     [Authorize]
     [AllowDuringDatabaseMaintenance]
-    [BypassDatabaseOperationLockDuringMaintenance]
     public async Task<IActionResult> Read()
     {
         return await HandleRequestAsync(async () =>
@@ -44,6 +43,28 @@ public class ApplicationUserController(
                 await applicationUserService.ReadApplicationUserAsync(parsedUserId, userManager)
             );
         });
+    }
+
+    [HttpGet("recovery-state")]
+    [Authorize]
+    [AllowDuringDatabaseMaintenance]
+    [BypassDatabaseOperationLockDuringMaintenance]
+    public IActionResult ReadRecoveryState()
+    {
+        if (
+            !Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var parsedUserId)
+        )
+        {
+            return Unauthorized();
+        }
+
+        return Ok(
+            new ApplicationUserRecoveryStateResponse(
+                parsedUserId,
+                User.FindFirstValue(ClaimTypes.Name),
+                User.IsInRole(SuperuserConstants.RoleName)
+            )
+        );
     }
 
     [HttpPut]
