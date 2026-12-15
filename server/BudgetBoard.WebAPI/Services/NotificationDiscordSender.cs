@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -64,6 +65,7 @@ public sealed class NotificationDiscordSender(
         CancellationToken cancellationToken
     )
     {
+        var startedAt = Stopwatch.GetTimestamp();
         try
         {
             var configuration = JsonSerializer.Deserialize<DiscordConfiguration>(
@@ -128,9 +130,10 @@ public sealed class NotificationDiscordSender(
                 logger.LogWarning(
                     "{LogMessage}",
                     logLocalizer[
-                        "NotificationDestinationHttpFailureLog",
-                        destination.ID,
-                        (int)response.StatusCode
+                        "NotificationDestinationHttpFailureWithElapsedLog",
+                        destination.Name,
+                        (int)response.StatusCode,
+                        (long)Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds
                     ]
                 );
                 return false;
@@ -143,9 +146,11 @@ public sealed class NotificationDiscordSender(
             logger.LogWarning(
                 "{LogMessage}",
                 logLocalizer[
-                    "NotificationDestinationSendFailedLog",
-                    destination.ID,
-                    GetFailureCategory(exception)
+                    "NotificationDestinationSendFailedWithElapsedLog",
+                    destination.Name,
+                    exception.GetType().Name,
+                    GetFailureCategory(exception),
+                    (long)Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds
                 ]
             );
             return false;

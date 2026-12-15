@@ -3,6 +3,7 @@ using BudgetBoard.Database.Models;
 using BudgetBoard.Service.Interfaces;
 using BudgetBoard.Service.Models;
 using BudgetBoard.WebAPI.Models;
+using BudgetBoard.WebAPI.Middleware;
 using BudgetBoard.WebAPI.Resources;
 using BudgetBoard.WebAPI.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -26,6 +27,7 @@ public class ApplicationUserController(
 {
     [HttpGet]
     [Authorize]
+    [AllowDuringDatabaseMaintenance]
     public async Task<IActionResult> Read()
     {
         return await HandleRequestAsync(async () =>
@@ -41,6 +43,28 @@ public class ApplicationUserController(
                 await applicationUserService.ReadApplicationUserAsync(parsedUserId, userManager)
             );
         });
+    }
+
+    [HttpGet("recovery-state")]
+    [Authorize]
+    [AllowDuringDatabaseMaintenance]
+    [BypassDatabaseOperationLockDuringMaintenance]
+    public IActionResult ReadRecoveryState()
+    {
+        if (
+            !Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var parsedUserId)
+        )
+        {
+            return Unauthorized();
+        }
+
+        return Ok(
+            new ApplicationUserRecoveryStateResponse(
+                parsedUserId,
+                User.FindFirstValue(ClaimTypes.Name),
+                User.IsInRole(SuperuserConstants.RoleName)
+            )
+        );
     }
 
     [HttpPut]

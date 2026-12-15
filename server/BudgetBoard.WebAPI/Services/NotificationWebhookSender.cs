@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -149,6 +150,7 @@ public sealed partial class NotificationWebhookSender(
         CancellationToken cancellationToken
     )
     {
+        var startedAt = Stopwatch.GetTimestamp();
         try
         {
             var configuration = JsonSerializer.Deserialize<WebhookConfiguration>(
@@ -189,9 +191,10 @@ public sealed partial class NotificationWebhookSender(
                 logger.LogWarning(
                     "{LogMessage}",
                     logLocalizer[
-                        "NotificationDestinationHttpFailureLog",
-                        destination.ID,
-                        (int)response.StatusCode
+                        "NotificationDestinationHttpFailureWithElapsedLog",
+                        destination.Name,
+                        (int)response.StatusCode,
+                        (long)Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds
                     ]
                 );
                 return false;
@@ -203,9 +206,11 @@ public sealed partial class NotificationWebhookSender(
             logger.LogWarning(
                 "{LogMessage}",
                 logLocalizer[
-                    "NotificationDestinationSendFailedLog",
-                    destination.ID,
-                    GetFailureCategory(exception)
+                    "NotificationDestinationSendFailedWithElapsedLog",
+                    destination.Name,
+                    exception.GetType().Name,
+                    GetFailureCategory(exception),
+                    (long)Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds
                 ]
             );
             return false;

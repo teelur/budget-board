@@ -26,6 +26,7 @@ import {
   budgetBoardDataColors,
   Notification,
 } from "@teelur/budget-board-ui";
+import { isAxiosError } from "axios";
 import {
   AlertCircle,
   CircleCheckIcon,
@@ -34,7 +35,10 @@ import {
 } from "lucide-react";
 import i18n from "~/i18n/config";
 import { NotificationType, showNotification } from "~/helpers/notifications";
-import { translateAxiosError } from "~/helpers/requests";
+import {
+  applicationUserQueryKey,
+  translateAxiosError,
+} from "~/helpers/requests";
 
 import Welcome from "~/app/Unauthorized/Welcome";
 import OidcCallback from "~/app/Unauthorized/OidcCallback/OidcCallback";
@@ -194,6 +198,14 @@ const queryClient = new QueryClient({
       if (
         (query.meta as { skipGlobalErrorToast?: boolean } | undefined)
           ?.skipGlobalErrorToast
+      ) {
+        return;
+      }
+
+      if (
+        query.queryKey[0] === applicationUserQueryKey &&
+        isAxiosError(error) &&
+        error.response?.status === 503
       ) {
         return;
       }

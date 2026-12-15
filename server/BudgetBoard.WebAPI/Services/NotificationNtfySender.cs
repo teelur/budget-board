@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -97,6 +98,7 @@ public sealed class NotificationNtfySender(
         CancellationToken cancellationToken
     )
     {
+        var startedAt = Stopwatch.GetTimestamp();
         try
         {
             var configuration = JsonSerializer.Deserialize<NtfyConfiguration>(
@@ -142,7 +144,11 @@ public sealed class NotificationNtfySender(
             );
             if (!response.IsSuccessStatusCode)
             {
-                LogHttpFailure(destination.ID, response.StatusCode);
+                LogHttpFailure(
+                    destination.Name,
+                    response.StatusCode,
+                    (long)Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds
+                );
                 return false;
             }
 
@@ -153,9 +159,11 @@ public sealed class NotificationNtfySender(
             logger.LogWarning(
                 "{LogMessage}",
                 logLocalizer[
-                    "NotificationDestinationSendFailedLog",
-                    destination.ID,
-                    GetFailureCategory(exception)
+                    "NotificationDestinationSendFailedWithElapsedLog",
+                    destination.Name,
+                    exception.GetType().Name,
+                    GetFailureCategory(exception),
+                    (long)Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds
                 ]
             );
             return false;
@@ -174,13 +182,18 @@ public sealed class NotificationNtfySender(
             : $"{notification.Message}{Environment.NewLine}{Environment.NewLine}{details}";
     }
 
-    private void LogHttpFailure(Guid destinationId, HttpStatusCode statusCode) =>
+    private void LogHttpFailure(
+        string destinationName,
+        HttpStatusCode statusCode,
+        long elapsedMilliseconds
+    ) =>
         logger.LogWarning(
             "{LogMessage}",
             logLocalizer[
-                "NotificationDestinationHttpFailureLog",
-                destinationId,
-                (int)statusCode
+                "NotificationDestinationHttpFailureWithElapsedLog",
+                destinationName,
+                (int)statusCode,
+                elapsedMilliseconds
             ]
         );
 
