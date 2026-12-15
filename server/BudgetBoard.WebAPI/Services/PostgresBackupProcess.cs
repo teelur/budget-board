@@ -182,6 +182,15 @@ internal static class PostgresApplicationSchemaResetter
             await dropSchema.ExecuteNonQueryAsync(cancellationToken);
         }
 
+        await using (var dropLargeObjects = new NpgsqlCommand(
+            "SELECT lo_unlink(oid) FROM pg_largeobject_metadata",
+            connection,
+            transaction
+        ))
+        {
+            await dropLargeObjects.ExecuteNonQueryAsync(cancellationToken);
+        }
+
         await using (var createSchema = new NpgsqlCommand(
             $"CREATE SCHEMA {schemaIdentifier}",
             connection,
