@@ -539,7 +539,7 @@ public class DatabaseBackupRecoveryTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task RestoreBackupAsync_WhenClearingMaintenanceMarkerFails_DoesNotRollBackInvalidatedRestore(
+    public async Task RestoreBackupAsync_WhenClearingMaintenanceMarkerFails_DoesNotRollBackAndProtectsSafetyBackup(
         bool recoveryClearFailsAfterRemovingMarker
     )
     {
@@ -563,17 +563,22 @@ public class DatabaseBackupRecoveryTests
                 Status = "running",
             };
             const string targetContents = "target backup";
+            var safetyBackupId = Guid.NewGuid();
+            const string safetyContents = "old safety backup";
             Directory.CreateDirectory(directory);
             await File.WriteAllTextAsync(
                 Path.Combine(directory, $"{targetBackupId:N}.dump"),
                 targetContents
             );
+            var safetyPath = Path.Combine(directory, $"{safetyBackupId:N}.dump");
+            await File.WriteAllTextAsync(safetyPath, safetyContents);
             var catalogStore = new DatabaseBackupCatalogStore(
                 new DatabaseBackupOptions { DirectoryPath = directory }
             );
             await catalogStore.UpdateAsync(
                 catalog =>
                 {
+                    catalog.Settings.RetentionCount = 1;
                     catalog.Runs.Add(
                         new DatabaseBackupRunData
                         {
@@ -584,12 +589,32 @@ public class DatabaseBackupRecoveryTests
                             Sha256 = Convert.ToHexString(
                                 SHA256.HashData(Encoding.UTF8.GetBytes(targetContents))
                             ),
+                            CompletedAt = DateTimeOffset.UtcNow,
+                        }
+                    );
+                    catalog.Runs.Add(
+                        new DatabaseBackupRunData
+                        {
+                            Id = safetyBackupId,
+                            Operation = "backup",
+                            Trigger = "pre_restore",
+                            Status = "completed",
+                            ArtifactFileName = $"{safetyBackupId:N}.dump",
+                            Sha256 = Convert.ToHexString(
+                                SHA256.HashData(Encoding.UTF8.GetBytes(safetyContents))
+                            ),
+                            CompletedAt = DateTimeOffset.UtcNow.AddDays(-30),
                         }
                     );
                     catalog.Runs.Add(restoreRun);
                     return true;
                 },
                 CancellationToken.None
+            );
+            var initialMarker = new DatabaseBackupMaintenanceMarker(
+                restoreRun.Id,
+                safetyBackupId,
+                DateTimeOffset.UtcNow.AddDays(-30)
             );
 
             var services = new ServiceCollection();
@@ -605,7 +630,7 @@ public class DatabaseBackupRecoveryTests
             services.AddScoped<DatabaseRestoreSessionInvalidator>();
             using var serviceProvider = services.BuildServiceProvider();
 
-            DatabaseBackupMaintenanceMarker? currentMarker = null;
+            DatabaseBackupMaintenanceMarker? currentMarker = initialMarker;
             var clearAttempts = 0;
             var operationCoordinator = new Mock<IDatabaseOperationCoordinator>();
             operationCoordinator
@@ -684,6 +709,21 @@ public class DatabaseBackupRecoveryTests
             Assert.NotNull(storedRestoreRun.RestoreTargetAppliedAt);
             Assert.Null(storedRestoreRun.SessionInvalidationFailureCode);
             Assert.Null(storedRestoreRun.SessionInvalidationPendingAt);
+            var storedSafetyBackup = (
+                await catalogStore.ReadAsync(CancellationToken.None)
+            ).Runs.Single(run => run.Id == safetyBackupId);
+            if (recoveryClearFailsAfterRemovingMarker)
+            {
+                Assert.Equal("expired", storedSafetyBackup.Status);
+                Assert.Null(storedSafetyBackup.ArtifactFileName);
+                Assert.False(File.Exists(safetyPath));
+            }
+            else
+            {
+                Assert.Equal("completed", storedSafetyBackup.Status);
+                Assert.Equal($"{safetyBackupId:N}.dump", storedSafetyBackup.ArtifactFileName);
+                Assert.True(File.Exists(safetyPath));
+            }
             backupProcess.Verify(
                 process =>
                     process.RestoreBackupAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),

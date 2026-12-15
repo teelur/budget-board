@@ -906,7 +906,21 @@ public sealed class DatabaseBackupCoordinator(
 
         try
         {
-            await ApplyRetentionAsync(safetyBackup.Id, cancellationToken);
+            var remainingMarker = await operationCoordinator.ReadMaintenanceMarkerAsync(
+                CancellationToken.None
+            );
+            if (remainingMarker is null)
+            {
+                await ApplyRetentionAsync(safetyBackup.Id, cancellationToken);
+            }
+            else
+            {
+                logger.LogWarning(
+                    "Database restore run {RunId} completed but backup retention was skipped because maintenance marker for run {MarkerRunId} remains",
+                    restoreRun.Id,
+                    remainingMarker.RestoreRunId
+                );
+            }
         }
         catch (Exception exception)
         {
