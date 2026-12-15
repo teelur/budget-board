@@ -351,8 +351,14 @@ public sealed class DatabaseBackupCatalogStore(DatabaseBackupOptions options)
     {
         public async ValueTask DisposeAsync()
         {
-            await stream.DisposeAsync();
-            store._processLock.Release();
+            try
+            {
+                await stream.DisposeAsync();
+            }
+            finally
+            {
+                store._processLock.Release();
+            }
         }
     }
 
