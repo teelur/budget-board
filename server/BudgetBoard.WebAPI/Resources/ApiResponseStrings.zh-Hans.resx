@@ -262,4 +262,16 @@
   <data name="UsernameRequired" xml:space="preserve">
     <value>A username is required.</value>
   </data>
+  <data name="DatabaseBackupFailureNotification" xml:space="preserve">
+    <value>A database backup or restore operation {0} failed. Review the backup history in Budget Board.</value>
+  </data>
+  <data name="DatabaseBackupOperationFailed" xml:space="preserve">
+    <value>The database backup operation could not be completed.</value>
+  </data>
+  <data name="DatabaseMaintenanceInProgress" xml:space="preserve">
+    <value>The database is being restored. Try again shortly.</value>
+  </data>
+  <data name="DatabaseOperationInProgress" xml:space="preserve">
+    <value>The database is temporarily unavailable while a restore is in progress. Try again shortly.</value>
+  </data>
 </root>
