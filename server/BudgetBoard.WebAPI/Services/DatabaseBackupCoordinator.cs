@@ -374,9 +374,9 @@ public sealed class DatabaseBackupCoordinator(
                 var processed = await ProcessNextQueuedRunAsync(stoppingToken);
                 if (processed)
                 {
-                    startupRecoveryPending = await HasPendingSessionInvalidationsAsync(
-                        stoppingToken
-                    );
+                    startupRecoveryPending =
+                        operationCoordinator.MaintenanceMarkerExists
+                        || await HasPendingSessionInvalidationsAsync(stoppingToken);
                 }
 
                 if (!processed)
@@ -744,8 +744,6 @@ public sealed class DatabaseBackupCoordinator(
                 cancellationToken
             );
             recoverySessionInvalidationPending = true;
-            restorePhase = "clear_maintenance_marker";
-            await operationCoordinator.ClearMaintenanceMarkerAsync(cancellationToken);
         }
         catch (Exception restoreException)
         {
@@ -791,8 +789,6 @@ public sealed class DatabaseBackupCoordinator(
                     CancellationToken.None
                 );
                 recoverySessionInvalidationPending = true;
-                recoveryPhase = "clear_maintenance_marker";
-                await operationCoordinator.ClearMaintenanceMarkerAsync(CancellationToken.None);
                 recoveryPhase = "invalidate_recovered_sessions";
                 try
                 {
@@ -814,6 +810,21 @@ public sealed class DatabaseBackupCoordinator(
                     throw new DatabaseBackupServiceException(
                         "restore_session_invalidation_required",
                         StatusCodes.Status500InternalServerError
+                    );
+                }
+
+                recoveryPhase = "clear_maintenance_marker";
+                try
+                {
+                    await operationCoordinator.ClearMaintenanceMarkerAsync(CancellationToken.None);
+                }
+                catch (Exception markerClearException)
+                {
+                    logger.LogCritical(
+                        "Database restore recovery for run {RunId} completed session invalidation, but the maintenance marker could not be cleared ({ExceptionType}, {FailureCode})",
+                        restoreRun.Id,
+                        markerClearException.GetType().Name,
+                        GetFailureCode(markerClearException)
                     );
                 }
 
@@ -875,6 +886,20 @@ public sealed class DatabaseBackupCoordinator(
 
         try
         {
+            await operationCoordinator.ClearMaintenanceMarkerAsync(CancellationToken.None);
+        }
+        catch (Exception markerClearException)
+        {
+            logger.LogCritical(
+                "Database restore run {RunId} completed session invalidation, but the maintenance marker could not be cleared ({ExceptionType}, {FailureCode})",
+                restoreRun.Id,
+                markerClearException.GetType().Name,
+                GetFailureCode(markerClearException)
+            );
+        }
+
+        try
+        {
             await ApplyRetentionAsync(safetyBackup.Id, cancellationToken);
         }
         catch (Exception exception)
@@ -906,6 +931,22 @@ public sealed class DatabaseBackupCoordinator(
         }
 
         var catalog = await catalogStore.ReadAsync(cancellationToken);
+        var markedRestoreRun = catalog.Runs.SingleOrDefault(run =>
+            run.Id == marker.RestoreRunId && run.Operation == "restore"
+        );
+        if (
+            markedRestoreRun?.SessionInvalidationPendingAt is not null
+            || markedRestoreRun?.Status == "completed"
+            || markedRestoreRun is
+                {
+                    Status: "failed",
+                    FailureCode: "restore_failed_recovered" or "restore_interrupted_recovered",
+                }
+        )
+        {
+            return;
+        }
+
         var safetyBackup = catalog.Runs.SingleOrDefault(run =>
             run.Id == marker.SafetyBackupId && IsCompletedBackup(run)
         );
@@ -940,13 +981,27 @@ public sealed class DatabaseBackupCoordinator(
                 cancellationToken
             );
             sessionInvalidationPending = true;
-            recoveryPhase = "clear_maintenance_marker";
-            await operationCoordinator.ClearMaintenanceMarkerAsync(cancellationToken);
             recoveryPhase = "invalidate_recovered_sessions";
             await CompletePendingSessionInvalidationAsync(
                 marker.RestoreRunId,
                 CancellationToken.None
             );
+            sessionInvalidationPending = false;
+            recoveryPhase = "clear_maintenance_marker";
+            try
+            {
+                await operationCoordinator.ClearMaintenanceMarkerAsync(CancellationToken.None);
+            }
+            catch (Exception markerClearException)
+            {
+                logger.LogCritical(
+                    "Interrupted database restore recovery for run {RunId} completed session invalidation, but the maintenance marker could not be cleared ({ExceptionType}, {FailureCode})",
+                    marker.RestoreRunId,
+                    markerClearException.GetType().Name,
+                    GetFailureCode(markerClearException)
+                );
+            }
+
             await DispatchBackupFailureAsync(marker.RestoreRunId);
         }
         catch (Exception exception)
@@ -985,8 +1040,41 @@ public sealed class DatabaseBackupCoordinator(
             await operationCoordinator.AcquireExclusiveDatabaseOperationLocksAsync(
                 cancellationToken
             );
-        if (operationCoordinator.MaintenanceMarkerExists)
+        var maintenanceMarker = await operationCoordinator.ReadMaintenanceMarkerAsync(
+            cancellationToken
+        );
+        if (maintenanceMarker is not null)
         {
+            var markedRestoreRun = (await catalogStore.ReadAsync(cancellationToken)).Runs
+                .SingleOrDefault(run =>
+                    run.Id == maintenanceMarker.RestoreRunId && run.Operation == "restore"
+                );
+            if (markedRestoreRun?.SessionInvalidationPendingAt is not null)
+            {
+                var failureCode = markedRestoreRun.SessionInvalidationFailureCode;
+                await CompletePendingSessionInvalidationAsync(
+                    markedRestoreRun.Id,
+                    cancellationToken
+                );
+                if (failureCode is not null)
+                {
+                    await DispatchBackupFailureAsync(markedRestoreRun.Id);
+                }
+
+                await operationCoordinator.ClearMaintenanceMarkerAsync(cancellationToken);
+            }
+            else if (
+                markedRestoreRun?.Status == "completed"
+                || markedRestoreRun is
+                    {
+                        Status: "failed",
+                        FailureCode: "restore_failed_recovered" or "restore_interrupted_recovered",
+                    }
+            )
+            {
+                await operationCoordinator.ClearMaintenanceMarkerAsync(cancellationToken);
+            }
+
             return;
         }
 
