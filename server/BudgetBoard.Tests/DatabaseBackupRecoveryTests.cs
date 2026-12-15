@@ -18,6 +18,100 @@ namespace BudgetBoard.IntegrationTests;
 public class DatabaseBackupRecoveryTests
 {
     [Fact]
+    public async Task ProcessNextQueuedRunAsync_DispatchesFailureAfterReleasingOperationLock()
+    {
+        var directory = Path.Combine(
+            Path.GetTempPath(),
+            $"budget-board-backups-{Guid.NewGuid():N}"
+        );
+
+        try
+        {
+            Directory.CreateDirectory(directory);
+            var runId = Guid.NewGuid();
+            var catalogStore = new DatabaseBackupCatalogStore(
+                new DatabaseBackupOptions { DirectoryPath = directory }
+            );
+            await catalogStore.UpdateAsync(
+                catalog =>
+                {
+                    catalog.Runs.Add(
+                        new DatabaseBackupRunData
+                        {
+                            Id = runId,
+                            Operation = "backup",
+                            Trigger = "manual",
+                            Status = "queued",
+                        }
+                    );
+                    return true;
+                },
+                CancellationToken.None
+            );
+
+            var lockReleased = false;
+            var operationCoordinator = new Mock<IDatabaseOperationCoordinator>();
+            operationCoordinator
+                .Setup(coordinator =>
+                    coordinator.AcquireExclusiveLongRunningOperationLockAsync(
+                        It.IsAny<CancellationToken>()
+                    )
+                )
+                .Returns(
+                    (CancellationToken _) =>
+                        Task.FromResult<IAsyncDisposable>(
+                            new CallbackAsyncDisposable(() => lockReleased = true)
+                        )
+                );
+
+            var scopeCreationCount = 0;
+            var firstScopeCreatedWhileLocked = false;
+            var failureDispatchStartedAfterLockRelease = false;
+            var serviceScopeFactory = new Mock<IServiceScopeFactory>();
+            serviceScopeFactory
+                .Setup(factory => factory.CreateScope())
+                .Callback(() =>
+                {
+                    scopeCreationCount++;
+                    if (scopeCreationCount == 1)
+                    {
+                        firstScopeCreatedWhileLocked = !lockReleased;
+                    }
+                    else if (scopeCreationCount == 2)
+                    {
+                        failureDispatchStartedAfterLockRelease = lockReleased;
+                    }
+                })
+                .Throws<InvalidOperationException>();
+
+            var coordinator = new DatabaseBackupCoordinator(
+                catalogStore,
+                operationCoordinator.Object,
+                Mock.Of<IPostgresBackupProcess>(),
+                serviceScopeFactory.Object,
+                Mock.Of<IStringLocalizer<ApiResponseStrings>>(),
+                NullLogger<DatabaseBackupCoordinator>.Instance
+            );
+
+            Assert.True(await coordinator.ProcessNextQueuedRunAsync(CancellationToken.None));
+
+            Assert.True(firstScopeCreatedWhileLocked);
+            Assert.Equal(2, scopeCreationCount);
+            Assert.True(failureDispatchStartedAfterLockRelease);
+            Assert.True(lockReleased);
+            var failedRun = (await catalogStore.ReadAsync(CancellationToken.None)).Runs.Single();
+            Assert.Equal("failed", failedRun.Status);
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
     public async Task RecoverInterruptedRestoreAsync_WhenMarkerIsClearedWhileWaiting_SkipsRecovery()
     {
         var directory = Path.Combine(
@@ -70,6 +164,95 @@ public class DatabaseBackupRecoveryTests
                 item => item.RestoreBackupAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
                 Times.Never
             );
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task RecoverInterruptedRestoreAsync_DispatchesFailureAfterReleasingOperationLock()
+    {
+        var directory = Path.Combine(
+            Path.GetTempPath(),
+            $"budget-board-backups-{Guid.NewGuid():N}"
+        );
+
+        try
+        {
+            Directory.CreateDirectory(directory);
+            var restoreRunId = Guid.NewGuid();
+            var marker = new DatabaseBackupMaintenanceMarker(
+                restoreRunId,
+                Guid.NewGuid(),
+                DateTimeOffset.UtcNow
+            );
+            var catalogStore = new DatabaseBackupCatalogStore(
+                new DatabaseBackupOptions { DirectoryPath = directory }
+            );
+            await catalogStore.UpdateAsync(
+                catalog =>
+                {
+                    catalog.Runs.Add(
+                        new DatabaseBackupRunData
+                        {
+                            Id = restoreRunId,
+                            Operation = "restore",
+                            Status = "recovery_required",
+                        }
+                    );
+                    return true;
+                },
+                CancellationToken.None
+            );
+
+            var lockReleased = false;
+            var operationCoordinator = new Mock<IDatabaseOperationCoordinator>();
+            operationCoordinator
+                .Setup(coordinator =>
+                    coordinator.ReadMaintenanceMarkerAsync(It.IsAny<CancellationToken>())
+                )
+                .ReturnsAsync(marker);
+            operationCoordinator
+                .Setup(coordinator =>
+                    coordinator.AcquireExclusiveDatabaseOperationLocksAsync(
+                        It.IsAny<CancellationToken>()
+                    )
+                )
+                .Returns(
+                    (CancellationToken _) =>
+                        Task.FromResult<IAsyncDisposable>(
+                            new CallbackAsyncDisposable(() => lockReleased = true)
+                        )
+                );
+
+            var dispatchStartedAfterLockRelease = false;
+            var serviceScopeFactory = new Mock<IServiceScopeFactory>();
+            serviceScopeFactory
+                .Setup(factory => factory.CreateScope())
+                .Callback(() => dispatchStartedAfterLockRelease = lockReleased)
+                .Throws<InvalidOperationException>();
+
+            var coordinator = new DatabaseBackupCoordinator(
+                catalogStore,
+                operationCoordinator.Object,
+                Mock.Of<IPostgresBackupProcess>(),
+                serviceScopeFactory.Object,
+                Mock.Of<IStringLocalizer<ApiResponseStrings>>(),
+                NullLogger<DatabaseBackupCoordinator>.Instance
+            );
+
+            await coordinator.RecoverInterruptedRestoreAsync(CancellationToken.None);
+
+            Assert.True(dispatchStartedAfterLockRelease);
+            Assert.True(lockReleased);
+            var failedRun = (await catalogStore.ReadAsync(CancellationToken.None)).Runs.Single();
+            Assert.Equal("recovery_required", failedRun.Status);
+            Assert.Equal("safety_backup_unavailable", failedRun.FailureCode);
         }
         finally
         {
@@ -1382,6 +1565,93 @@ public class DatabaseBackupRecoveryTests
         }
     }
 
+    [Fact]
+    public async Task ReconcileInterruptedOperationsAsync_DispatchesFailureAfterReleasingOperationLock()
+    {
+        var directory = Path.Combine(
+            Path.GetTempPath(),
+            $"budget-board-backups-{Guid.NewGuid():N}"
+        );
+
+        try
+        {
+            Directory.CreateDirectory(directory);
+            var runId = Guid.NewGuid();
+            var catalogStore = new DatabaseBackupCatalogStore(
+                new DatabaseBackupOptions { DirectoryPath = directory }
+            );
+            await catalogStore.UpdateAsync(
+                catalog =>
+                {
+                    catalog.Runs.Add(
+                        new DatabaseBackupRunData
+                        {
+                            Id = runId,
+                            Operation = "backup",
+                            Status = "running",
+                        }
+                    );
+                    return true;
+                },
+                CancellationToken.None
+            );
+
+            var lockReleased = false;
+            var operationCoordinator = new Mock<IDatabaseOperationCoordinator>();
+            operationCoordinator
+                .Setup(coordinator =>
+                    coordinator.ReadMaintenanceMarkerAsync(It.IsAny<CancellationToken>())
+                )
+                .ReturnsAsync((DatabaseBackupMaintenanceMarker?)null);
+            operationCoordinator
+                .SetupGet(coordinator => coordinator.MaintenanceMarkerExists)
+                .Returns(false);
+            operationCoordinator
+                .Setup(coordinator =>
+                    coordinator.AcquireExclusiveDatabaseOperationLocksAsync(
+                        It.IsAny<CancellationToken>()
+                    )
+                )
+                .Returns(
+                    (CancellationToken _) =>
+                        Task.FromResult<IAsyncDisposable>(
+                            new CallbackAsyncDisposable(() => lockReleased = true)
+                        )
+                );
+
+            var dispatchStartedAfterLockRelease = false;
+            var serviceScopeFactory = new Mock<IServiceScopeFactory>();
+            serviceScopeFactory
+                .Setup(factory => factory.CreateScope())
+                .Callback(() => dispatchStartedAfterLockRelease = lockReleased)
+                .Throws<InvalidOperationException>();
+
+            var coordinator = new DatabaseBackupCoordinator(
+                catalogStore,
+                operationCoordinator.Object,
+                Mock.Of<IPostgresBackupProcess>(),
+                serviceScopeFactory.Object,
+                Mock.Of<IStringLocalizer<ApiResponseStrings>>(),
+                NullLogger<DatabaseBackupCoordinator>.Instance
+            );
+
+            await coordinator.ReconcileInterruptedOperationsAsync(CancellationToken.None);
+
+            Assert.True(dispatchStartedAfterLockRelease);
+            Assert.True(lockReleased);
+            var failedRun = (await catalogStore.ReadAsync(CancellationToken.None)).Runs.Single();
+            Assert.Equal("failed", failedRun.Status);
+            Assert.Equal("operation_interrupted", failedRun.FailureCode);
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
     private static async Task MarkAllMigrationsAppliedAsync(SqliteConnection sqliteConnection)
     {
         var dbOptions = new DbContextOptionsBuilder<UserDataContext>()
@@ -1413,6 +1683,15 @@ public class DatabaseBackupRecoveryTests
     private sealed class NoopAsyncDisposable : IAsyncDisposable
     {
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class CallbackAsyncDisposable(Action onDispose) : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync()
+        {
+            onDispose();
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed class CapturingLogger<T> : ILogger<T>
