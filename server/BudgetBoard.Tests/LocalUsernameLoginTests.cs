@@ -6,6 +6,7 @@ using BudgetBoard.Service.Interfaces;
 using BudgetBoard.Service.Models;
 using BudgetBoard.Overrides;
 using BudgetBoard.WebAPI.Extensions;
+using BudgetBoard.WebAPI.Middleware;
 using BudgetBoard.WebAPI.Resources;
 using BudgetBoard.WebAPI.Services;
 using FluentAssertions;
@@ -400,6 +401,19 @@ public sealed class LocalUsernameLoginTests
         (await userManager.CheckPasswordAsync(storedUser!, "password")).Should().BeTrue();
 
         await app.StartAsync();
+        var isAuthenticatedEndpoint = ((IEndpointRouteBuilder)app)
+            .DataSources.SelectMany(dataSource => dataSource.Endpoints)
+            .OfType<RouteEndpoint>()
+            .Single(endpoint => endpoint.RoutePattern.RawText == "/api/isAuthenticated");
+        isAuthenticatedEndpoint.Metadata
+            .GetMetadata<AllowDuringDatabaseMaintenanceAttribute>()
+            .Should()
+            .NotBeNull();
+        isAuthenticatedEndpoint.Metadata
+            .GetMetadata<BypassDatabaseOperationLockDuringMaintenanceAttribute>()
+            .Should()
+            .NotBeNull();
+
         var server = app.Services.GetRequiredService<IServer>();
         var serverAddress = server.Features.Get<IServerAddressesFeature>()!.Addresses.Single();
         using var client = new HttpClient { BaseAddress = new Uri(serverAddress) };
