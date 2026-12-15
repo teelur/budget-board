@@ -5,7 +5,10 @@ export const accountsQueryKey: string = "accounts";
 export const accountTypesQueryKey: string = "accountTypes";
 export const appUpdateQueryKey: string = "appUpdate";
 export const applicationUserQueryKey: string = "applicationUser";
+export const applicationUserRecoveryStateQueryKey: string =
+  "applicationUserRecoveryState";
 export const adminAuditEventsQueryKey: string = "adminAuditEvents";
+export const databaseBackupsQueryKey: string = "databaseBackups";
 export const managedUsersQueryKey: string = "managedUsers";
 export const notificationDestinationsQueryKey: string =
   "notificationDestinations";

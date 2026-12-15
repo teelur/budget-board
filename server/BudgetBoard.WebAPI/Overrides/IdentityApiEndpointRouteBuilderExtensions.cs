@@ -13,6 +13,7 @@ using BudgetBoard.Service.Interfaces;
 using BudgetBoard.Service.Models;
 using BudgetBoard.Utils;
 using BudgetBoard.WebAPI.Models;
+using BudgetBoard.WebAPI.Middleware;
 using BudgetBoard.WebAPI.Overrides;
 using BudgetBoard.WebAPI.Resources;
 using BudgetBoard.WebAPI.Services;
@@ -523,27 +524,32 @@ public static class IdentityApiEndpointRouteBuilderExtensions
 
         if (!configureOptions.ExcludeIsAuthenticatedGet)
         {
-            routeGroup.MapGet(
-                "/isAuthenticated",
-                Ok<IsAuthenticatedResponse> (
-                    [FromServices] IServiceProvider sp,
-                    HttpContext context
-                ) =>
-                {
-                    // Check if the user is authenticated by checking the cookie.
+            routeGroup
+                .MapGet(
+                    "/isAuthenticated",
+                    Ok<IsAuthenticatedResponse> (
+                        [FromServices] IServiceProvider sp,
+                        HttpContext context
+                    ) =>
+                    {
+                        // Check if the user is authenticated by checking the cookie.
 
-                    var isAuthenticated = context.User?.Identity?.IsAuthenticated ?? false;
-                    return TypedResults.Ok(
-                        new IsAuthenticatedResponse
-                        {
-                            IsAuthenticated = isAuthenticated,
-                            EmailRecoveryEnabled =
-                                !configureOptions.ExcludeForgotPasswordPost
-                                && !configureOptions.ExcludeResetPasswordPost,
-                        }
-                    );
-                }
-            );
+                        var isAuthenticated = context.User?.Identity?.IsAuthenticated ?? false;
+                        return TypedResults.Ok(
+                            new IsAuthenticatedResponse
+                            {
+                                IsAuthenticated = isAuthenticated,
+                                EmailRecoveryEnabled =
+                                    !configureOptions.ExcludeForgotPasswordPost
+                                    && !configureOptions.ExcludeResetPasswordPost,
+                            }
+                        );
+                    }
+                )
+                .WithMetadata(
+                    new AllowDuringDatabaseMaintenanceAttribute(),
+                    new BypassDatabaseOperationLockDuringMaintenanceAttribute()
+                );
         }
 
         // TODO: This might not be needed anymore.

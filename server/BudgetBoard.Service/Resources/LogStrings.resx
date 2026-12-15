@@ -145,9 +145,6 @@
     <data name="BudgetNotFoundLog" xml:space="preserve">
         <value>Attempted to access a budget that does not exist.</value>
     </data>
-    <data name="DatabaseAutomaticUpdatesDisabledLog" xml:space="preserve">
-        <value>Automatic database updates are not enabled.</value>
-    </data>
     <data name="DatabaseMigrationCompletedLog" xml:space="preserve">
         <value>Database migrations completed successfully.</value>
     </data>

@@ -49,6 +49,13 @@ public class NotificationDispatcherTests
             new NotificationDestination
             {
                 UserID = userId,
+                Name = "backup-failed",
+                Configuration = config,
+                EventTypes = "[\"backup_failed\"]",
+            },
+            new NotificationDestination
+            {
+                UserID = userId,
                 Name = "unsubscribed",
                 Configuration = config,
                 EventTypes = "[]",
@@ -69,15 +76,28 @@ public class NotificationDispatcherTests
             await dispatcher.HasEnabledDestinationAsync(userId, "recurring_reminder")
         ).Should().BeFalse();
         (
+            await dispatcher.HasEnabledDestinationAsync(
+                userId,
+                NotificationEventTypes.BackupFailed
+            )
+        ).Should().BeTrue();
+        (
             await dispatcher.GetEnabledEventTypesAsync(
                 userId,
-                ["sync_failed", NotificationEventTypes.BudgetWarning]
+                [
+                    "sync_failed",
+                    NotificationEventTypes.BudgetWarning,
+                    NotificationEventTypes.BackupFailed,
+                ]
             )
-        ).Should().BeEquivalentTo(["sync_failed"]);
+        ).Should().BeEquivalentTo(["sync_failed", NotificationEventTypes.BackupFailed]);
 
         await dispatcher.DispatchAsync(new NotificationEvent(userId, "sync_failed", "test"));
+        await dispatcher.DispatchAsync(
+            new NotificationEvent(userId, NotificationEventTypes.BackupFailed, "test")
+        );
 
-        handler.Attempts.Should().Be(1);
+        handler.Attempts.Should().Be(2);
     }
 
     [Fact]

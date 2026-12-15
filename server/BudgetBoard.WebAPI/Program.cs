@@ -24,6 +24,9 @@ using Serilog;
 using System.Threading.RateLimiting;
 
 const string MyAllowSpecificOrigins = "_myAllowSpecificOrigins";
+const int ApplicationConnectionPoolSize = 80;
+const int OperationLockConnectionPoolSize = 16;
+const int MaxConcurrentRequestsPerIp = 32;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -84,11 +87,18 @@ if (postgresPassword is not null)
     connectionStringBuilder.Password = postgresPassword;
 }
 
-var connectionString = connectionStringBuilder.ConnectionString;
+var applicationConnectionStringBuilder = new NpgsqlConnectionStringBuilder(
+    connectionStringBuilder.ConnectionString
+)
+{
+    MaxPoolSize = ApplicationConnectionPoolSize,
+};
+connectionStringBuilder.ApplicationName = "BudgetBoard operation locks";
+connectionStringBuilder.MaxPoolSize = OperationLockConnectionPoolSize;
 
 builder.Services.AddDbContext<UserDataContext>(o =>
     o.UseNpgsql(
-            connectionString,
+            applicationConnectionStringBuilder.ConnectionString,
             npgsqlOptions =>
                 npgsqlOptions.EnableRetryOnFailure(
                     maxRetryCount: 3,
@@ -97,6 +107,32 @@ builder.Services.AddDbContext<UserDataContext>(o =>
                 )
         )
         .AddInterceptors(new StringSanitizationInterceptor())
+);
+builder.Services.AddScoped<DatabaseRestoreSessionInvalidator>();
+var defaultBackupDirectory = builder.Environment.IsDevelopment()
+    ? Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "BudgetBoard",
+        "backups"
+    )
+    : DatabaseBackupOptions.DefaultDirectory;
+builder.Services.AddSingleton(
+    new DatabaseBackupOptions
+    {
+        DirectoryPath = defaultBackupDirectory,
+    }
+);
+builder.Services.AddSingleton(connectionStringBuilder);
+builder.Services.AddSingleton<IDatabaseOperationLock, DatabaseOperationLock>();
+builder.Services.AddSingleton<DatabaseBackupCatalogStore>();
+builder.Services.AddSingleton<IDatabaseOperationCoordinator, DatabaseOperationCoordinator>();
+builder.Services.AddSingleton<IPostgresBackupProcess, PostgresBackupProcess>();
+builder.Services.AddSingleton<DatabaseBackupCoordinator>();
+builder.Services.AddSingleton<IDatabaseBackupService>(services =>
+    services.GetRequiredService<DatabaseBackupCoordinator>()
+);
+builder.Services.AddHostedService(services =>
+    services.GetRequiredService<DatabaseBackupCoordinator>()
 );
 builder.Services.AddScoped<ILargeObjectStore>(sp => sp.GetRequiredService<UserDataContext>());
 builder.Services.AddScoped<DatabaseMigrationRunner>();
@@ -151,6 +187,19 @@ builder.Services.AddAuthorization(options =>
         policy => policy.RequireRole(SuperuserConstants.RoleName)
     );
 });
+builder.Services.AddSingleton<PartitionedRateLimiter<HttpContext>>(_ =>
+    PartitionedRateLimiter.Create<HttpContext, string>(context =>
+        RateLimitPartition.GetConcurrencyLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new ConcurrencyLimiterOptions
+            {
+                PermitLimit = MaxConcurrentRequestsPerIp,
+                QueueLimit = 0,
+                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+            }
+        )
+    )
+);
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -178,6 +227,22 @@ builder.Services.AddRateLimiter(options =>
                 _ => new FixedWindowRateLimiterOptions
                 {
                     PermitLimit = 30,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0,
+                    AutoReplenishment = true,
+                }
+            )
+    );
+    options.AddPolicy(
+        "database-backup-read",
+        context =>
+            RateLimitPartition.GetFixedWindowLimiter(
+                context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
+                    ?? context.Connection.RemoteIpAddress?.ToString()
+                    ?? "unknown",
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 120,
                     Window = TimeSpan.FromMinutes(1),
                     QueueLimit = 0,
                     AutoReplenishment = true,
@@ -314,8 +379,6 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 {
     options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
 });
-
-var autoUpdateDb = builder.Configuration.GetValue<bool>("AUTO_UPDATE_DB");
 
 // Register the new provisioning service after Identity is configured
 builder.Services.AddScoped<IExternalUserProvisioningService, ExternalUserProvisioningService>();
@@ -478,6 +541,12 @@ if (args.Length > 0 && string.Equals(args[0], "admin", StringComparison.OrdinalI
 {
     try
     {
+        var operationCoordinator =
+            app.Services.GetRequiredService<IDatabaseOperationCoordinator>();
+        await using var operationLocks =
+            await operationCoordinator.AcquireExclusiveDatabaseOperationLocksAsync(
+            CancellationToken.None
+        );
         using var commandScope = app.Services.CreateScope();
         var commandDbContext = commandScope.ServiceProvider.GetRequiredService<UserDataContext>();
         await commandDbContext.Database.MigrateAsync();
@@ -574,6 +643,7 @@ app.MyMapIdentityApi<ApplicationUser>(
 // Activate the CORS policy
 app.UseRouting();
 app.UseCors(MyAllowSpecificOrigins);
+app.UseMiddleware<DatabaseOperationLockMiddleware>();
 
 // Authenticate after CORS so later authorization challenges retain CORS headers.
 // Rate limiting follows authentication because some partitions use the authenticated user.
@@ -594,45 +664,57 @@ localizationOptions.RequestCultureProviders.Insert(0, new UserLanguageCulturePro
 app.UseRequestLocalization(localizationOptions);
 app.UseMiddleware<MustChangePasswordMiddleware>();
 app.UseAuthorization();
+app.UseMiddleware<DatabaseMaintenanceMiddleware>();
 
-app.MapHealthChecks("/health").AllowAnonymous();
+app.MapHealthChecks("/health")
+    .AllowAnonymous()
+    .WithMetadata(new AllowDuringDatabaseMaintenanceAttribute());
 app.MapControllers();
 
-// Automatically apply any Db changes
-if (autoUpdateDb)
+// Coordinate startup database changes with other running server instances.
 {
-    logger.LogInformation("{LogMessage}", logLocalizer["DatabaseMigrationStartingLog"]);
-    using var serviceScope = app.Services.CreateScope();
-    var dbContext = serviceScope.ServiceProvider.GetRequiredService<UserDataContext>();
-    var migrationRunner =
-        serviceScope.ServiceProvider.GetRequiredService<DatabaseMigrationRunner>();
-    var migrationSucceeded = await migrationRunner.RunAsync(dbContext);
+    var operationCoordinator =
+        app.Services.GetRequiredService<IDatabaseOperationCoordinator>();
+    await using var operationLocks =
+        await operationCoordinator.AcquireExclusiveDatabaseOperationLocksAsync(
+        CancellationToken.None
+    );
 
-    if (!migrationSucceeded)
+    if (operationCoordinator.MaintenanceMarkerExists)
     {
-        Environment.ExitCode = 1;
-        return;
+        logger.LogWarning("Database restore recovery is pending; startup database changes are deferred.");
     }
-}
-else
-{
-    logger.LogInformation("{LogMessage}", logLocalizer["DatabaseAutomaticUpdatesDisabledLog"]);
-}
+    else
+    {
+        logger.LogInformation("{LogMessage}", logLocalizer["DatabaseMigrationStartingLog"]);
+        using var serviceScope = app.Services.CreateScope();
+        var dbContext = serviceScope.ServiceProvider.GetRequiredService<UserDataContext>();
+        var migrationRunner =
+            serviceScope.ServiceProvider.GetRequiredService<DatabaseMigrationRunner>();
+        var migrationSucceeded = await migrationRunner.RunAsync(dbContext);
 
-// Enabling demo mode will clear the database and seed demo data on startup.
-// THIS SHOULD NOT BE ENABLED IN TYPICAL DEPLOYMENTS!
-if (demoModeEnabled)
-{
-    logger.LogInformation("Demo mode enabled: seeding initial demo data on startup…");
-    using var seedScope = app.Services.CreateScope();
-    var demoSeedService = seedScope.ServiceProvider.GetRequiredService<IDemoSeedService>();
-    await demoSeedService.ResetAndSeedAsync();
-}
+        if (!migrationSucceeded)
+        {
+            Environment.ExitCode = 1;
+            return;
+        }
 
-using (var bootstrapScope = app.Services.CreateScope())
-{
-    var superuserService = bootstrapScope.ServiceProvider.GetRequiredService<ISuperuserService>();
-    await superuserService.EnsureRoleAndBootstrapAsync();
+        // Enabling demo mode will clear the database and seed demo data on startup.
+        // THIS SHOULD NOT BE ENABLED IN TYPICAL DEPLOYMENTS!
+        if (demoModeEnabled)
+        {
+            logger.LogInformation("Demo mode enabled: seeding initial demo data on startup…");
+            using var seedScope = app.Services.CreateScope();
+            var demoSeedService = seedScope.ServiceProvider.GetRequiredService<IDemoSeedService>();
+            await demoSeedService.ResetAndSeedAsync();
+        }
+
+        using (var bootstrapScope = app.Services.CreateScope())
+        {
+            var superuserService = bootstrapScope.ServiceProvider.GetRequiredService<ISuperuserService>();
+            await superuserService.EnsureRoleAndBootstrapAsync();
+        }
+    }
 }
 
 app.Run();

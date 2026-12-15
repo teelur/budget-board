@@ -1,6 +1,7 @@
 ﻿using BudgetBoard.Database.Models;
 using BudgetBoard.Service.Interfaces;
 using BudgetBoard.WebAPI.Resources;
+using BudgetBoard.WebAPI.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -15,12 +16,13 @@ public class SyncController(
     UserManager<ApplicationUser> userManager,
     ISyncService syncService,
     IStringLocalizer<ApiLogStrings> logLocalizer,
-    IStringLocalizer<ApiResponseStrings> responseLocalizer
+    IStringLocalizer<ApiResponseStrings> responseLocalizer,
+    IDatabaseOperationCoordinator operationCoordinator
 ) : ApiControllerBase<SyncController>(logger, logLocalizer, responseLocalizer)
 {
     [HttpGet]
     [Authorize]
-    public async Task<IActionResult> Sync()
+    public async Task<IActionResult> Sync(CancellationToken cancellationToken)
     {
         return await HandleRequestAsync(async () =>
         {
@@ -31,6 +33,10 @@ public class SyncController(
                 return Unauthorized();
             }
 
+            await using var operationLockLease =
+                await operationCoordinator.AcquireLongRunningOperationLockAsync(
+                cancellationToken
+            );
             return Ok(await syncService.SyncAsync(parsedUserId));
         });
     }

@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Identity;
 using BudgetBoard.Database.Models;
+using BudgetBoard.WebAPI.Middleware;
 
 namespace BudgetBoard.WebAPI.Extensions;
 
@@ -28,6 +29,11 @@ public static class AuthenticationConfigurationExtensions
                     {
                         OnValidatePrincipal = async context =>
                         {
+                            if (DatabaseMaintenanceRecoveryRequest.IsActive(context.HttpContext))
+                            {
+                                return;
+                            }
+
                             var userManager =
                                 context.HttpContext.RequestServices.GetRequiredService<
                                     UserManager<ApplicationUser>
