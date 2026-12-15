@@ -715,6 +715,13 @@ public class DatabaseBackupRecoveryTests
 
             await coordinator.ReconcileInterruptedOperationsAsync(CancellationToken.None);
 
+            operationCoordinator.Verify(
+                item =>
+                    item.AcquireExclusiveDatabaseOperationLocksAsync(
+                        It.IsAny<CancellationToken>()
+                    ),
+                Times.Once
+            );
             Assert.Equal(2, invalidationAttempts);
             Assert.Equal(0, invalidationAttemptsAtMarkerClear);
             var storedRestoreRun = (await catalogStore.ReadAsync(CancellationToken.None)).Runs
@@ -1236,7 +1243,7 @@ public class DatabaseBackupRecoveryTests
             var operationCoordinator = new Mock<IDatabaseOperationCoordinator>();
             operationCoordinator
                 .Setup(coordinator =>
-                    coordinator.AcquireExclusiveLongRunningOperationLockAsync(
+                    coordinator.AcquireExclusiveDatabaseOperationLocksAsync(
                         It.IsAny<CancellationToken>()
                     )
                 )
@@ -1314,7 +1321,7 @@ public class DatabaseBackupRecoveryTests
             var operationCoordinator = new Mock<IDatabaseOperationCoordinator>();
             operationCoordinator
                 .Setup(coordinator =>
-                    coordinator.AcquireExclusiveLongRunningOperationLockAsync(
+                    coordinator.AcquireExclusiveDatabaseOperationLocksAsync(
                         It.IsAny<CancellationToken>()
                     )
                 )

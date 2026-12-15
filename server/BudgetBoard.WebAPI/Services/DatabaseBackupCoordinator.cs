@@ -982,7 +982,7 @@ public sealed class DatabaseBackupCoordinator(
     )
     {
         await using var operationLockLease =
-            await operationCoordinator.AcquireExclusiveLongRunningOperationLockAsync(
+            await operationCoordinator.AcquireExclusiveDatabaseOperationLocksAsync(
                 cancellationToken
             );
         if (operationCoordinator.MaintenanceMarkerExists)
