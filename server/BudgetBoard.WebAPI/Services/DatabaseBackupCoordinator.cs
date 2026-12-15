@@ -161,10 +161,26 @@ public sealed class DatabaseBackupCoordinator(
         CancellationToken cancellationToken
     )
     {
+        if (operationCoordinator.MaintenanceMarkerExists)
+        {
+            throw new DatabaseBackupServiceException(
+                "restore_recovery_required",
+                StatusCodes.Status409Conflict
+            );
+        }
+
         await EnsureStorageAvailableAsync(cancellationToken);
         var run = await catalogStore.UpdateAsync(
             catalog =>
             {
+                if (operationCoordinator.MaintenanceMarkerExists)
+                {
+                    throw new DatabaseBackupServiceException(
+                        "restore_recovery_required",
+                        StatusCodes.Status409Conflict
+                    );
+                }
+
                 if (catalog.Runs.Any(IsActive))
                 {
                     throw new DatabaseBackupServiceException(
@@ -472,6 +488,11 @@ public sealed class DatabaseBackupCoordinator(
                     return false;
                 }
 
+                if (operationCoordinator.MaintenanceMarkerExists)
+                {
+                    return false;
+                }
+
                 catalog.Runs.Add(NewRun("backup", "scheduled", null));
                 settings.NextScheduledAt = GetNextScheduledAt(now, settings);
                 return true;
@@ -482,8 +503,10 @@ public sealed class DatabaseBackupCoordinator(
 
     internal async Task<bool> ProcessNextQueuedRunAsync(CancellationToken cancellationToken)
     {
+        var maintenanceMarkerExists = operationCoordinator.MaintenanceMarkerExists;
         var queuedRun = (await catalogStore.ReadAsync(cancellationToken)).Runs
             .Where(run => run.Status == "queued")
+            .Where(run => !maintenanceMarkerExists || run.Operation != "backup")
             .OrderBy(run => run.CreatedAt)
             .FirstOrDefault();
         if (queuedRun is null)
@@ -502,6 +525,14 @@ public sealed class DatabaseBackupCoordinator(
                 : await operationCoordinator.AcquireExclusiveLongRunningOperationLockAsync(
                     cancellationToken
                 );
+
+            if (
+                queuedRun.Operation == "backup"
+                && operationCoordinator.MaintenanceMarkerExists
+            )
+            {
+                return false;
+            }
 
             var run = await catalogStore.UpdateAsync(
                 catalog =>
