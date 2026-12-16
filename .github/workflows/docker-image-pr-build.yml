@@ -41,7 +41,7 @@ jobs:
       - name: Setup dotnet
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: "10.0.x"
+          dotnet-version: "11.0.x"
 
       - name: Install dependencies
         working-directory: ./server
@@ -114,7 +114,7 @@ jobs:
       - name: Extract metadata (tags, labels) for Docker
         if: ${{ env.BUILD_CHANGED == 'true' }}
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ghcr.io/teelur/budget-board/client
 

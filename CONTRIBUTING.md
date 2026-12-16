@@ -45,7 +45,7 @@ You will need to install the following software to run the client locally:
 
 You will need to install the following software to run the server locally:
 
-- .NET 10 SDK
+- .NET 11 SDK
 - PostgreSQL
 
 #### Running the Server Locally
