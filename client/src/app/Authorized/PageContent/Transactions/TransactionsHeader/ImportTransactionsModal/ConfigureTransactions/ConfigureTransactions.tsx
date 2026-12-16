@@ -224,7 +224,7 @@ const ConfigureTransactions = (
       return amountStr;
     }
 
-    let normalized = amountStr.trim();
+    let normalized = amountStr.trim().replace(/^-\s*\p{Sc}\s*(?=\d)/u, "-");
 
     // Remove any leading non-numeric characters (preserving minus sign for negative amounts)
     normalized = normalized.replace(/^[^\d-]+/, "");
