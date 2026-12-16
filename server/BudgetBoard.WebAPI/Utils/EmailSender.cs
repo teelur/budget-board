@@ -51,7 +51,7 @@ public class EmailSender(
             {
                 await smtp.AuthenticateAsync(senderUsername, senderPassword);
             }
-            await smtp.SendAsync(message);
+            await smtp.SendAsync(new MailKit.SendRequest(message));
         }
         finally
         {

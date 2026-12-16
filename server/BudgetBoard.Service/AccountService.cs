@@ -55,10 +55,7 @@ public class AccountService(
         var userData = await GetCurrentUserAsync(userGuid);
         var accounts = userData.Accounts.ToList();
         var today = nowProvider.Today;
-        return accounts
-            .OrderBy(a => a.Index)
-            .Select(a => new AccountResponse(a, today))
-            .ToList();
+        return accounts.OrderBy(a => a.Index).Select(a => new AccountResponse(a, today)).ToList();
     }
 
     /// <inheritdoc />
