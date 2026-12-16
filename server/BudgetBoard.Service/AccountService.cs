@@ -11,8 +11,6 @@ using Microsoft.Extensions.Logging;
 
 namespace BudgetBoard.Service;
 
-// touch: This file has been modified to include the latest changes in the service layer.
-
 /// <inheritdoc />
 public class AccountService(
     ILogger<IAccountService> logger,
