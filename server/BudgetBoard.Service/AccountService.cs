@@ -11,6 +11,8 @@ using Microsoft.Extensions.Logging;
 
 namespace BudgetBoard.Service;
 
+// touch: This file has been modified to include the latest changes in the service layer.
+
 /// <inheritdoc />
 public class AccountService(
     ILogger<IAccountService> logger,
@@ -55,10 +57,7 @@ public class AccountService(
         var userData = await GetCurrentUserAsync(userGuid);
         var accounts = userData.Accounts.ToList();
         var today = nowProvider.Today;
-        return accounts
-            .OrderBy(a => a.Index)
-            .Select(a => new AccountResponse(a, today))
-            .ToList();
+        return accounts.OrderBy(a => a.Index).Select(a => new AccountResponse(a, today)).ToList();
     }
 
     /// <inheritdoc />
