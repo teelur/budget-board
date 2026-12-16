@@ -16,12 +16,14 @@ export interface TransactionCardProps extends CardProps {
   transaction: ITransaction;
   categories: ICategory[];
   onToggleSelect?: (id: string) => void;
+  expandOnHover?: boolean;
 }
 
 const TransactionCard = ({
   transaction,
   categories,
   onToggleSelect,
+  expandOnHover,
   ...cardProps
 }: TransactionCardProps): React.ReactNode => {
   const { t } = useTranslation();
@@ -32,16 +34,21 @@ const TransactionCard = ({
   );
   const selectionMode = onToggleSelect !== undefined;
   const hoverable = cardProps.hoverable ?? selectionMode;
-  const isDetailsExpanded = isDetailsOpen || (hoverable && isHovered);
+  const allowHoverExpansion = expandOnHover ?? hoverable;
+  const isDetailsExpanded = isDetailsOpen || (allowHoverExpansion && isHovered);
   const detailsId = React.useId();
 
   React.useEffect(() => {
+    if (!allowHoverExpansion) {
+      setIsHovered(false);
+    }
     return () => {
       if (hoverTimeoutRef.current !== null) {
         clearTimeout(hoverTimeoutRef.current);
+        hoverTimeoutRef.current = null;
       }
     };
-  }, []);
+  }, [allowHoverExpansion]);
   const detailsLabel = t(
     isDetailsExpanded
       ? "collapse_transaction_details"
@@ -81,7 +88,7 @@ const TransactionCard = ({
   return (
     <div
       onMouseEnter={() => {
-        if (!hoverable) {
+        if (!allowHoverExpansion) {
           return;
         }
 
@@ -95,10 +102,6 @@ const TransactionCard = ({
         }, hoverOpenDelay);
       }}
       onMouseLeave={() => {
-        if (!hoverable) {
-          return;
-        }
-
         if (hoverTimeoutRef.current !== null) {
           clearTimeout(hoverTimeoutRef.current);
           hoverTimeoutRef.current = null;
@@ -122,6 +125,7 @@ const TransactionCard = ({
             <Group
               className={classes.selectionGroup}
               data-selected={cardProps.selected ? "true" : "false"}
+              data-show-checkbox={expandOnHover === false ? "true" : undefined}
               wrap="nowrap"
               gap="0.5rem"
               align="center"

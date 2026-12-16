@@ -1,6 +1,7 @@
 import classes from "./Transactions.module.css";
 
 import { Stack } from "@mantine/core";
+import { useLocalStorage } from "@mantine/hooks";
 import TransactionsHeader from "./TransactionsHeader/TransactionsHeader";
 import React from "react";
 import { SortDirection } from "~/components/SortButton";
@@ -16,6 +17,12 @@ const Transactions = (): React.ReactNode => {
   const { dayjs } = useLocale();
   const { allTransactionCategories: transactionCategories } =
     useTransactionCategories();
+
+  const [expandOnHover, setExpandOnHover] = useLocalStorage<boolean>({
+    key: "budget-board.transactions.expand-on-hover",
+    defaultValue: true,
+  });
+  const toggleExpandOnHover = () => setExpandOnHover((enabled) => !enabled);
 
   const [sort, setSort] = React.useState(Sorts.Date);
   const [sortDirection, setSortDirection] = React.useState<SortDirection>(
@@ -86,6 +93,8 @@ const Transactions = (): React.ReactNode => {
         isQueryPending={transactionsQuery.isPending}
         selectedMonths={selectedMonths}
         setSelectedMonths={setSelectedMonths}
+        expandOnHover={expandOnHover}
+        onToggleExpandOnHover={toggleExpandOnHover}
       />
       <TransactionCards
         currentViewTransactions={currentViewTransactions}
@@ -93,6 +102,7 @@ const Transactions = (): React.ReactNode => {
         isViewUpdatePending={isViewUpdatePending}
         selectedIds={selectedIds}
         onToggleSelect={onToggleSelect}
+        expandOnHover={expandOnHover}
       />
       <BulkActionBar
         selectedIds={selectedIds}

@@ -13,6 +13,7 @@ interface TransactionTransferGroupProps {
   categories: ICategory[];
   selectedIds: Set<string>;
   onToggleSelect: (id: string) => void;
+  expandOnHover?: boolean;
 }
 
 const TransactionTransferGroup = ({
@@ -20,6 +21,7 @@ const TransactionTransferGroup = ({
   categories,
   selectedIds,
   onToggleSelect,
+  expandOnHover,
 }: TransactionTransferGroupProps): React.ReactNode => {
   const { t } = useTranslation();
   const outgoingTransaction =
@@ -74,6 +76,7 @@ const TransactionTransferGroup = ({
               categories={categories}
               selected={selectedIds.has(transaction.id)}
               onToggleSelect={onToggleSelect}
+              expandOnHover={expandOnHover}
               p="0.2rem"
             />
           </div>
