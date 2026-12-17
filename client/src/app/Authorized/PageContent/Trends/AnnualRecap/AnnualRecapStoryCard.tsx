@@ -25,17 +25,19 @@ const AnnualRecapStoryCard = ({
       </Badge>
     )}
     {children}
-    <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
-      {metrics.map((metric) => (
-        <MetricTile
-          key={metric.label}
-          label={metric.label}
-          value={metric.value}
-          detail={metric.detail}
-          variant="inverse"
-        />
-      ))}
-    </SimpleGrid>
+    {metrics.length > 0 && (
+      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+        {metrics.map((metric) => (
+          <MetricTile
+            key={metric.label}
+            label={metric.label}
+            value={metric.value}
+            detail={metric.detail}
+            variant="inverse"
+          />
+        ))}
+      </SimpleGrid>
+    )}
   </SpotlightCard>
 );
 

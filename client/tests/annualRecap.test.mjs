@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   buildAnnualRecapStats,
+  getAnnualRecapCashFlowIntensity,
   isAnnualRecapAvailable,
 } from "../src/helpers/annualRecap.ts";
 import {
@@ -47,6 +48,16 @@ const transaction = (overrides) => ({
   deleted: null,
   linkedTransactionID: null,
   ...overrides,
+});
+
+test("scales net cash-flow intensity symmetrically around zero", () => {
+  assert.equal(getAnnualRecapCashFlowIntensity(0, 100), 0);
+  assert.equal(getAnnualRecapCashFlowIntensity(1, 100), 0.01);
+  assert.equal(getAnnualRecapCashFlowIntensity(50, 100), 0.5);
+  assert.equal(getAnnualRecapCashFlowIntensity(-50, 100), 0.5);
+  assert.equal(getAnnualRecapCashFlowIntensity(-100, 100), 1);
+  assert.equal(getAnnualRecapCashFlowIntensity(150, 100), 1);
+  assert.equal(getAnnualRecapCashFlowIntensity(10, 0), 0);
 });
 
 test("aggregates the year-to-date recap and excludes transfers and deleted activity", () => {
@@ -258,6 +269,11 @@ test("includes year-over-year and tracked-asset story beats only when applicable
   assert.ok(
     comparablePresentation.slides.some((slide) => slide.monthlyActivity),
   );
+  const moodboardSlide = comparablePresentation.slides.find(
+    (slide) => slide.title === "annual_recap_monthly_moodboard_title",
+  );
+  assert.equal(moodboardSlide.monthlyActivity[0].netCashFlow, -20);
+  assert.equal(moodboardSlide.metrics.length, 0);
 
   const withTrackedAssetsPresentation = buildAnnualRecapPresentation({
     ...presentationOptions,

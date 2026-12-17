@@ -150,6 +150,21 @@ const getVisibleAssets = (assets: IAssetResponse[]) =>
 export const isAnnualRecapAvailable = (date: Date): boolean =>
   date.getMonth() === 11;
 
+export const getAnnualRecapCashFlowIntensity = (
+  netCashFlow: number,
+  largestAbsoluteMonthlyCashFlow: number,
+): number => {
+  if (
+    !Number.isFinite(netCashFlow) ||
+    !Number.isFinite(largestAbsoluteMonthlyCashFlow) ||
+    largestAbsoluteMonthlyCashFlow <= 0
+  ) {
+    return 0;
+  }
+
+  return Math.min(Math.abs(netCashFlow) / largestAbsoluteMonthlyCashFlow, 1);
+};
+
 export const buildAnnualRecapStats = ({
   year,
   asOfDate,

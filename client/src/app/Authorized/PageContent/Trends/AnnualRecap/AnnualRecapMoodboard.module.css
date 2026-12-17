@@ -1,0 +1,16 @@
+.monthCell {
+  min-width: 0;
+}
+
+.heatmapSwatch {
+  height: 3rem;
+  border-radius: 0.25rem;
+}
+
+.legendSwatch {
+  flex: 0 0 auto;
+  width: 1rem;
+  height: 1rem;
+  border: 1px solid var(--bb-color-border-subtle);
+  border-radius: 0.25rem;
+}

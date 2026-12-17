@@ -161,31 +161,6 @@ export const buildAnnualRecapPresentation = ({
   }
 
   if (stats.transactionCount > 0) {
-    const moodboardMetrics: AnnualRecapStoryMetric[] = [];
-    if (stats.highestSpendingMonth) {
-      moodboardMetrics.push({
-        label: t("annual_recap_biggest_spending_month"),
-        value: spendingMonth,
-        detail: formatAmount(stats.highestSpendingMonth.amount),
-      });
-    }
-    if (
-      stats.quietestSpendingMonth &&
-      stats.quietestSpendingMonth.month !== stats.highestSpendingMonth?.month
-    ) {
-      moodboardMetrics.push({
-        label: t("annual_recap_quietest_spending_month"),
-        value: formatMonth(stats.quietestSpendingMonth.month),
-        detail: formatAmount(stats.quietestSpendingMonth.amount),
-      });
-    }
-    if (moodboardMetrics.length === 0) {
-      moodboardMetrics.push({
-        label: t("annual_recap_spending"),
-        value: t("annual_recap_no_spending"),
-      });
-    }
-
     slides.push({
       title: t("annual_recap_monthly_moodboard_title"),
       description: t("annual_recap_monthly_moodboard_description", {
@@ -197,7 +172,7 @@ export const buildAnnualRecapPresentation = ({
           })
         : undefined,
       monthlyActivity: stats.monthlyActivity,
-      metrics: moodboardMetrics,
+      metrics: [],
     });
   }
 

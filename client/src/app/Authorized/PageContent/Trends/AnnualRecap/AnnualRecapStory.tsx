@@ -4,7 +4,6 @@ import {
   BodyText,
   Button,
   HeadingText,
-  NetCashFlowChart,
   Progress,
   budgetBoardTypography,
 } from "@teelur/budget-board-ui";
@@ -26,6 +25,7 @@ import { useSensitiveAmountFormatter } from "~/hooks/useSensitiveAmountFormatter
 import type { ICategoryResponse } from "~/models/category";
 import { useLocale } from "~/providers/LocaleProvider/LocaleProvider";
 import { usePrivacyMode } from "~/providers/PrivacyModeProvider/PrivacyModeProvider";
+import AnnualRecapMoodboard from "./AnnualRecapMoodboard";
 import AnnualRecapStoryCard from "./AnnualRecapStoryCard";
 
 interface AnnualRecapStoryProps {
@@ -138,26 +138,11 @@ const AnnualRecapStory = ({
   const displayedSlideIndex = Math.min(activeSlideIndex, slides.length - 1);
   const activeSlide = slides[displayedSlideIndex]!;
   const isLastSlide = displayedSlideIndex === slides.length - 1;
-  const formatChartValue = React.useCallback(
-    (value: number) => formatAmount(value),
-    [formatAmount],
-  );
-  const monthlyChart = activeSlide.monthlyActivity ? (
-    <NetCashFlowChart
-      ariaLabel={t("annual_recap_monthly_chart_aria")}
-      data={activeSlide.monthlyActivity.map((activity) => ({
-        month: formatMonth(activity.month),
-        income: activity.income,
-        spending: activity.spending,
-        net: activity.netCashFlow,
-      }))}
-      formatValue={formatChartValue}
-      seriesLabels={{
-        income: t("income"),
-        spending: t("annual_recap_spending"),
-        net: t("annual_recap_net_cash_flow"),
-      }}
-      height={300}
+  const monthlyMoodboard = activeSlide.monthlyActivity ? (
+    <AnnualRecapMoodboard
+      months={activeSlide.monthlyActivity}
+      formatMonth={formatMonth}
+      formatAmount={formatAmount}
     />
   ) : null;
 
@@ -195,7 +180,7 @@ const AnnualRecapStory = ({
           metrics={activeSlide.metrics}
           award={activeSlide.award}
         >
-          {monthlyChart}
+          {monthlyMoodboard}
         </AnnualRecapStoryCard>
         <Group justify="space-between">
           <Button
