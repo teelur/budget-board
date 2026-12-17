@@ -208,16 +208,40 @@ export const buildAnnualRecapStats = ({
   const monthlyActivityByMonth = new Map(
     monthlyActivity.map((activity) => [activity.month, activity]),
   );
-  const eligibleTransactions = transactions.filter((transaction) => {
+  const budgetTransactionAccountIds = new Set(
+    accounts
+      .filter((account) => !account.hideTransactions)
+      .map((account) => account.id),
+  );
+  const budgetTransactions = transactions.filter((transaction) => {
     const date = dateOnly(transaction.date);
-    const category = normalize(transaction.category);
-    const subcategory = normalize(transaction.subcategory);
-
     return (
       date !== null &&
       date >= yearStart &&
       date <= cutoff &&
       transaction.deleted === null &&
+      budgetTransactionAccountIds.has(transaction.accountID)
+    );
+  });
+  const cashFlowTransactionCountsByMonth = new Map<number, number>();
+  budgetTransactions.forEach((transaction) => {
+    if (!Number.isFinite(transaction.amount)) {
+      return;
+    }
+
+    const month = Number(dateOnly(transaction.date)?.slice(5, 7));
+    const monthActivity = monthlyActivityByMonth.get(month)!;
+    monthActivity.netCashFlow += transaction.amount;
+    cashFlowTransactionCountsByMonth.set(
+      month,
+      (cashFlowTransactionCountsByMonth.get(month) ?? 0) + 1,
+    );
+  });
+  const eligibleTransactions = budgetTransactions.filter((transaction) => {
+    const category = normalize(transaction.category);
+    const subcategory = normalize(transaction.subcategory);
+
+    return (
       transaction.linkedTransactionID === null &&
       !transferCategoryValues.has(category) &&
       !transferCategoryValues.has(subcategory)
@@ -316,9 +340,6 @@ export const buildAnnualRecapStats = ({
   const merchantTotals = new Map(
     [...merchantsByName].map(([key, merchant]) => [key, merchant]),
   );
-  monthlyActivity.forEach((activity) => {
-    activity.netCashFlow = activity.income - activity.spending;
-  });
   const spendingMonths = monthlyActivity
     .filter((activity) => activity.spending > 0)
     .sort(
@@ -345,9 +366,7 @@ export const buildAnnualRecapStats = ({
   )[0];
   const highestNetCashFlowMonth =
     monthlyActivity
-      .filter(
-        (activity) => activity.transactionCount > 0 && activity.netCashFlow > 0,
-      )
+      .filter((activity) => activity.netCashFlow > 0)
       .sort(
         (left, right) =>
           right.netCashFlow - left.netCashFlow || left.month - right.month,
@@ -373,7 +392,10 @@ export const buildAnnualRecapStats = ({
   for (let index = 1; index < monthlyActivity.length; index += 1) {
     const previous = monthlyActivity[index - 1]!;
     const current = monthlyActivity[index]!;
-    if (previous.transactionCount === 0 || current.transactionCount === 0) {
+    if (
+      (cashFlowTransactionCountsByMonth.get(previous.month) ?? 0) === 0 ||
+      (cashFlowTransactionCountsByMonth.get(current.month) ?? 0) === 0
+    ) {
       continue;
     }
 
@@ -531,7 +553,10 @@ export const buildAnnualRecapStats = ({
     transactionCount,
     income,
     spending,
-    netCashFlow: income - spending,
+    netCashFlow: monthlyActivity.reduce(
+      (total, activity) => total + activity.netCashFlow,
+      0,
+    ),
     topSpendingCategory: getTopByAmount(categoryTotals),
     topMerchant: (() => {
       const merchant = [...merchantTotals.values()].sort(

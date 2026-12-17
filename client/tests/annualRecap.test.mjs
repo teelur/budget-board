@@ -35,6 +35,7 @@ const accountTypes = [
 const account = (id, type) => ({
   id,
   type,
+  hideTransactions: false,
   hideAccount: false,
   deleted: null,
 });
@@ -45,6 +46,7 @@ const transaction = (overrides) => ({
   category: "Food",
   subcategory: "Groceries",
   merchantName: "Market",
+  accountID: "checking",
   deleted: null,
   linkedTransactionID: null,
   ...overrides,
@@ -60,7 +62,7 @@ test("scales net cash-flow intensity symmetrically around zero", () => {
   assert.equal(getAnnualRecapCashFlowIntensity(10, 0), 0);
 });
 
-test("aggregates the year-to-date recap and excludes transfers and deleted activity", () => {
+test("aggregates recap stories while matching budget net cash flow", () => {
   const stats = buildAnnualRecapStats({
     year: 2026,
     asOfDate: "2026-12-16",
@@ -122,7 +124,7 @@ test("aggregates the year-to-date recap and excludes transfers and deleted activ
   assert.equal(stats.transactionCount, 3);
   assert.equal(stats.spending, 70);
   assert.equal(stats.income, 500);
-  assert.equal(stats.netCashFlow, 430);
+  assert.equal(stats.netCashFlow, 330);
   assert.deepEqual(stats.topSpendingCategory, {
     value: "Groceries",
     amount: 70,
@@ -143,13 +145,14 @@ test("aggregates the year-to-date recap and excludes transfers and deleted activ
     netCashFlow: -70,
     transactionCount: 2,
   });
+  assert.equal(stats.monthlyActivity[2].netCashFlow, -100);
   assert.equal(stats.positiveCashFlowMonths, 1);
   assert.equal(stats.longestPositiveCashFlowStreak, 1);
   assert.deepEqual(stats.highestNetCashFlowMonth, { month: 2, amount: 500 });
   assert.deepEqual(stats.biggestCashFlowSwing, {
-    fromMonth: 1,
-    toMonth: 2,
-    change: 570,
+    fromMonth: 2,
+    toMonth: 3,
+    change: -600,
   });
   assert.deepEqual(stats.largestExpense, {
     merchantName: "Market",
@@ -162,6 +165,96 @@ test("aggregates the year-to-date recap and excludes transfers and deleted activ
   assert.equal(stats.trackedAssets.valueChange, 200);
   assert.equal(stats.trackedAssets.trackedAssetCount, 1);
   assert.equal(stats.trackedAssets.topAsset.name, "Car");
+});
+
+test("matches Budgets account inclusion and excludes hidden transactions", () => {
+  const stats = buildAnnualRecapStats({
+    year: 2026,
+    asOfDate: "2026-01-31",
+    categories,
+    accountTypes,
+    transactions: [
+      transaction({
+        amount: 1000,
+        category: "Salary",
+        subcategory: null,
+      }),
+      transaction({
+        accountID: "hidden",
+        amount: 2000,
+        category: "Salary",
+        subcategory: null,
+      }),
+      transaction({
+        accountID: "hidden-transactions",
+        amount: 3000,
+        category: "Salary",
+        subcategory: null,
+      }),
+      transaction({
+        accountID: "deleted-account",
+        amount: 4000,
+        category: "Salary",
+        subcategory: null,
+      }),
+      transaction({
+        amount: 5000,
+        category: "Salary",
+        subcategory: null,
+        deleted: "2026-01-15",
+      }),
+    ],
+    accounts: [
+      account("checking", "Checking"),
+      { ...account("hidden", "Checking"), hideAccount: true },
+      {
+        ...account("hidden-transactions", "Checking"),
+        hideTransactions: true,
+      },
+      { ...account("deleted-account", "Checking"), deleted: "2026-01-15" },
+    ],
+    balances: [],
+    assets: [],
+    values: [],
+  });
+
+  assert.equal(stats.transactionCount, 3);
+  assert.equal(stats.income, 7000);
+  assert.equal(stats.netCashFlow, 7000);
+  assert.equal(stats.monthlyActivity[0].income, 7000);
+});
+
+test("sums signed amounts and includes linked transfers in net cash flow", () => {
+  const stats = buildAnnualRecapStats({
+    year: 2026,
+    asOfDate: "2026-01-31",
+    categories,
+    accountTypes,
+    transactions: [
+      transaction({ amount: -100 }),
+      transaction({ amount: 25 }),
+      transaction({
+        amount: 50,
+        category: "Salary",
+        subcategory: null,
+      }),
+      transaction({
+        amount: -20,
+        category: "Transfer",
+        subcategory: null,
+        linkedTransactionID: "linked-transfer",
+      }),
+    ],
+    accounts: [account("checking", "Checking")],
+    balances: [],
+    assets: [],
+    values: [],
+  });
+
+  assert.equal(stats.income, 50);
+  assert.equal(stats.spending, 125);
+  assert.equal(stats.netCashFlow, -45);
+  assert.equal(stats.monthlyActivity[0].netCashFlow, -45);
 });
 
 test("separates the most-frequent merchant from the highest-spend merchant", () => {
@@ -198,7 +291,7 @@ test("separates the most-frequent merchant from the highest-spend merchant", () 
         merchantName: "Market",
       }),
     ],
-    accounts: [],
+    accounts: [account("checking", "Checking")],
     balances: [],
     assets: [],
     values: [],
@@ -227,7 +320,7 @@ test("includes year-over-year and tracked-asset story beats only when applicable
     categories,
     accountTypes,
     transactions: [transaction({ date: "2026-01-10", amount: -20 })],
-    accounts: [],
+    accounts: [account("checking", "Checking")],
     balances: [],
     assets: [],
     values: [],
@@ -238,7 +331,7 @@ test("includes year-over-year and tracked-asset story beats only when applicable
     categories,
     accountTypes,
     transactions: [transaction({ date: "2025-01-10", amount: -10 })],
-    accounts: [],
+    accounts: [account("checking", "Checking")],
     balances: [],
     assets: [],
     values: [],
