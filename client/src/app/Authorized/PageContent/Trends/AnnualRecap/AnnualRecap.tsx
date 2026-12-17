@@ -33,13 +33,17 @@ const AnnualRecapContent = (): React.ReactNode => {
   const year = today.year();
   const monthCount = today.month() + 1;
   const asOfDate = today.format("YYYY-MM-DD");
+  const previousYear = year - 1;
+  const previousYearAsOfDate = today.subtract(1, "year").format("YYYY-MM-DD");
   const selectedDates = React.useMemo(
     () =>
-      Array.from({ length: monthCount }, (_, index) => ({
-        month: index + 1,
-        year,
-      })),
-    [monthCount, year],
+      [previousYear, year].flatMap((selectedYear) =>
+        Array.from({ length: monthCount }, (_, index) => ({
+          month: index + 1,
+          year: selectedYear,
+        })),
+      ),
+    [monthCount, previousYear, year],
   );
   const transactionsQuery = useTransactionsQuery({ selectedDates });
   const accountsQuery = useAccountsQuery();
@@ -116,11 +120,36 @@ const AnnualRecapContent = (): React.ReactNode => {
       year,
     ],
   );
+  const previousYearStats = React.useMemo(
+    () =>
+      buildAnnualRecapStats({
+        year: previousYear,
+        asOfDate: previousYearAsOfDate,
+        transactions: transactionsQuery.data,
+        categories: allTransactionCategories,
+        accounts: accountsQuery.data ?? [],
+        accountTypes: allAccountTypes,
+        balances: balancesQuery.data,
+        assets: assetsQuery.data ?? [],
+        values: valuesQuery.data,
+      }),
+    [
+      accountsQuery.data,
+      allAccountTypes,
+      allTransactionCategories,
+      assetsQuery.data,
+      balancesQuery.data,
+      previousYear,
+      previousYearAsOfDate,
+      transactionsQuery.data,
+      valuesQuery.data,
+    ],
+  );
 
   const hasData =
     stats.transactionCount > 0 ||
     stats.accountValues.netWorthAtEnd !== null ||
-    stats.trackedAssets.valueAtEnd !== null;
+    stats.trackedAssets.trackedAssetCount > 0;
 
   if (isError) {
     return (
@@ -143,7 +172,11 @@ const AnnualRecapContent = (): React.ReactNode => {
   }
 
   return (
-    <AnnualRecapStory stats={stats} categories={allTransactionCategories} />
+    <AnnualRecapStory
+      stats={stats}
+      previousYearStats={previousYearStats}
+      categories={allTransactionCategories}
+    />
   );
 };
 

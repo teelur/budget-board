@@ -9,12 +9,18 @@ export interface AnnualRecapImageColors {
   textInverse: string;
 }
 
+export interface AnnualRecapImageFonts {
+  body: string;
+  display: string;
+}
+
 export interface AnnualRecapImageContent {
   year: number;
   title: string;
   subtitle: string;
   footer: string;
   colors: AnnualRecapImageColors;
+  fonts: AnnualRecapImageFonts;
   rows: AnnualRecapImageRow[];
 }
 
@@ -26,7 +32,12 @@ const escapeXml = (value: string): string =>
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&apos;");
 
-export const buildAnnualRecapSvg = (
+const getMetricValueFontSize = (value: string): number => {
+  const characterCount = [...value].length;
+  return Math.min(31, Math.max(16, 880 / Math.max(characterCount * 0.68, 1)));
+};
+
+export const buildAnnualRecapBackgroundSvg = (
   content: AnnualRecapImageContent,
 ): string => {
   const primary = escapeXml(content.colors.primary);
@@ -34,13 +45,11 @@ export const buildAnnualRecapSvg = (
   const textInverse = escapeXml(content.colors.textInverse);
   const rows = content.rows
     .slice(0, 12)
-    .map((row, index) => {
+    .map((_, index) => {
       const top = 380 + index * 118;
       return `
           <g transform="translate(72 ${top})">
             <rect width="936" height="96" rx="18" fill="${textInverse}" fill-opacity="0.09" />
-            <text x="28" y="38" fill="${textInverse}" fill-opacity="0.76" font-family="Arial, sans-serif" font-size="21">${escapeXml(row.label)}</text>
-            <text x="28" y="76" fill="${textInverse}" font-family="Arial, sans-serif" font-size="31" font-weight="700" textLength="880" lengthAdjust="spacingAndGlyphs">${escapeXml(row.value)}</text>
           </g>`;
     })
     .join("");
@@ -54,21 +63,87 @@ export const buildAnnualRecapSvg = (
       </linearGradient>
     </defs>
     <rect width="1080" height="${height}" rx="40" fill="url(#background)" />
-    <text x="72" y="100" fill="${textInverse}" fill-opacity="0.76" font-family="Arial, sans-serif" font-size="22" letter-spacing="3">BUDGET BOARD</text>
-    <text x="72" y="190" fill="${textInverse}" font-family="Arial, sans-serif" font-size="58" font-weight="700">${escapeXml(content.title)}</text>
-    <text x="72" y="242" fill="${textInverse}" fill-opacity="0.82" font-family="Arial, sans-serif" font-size="26">${escapeXml(content.subtitle)}</text>
-    <text x="72" y="302" fill="${textInverse}" font-family="Arial, sans-serif" font-size="38" font-weight="700">${content.year}</text>
     ${rows}
-    <text x="72" y="${height - 38}" fill="${textInverse}" fill-opacity="0.76" font-family="Arial, sans-serif" font-size="18">${escapeXml(content.footer)}</text>
   </svg>`;
+};
+
+type AnnualRecapCanvasContext = Pick<
+  CanvasRenderingContext2D,
+  "fillStyle" | "font" | "globalAlpha" | "textBaseline" | "fillText"
+>;
+
+export const drawAnnualRecapImageText = (
+  context: AnnualRecapCanvasContext,
+  content: AnnualRecapImageContent,
+): void => {
+  const drawText = (
+    text: string,
+    x: number,
+    y: number,
+    font: string,
+    fontSize: number,
+    fontWeight: number,
+    opacity: number,
+    maxWidth: number,
+  ) => {
+    context.fillStyle = content.colors.textInverse;
+    context.globalAlpha = opacity;
+    context.font = `${fontWeight} ${fontSize}px ${font}`;
+    context.textBaseline = "alphabetic";
+    context.fillText(text, x, y, maxWidth);
+  };
+
+  drawText("BUDGET BOARD", 72, 100, content.fonts.body, 22, 400, 0.76, 936);
+  drawText(content.title, 72, 190, content.fonts.display, 58, 700, 1, 936);
+  drawText(content.subtitle, 72, 242, content.fonts.body, 26, 400, 0.82, 936);
+  drawText(
+    String(content.year),
+    72,
+    302,
+    content.fonts.display,
+    38,
+    700,
+    1,
+    936,
+  );
+
+  content.rows.slice(0, 12).forEach((row, index) => {
+    const top = 380 + index * 118;
+    drawText(row.label, 100, top + 38, content.fonts.body, 21, 400, 0.76, 880);
+    drawText(
+      row.value,
+      100,
+      top + 76,
+      content.fonts.display,
+      getMetricValueFontSize(row.value),
+      700,
+      1,
+      880,
+    );
+  });
+
+  drawText(
+    content.footer,
+    72,
+    432 + Math.max(content.rows.length, 1) * 118 + 110 - 38,
+    content.fonts.body,
+    18,
+    400,
+    0.76,
+    936,
+  );
 };
 
 export const downloadAnnualRecapImage = async (
   content: AnnualRecapImageContent,
 ): Promise<void> => {
+  await Promise.all([
+    document.fonts.load(`400 21px ${content.fonts.body}`),
+    document.fonts.load(`700 58px ${content.fonts.display}`),
+  ]);
   const image = new Image();
   const svgUrl = URL.createObjectURL(
-    new Blob([buildAnnualRecapSvg(content)], {
+    new Blob([buildAnnualRecapBackgroundSvg(content)], {
       type: "image/svg+xml;charset=utf-8",
     }),
   );
@@ -90,6 +165,7 @@ export const downloadAnnualRecapImage = async (
     }
 
     context.drawImage(image, 0, 0);
+    drawAnnualRecapImageText(context, content);
     const png = await new Promise<Blob>((resolve, reject) => {
       canvas.toBlob((blob) => {
         if (blob === null) {

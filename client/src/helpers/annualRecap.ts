@@ -18,6 +18,20 @@ export interface AnnualRecapMerchant {
   transactionCount: number;
 }
 
+export interface AnnualRecapMonthlyActivity {
+  month: number;
+  income: number;
+  spending: number;
+  netCashFlow: number;
+  transactionCount: number;
+}
+
+export interface AnnualRecapCashFlowSwing {
+  fromMonth: number;
+  toMonth: number;
+  change: number;
+}
+
 export interface AnnualRecapLargestExpense {
   merchantName: string | null;
   date: string;
@@ -42,6 +56,7 @@ export interface AnnualRecapTrackedAssets {
   valueAtEnd: number | null;
   valueChange: number | null;
   assetCount: number;
+  trackedAssetCount: number;
   topAsset: { name: string; value: number } | null;
   hasCompleteHistory: boolean;
 }
@@ -55,7 +70,14 @@ export interface AnnualRecapStats {
   netCashFlow: number;
   topSpendingCategory: AnnualRecapCategory | null;
   topMerchant: AnnualRecapMerchant | null;
+  mostFrequentMerchant: AnnualRecapMerchant | null;
   highestSpendingMonth: { month: number; amount: number } | null;
+  quietestSpendingMonth: { month: number; amount: number } | null;
+  monthlyActivity: AnnualRecapMonthlyActivity[];
+  highestNetCashFlowMonth: { month: number; amount: number } | null;
+  positiveCashFlowMonths: number;
+  longestPositiveCashFlowStreak: number;
+  biggestCashFlowSwing: AnnualRecapCashFlowSwing | null;
   largestExpense: AnnualRecapLargestExpense | null;
   accountValues: AnnualRecapAccountValues;
   trackedAssets: AnnualRecapTrackedAssets;
@@ -157,6 +179,20 @@ export const buildAnnualRecapStats = ({
   );
   transferCategoryValues.add("transfer");
 
+  const monthCount = Number(cutoff.slice(5, 7));
+  const monthlyActivity = Array.from(
+    { length: monthCount },
+    (_, index): AnnualRecapMonthlyActivity => ({
+      month: index + 1,
+      income: 0,
+      spending: 0,
+      netCashFlow: 0,
+      transactionCount: 0,
+    }),
+  );
+  const monthlyActivityByMonth = new Map(
+    monthlyActivity.map((activity) => [activity.month, activity]),
+  );
   const eligibleTransactions = transactions.filter((transaction) => {
     const date = dateOnly(transaction.date);
     const category = normalize(transaction.category);
@@ -179,7 +215,6 @@ export const buildAnnualRecapStats = ({
       normalize(category.categoryType),
     ]),
   );
-  const monthlySpending = new Map<number, number>();
   const categoriesByValue = new Map<
     string,
     { value: string; amount: number; transactionCount: number }
@@ -212,14 +247,17 @@ export const buildAnnualRecapStats = ({
     }
 
     transactionCount += 1;
+    const month = Number(dateOnly(transaction.date)?.slice(5, 7));
+    const monthActivity = monthlyActivityByMonth.get(month)!;
+    monthActivity.transactionCount += 1;
     if (isIncome) {
       income += amount;
+      monthActivity.income += amount;
       return;
     }
 
     spending += amount;
-    const month = Number(dateOnly(transaction.date)?.slice(5, 7));
-    monthlySpending.set(month, (monthlySpending.get(month) ?? 0) + amount);
+    monthActivity.spending += amount;
 
     const categoryValue =
       transaction.subcategory?.trim() || transaction.category?.trim() || "";
@@ -263,13 +301,83 @@ export const buildAnnualRecapStats = ({
   const merchantTotals = new Map(
     [...merchantsByName].map(([key, merchant]) => [key, merchant]),
   );
-  const highestSpendingMonth =
-    [...monthlySpending.entries()]
-      .sort(
-        ([leftMonth, leftAmount], [rightMonth, rightAmount]) =>
-          rightAmount - leftAmount || leftMonth - rightMonth,
+  monthlyActivity.forEach((activity) => {
+    activity.netCashFlow = activity.income - activity.spending;
+  });
+  const spendingMonths = monthlyActivity
+    .filter((activity) => activity.spending > 0)
+    .sort(
+      (left, right) =>
+        right.spending - left.spending || left.month - right.month,
+    );
+  const highestSpendingMonth = spendingMonths[0]
+    ? {
+        month: spendingMonths[0].month,
+        amount: spendingMonths[0].spending,
+      }
+    : null;
+  const quietestSpendingMonth = spendingMonths.at(-1)
+    ? {
+        month: spendingMonths.at(-1)!.month,
+        amount: spendingMonths.at(-1)!.spending,
+      }
+    : null;
+  const mostFrequentMerchant = [...merchantTotals.values()].sort(
+    (left, right) =>
+      right.transactionCount - left.transactionCount ||
+      right.amount - left.amount ||
+      left.name.localeCompare(right.name),
+  )[0];
+  const highestNetCashFlowMonth =
+    monthlyActivity
+      .filter(
+        (activity) => activity.transactionCount > 0 && activity.netCashFlow > 0,
       )
-      .map(([month, amount]) => ({ month, amount }))[0] ?? null;
+      .sort(
+        (left, right) =>
+          right.netCashFlow - left.netCashFlow || left.month - right.month,
+      )
+      .map((activity) => ({
+        month: activity.month,
+        amount: activity.netCashFlow,
+      }))[0] ?? null;
+  const positiveCashFlowMonths = monthlyActivity.filter(
+    (activity) => activity.netCashFlow > 0,
+  ).length;
+  let longestPositiveCashFlowStreak = 0;
+  let currentPositiveCashFlowStreak = 0;
+  monthlyActivity.forEach((activity) => {
+    currentPositiveCashFlowStreak =
+      activity.netCashFlow > 0 ? currentPositiveCashFlowStreak + 1 : 0;
+    longestPositiveCashFlowStreak = Math.max(
+      longestPositiveCashFlowStreak,
+      currentPositiveCashFlowStreak,
+    );
+  });
+  let biggestCashFlowSwing: AnnualRecapCashFlowSwing | null = null;
+  for (let index = 1; index < monthlyActivity.length; index += 1) {
+    const previous = monthlyActivity[index - 1]!;
+    const current = monthlyActivity[index]!;
+    if (previous.transactionCount === 0 || current.transactionCount === 0) {
+      continue;
+    }
+
+    const change = current.netCashFlow - previous.netCashFlow;
+    if (change === 0) {
+      continue;
+    }
+
+    if (
+      biggestCashFlowSwing === null ||
+      Math.abs(change) > Math.abs(biggestCashFlowSwing.change)
+    ) {
+      biggestCashFlowSwing = {
+        fromMonth: previous.month,
+        toMonth: current.month,
+        change,
+      };
+    }
+  }
 
   const visibleAccounts = getVisibleAccounts(accounts);
   const balancesByAccount = new Map<string, IBalanceResponse[]>();
@@ -423,7 +531,20 @@ export const buildAnnualRecapStats = ({
           }
         : null;
     })(),
+    mostFrequentMerchant: mostFrequentMerchant
+      ? {
+          name: mostFrequentMerchant.name,
+          amount: mostFrequentMerchant.amount,
+          transactionCount: mostFrequentMerchant.transactionCount,
+        }
+      : null,
     highestSpendingMonth,
+    quietestSpendingMonth,
+    monthlyActivity,
+    highestNetCashFlowMonth,
+    positiveCashFlowMonths,
+    longestPositiveCashFlowStreak,
+    biggestCashFlowSwing,
     largestExpense,
     accountValues: {
       assetsAtStart,
@@ -460,6 +581,7 @@ export const buildAnnualRecapStats = ({
           ? valueAtEnd - valueAtStart
           : null,
       assetCount: assetEndingValues.length,
+      trackedAssetCount: visibleAssets.length,
       topAsset,
       hasCompleteHistory: hasCompleteAssetHistory,
     },
