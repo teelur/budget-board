@@ -13,6 +13,7 @@ interface TransactionCategoriesContextType {
   customTransactionCategories: ICategoryResponse[];
   getCategoryType: (category: string) => CategoryType | "";
   isPending: boolean;
+  isError: boolean;
 }
 
 export const TransactionCategoriesContext =
@@ -21,6 +22,7 @@ export const TransactionCategoriesContext =
     customTransactionCategories: [],
     getCategoryType: () => "",
     isPending: false,
+    isError: false,
   });
 
 interface TransactionCategoriesProviderProps {
@@ -75,10 +77,12 @@ export const TransactionCategoryProvider = (
       allTransactionCategories: transactionCategoriesQuery.data ?? [],
       customTransactionCategories,
       isPending: transactionCategoriesQuery.isPending,
+      isError: transactionCategoriesQuery.isError,
       getCategoryType,
     }),
     [
       transactionCategoriesQuery.data,
+      transactionCategoriesQuery.isError,
       transactionCategoriesQuery.isPending,
       customTransactionCategories,
       getCategoryType,

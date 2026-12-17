@@ -33,6 +33,7 @@ export const useBalancesQuery = ({
       return {
         data: results.map((result) => result.data ?? []).flat(1),
         isPending: results.some((result) => result.isPending),
+        isError: results.some((result) => result.isError),
       };
     },
   });

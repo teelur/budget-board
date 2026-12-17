@@ -6,6 +6,7 @@ import { getProjectEnvVariables } from "~/shared/projectEnvVariables";
 import { useTranslation } from "react-i18next";
 import { TriangleAlert } from "lucide-react";
 import { Alert } from "@teelur/budget-board-ui";
+import AnnualRecapBanner from "~/app/Authorized/AnnualRecapBanner/AnnualRecapBanner";
 
 const Dashboard = lazy(() => import("./Dashboard/Dashboard"));
 const Accounts = lazy(() => import("./Accounts/Accounts"));
@@ -73,6 +74,7 @@ const TrendsLiabilities = lazy(
 );
 const TrendsNetWorth = lazy(() => import("./Trends/NetWorthTab/NetWorthTab"));
 const TrendsValues = lazy(() => import("./Trends/ValuesTab"));
+const YearInReview = lazy(() => import("./Trends/AnnualRecap/AnnualRecap"));
 const ExternalAccounts = lazy(
   () => import("./ExternalAccounts/ExternalAccounts"),
 );
@@ -121,6 +123,7 @@ const PageContent = (): React.ReactNode => {
             {t("demo_mode_banner")}
           </Alert>
         )}
+        <AnnualRecapBanner />
         <Suspense fallback={suspenseFallback}>
           <Routes>
             <Route path="/dashboard" element={<Dashboard />} />
@@ -202,6 +205,7 @@ const PageContent = (): React.ReactNode => {
               <Route path="net-worth" element={<TrendsNetWorth />} />
               <Route path="values" element={<TrendsValues />} />
             </Route>
+            <Route path="/year-in-review" element={<YearInReview />} />
             <Route path="/external-accounts" element={<ExternalAccounts />} />
             <Route path="/settings" element={<Settings />}>
               <Route index element={<Navigate to="user" replace />} />

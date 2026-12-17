@@ -9,12 +9,14 @@ interface AccountTypeContextType {
   allAccountTypes: IAccountTypeResponse[];
   customAccountTypes: IAccountTypeResponse[];
   isPending: boolean;
+  isError: boolean;
 }
 
 export const AccountTypeContext = React.createContext<AccountTypeContextType>({
   allAccountTypes: [],
   customAccountTypes: [],
   isPending: false,
+  isError: false,
 });
 
 interface AccountTypeProviderProps {
@@ -47,8 +49,13 @@ export const AccountTypeProvider = (props: AccountTypeProviderProps) => {
       allAccountTypes: accountTypesQuery.data ?? [],
       customAccountTypes: customAccountTypes,
       isPending: accountTypesQuery.isPending,
+      isError: accountTypesQuery.isError,
     }),
-    [accountTypesQuery.data, accountTypesQuery.isPending],
+    [
+      accountTypesQuery.data,
+      accountTypesQuery.isError,
+      accountTypesQuery.isPending,
+    ],
   );
 
   return (
