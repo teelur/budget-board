@@ -1,5 +1,5 @@
 import React from "react";
-import BudgetBoardLogo from "~/assets/budget-board-logo";
+import BudgetBoardLogo from "~/assets/logo/budget-board-logo";
 import { Stack, Group, useComputedColorScheme } from "@mantine/core";
 import Register from "./Register/Register";
 import Login from "./Login/Login";
