@@ -1,0 +1,580 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Budget Board | Logo and theme preview</title>
+    <link rel="icon" href="budget-board-favicon.svg" type="image/svg+xml" />
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #e8e7e2;
+        color: #242321;
+        font:
+          15px/1.5 system-ui,
+          sans-serif;
+      }
+      main {
+        max-width: 1280px;
+        margin: auto;
+        padding: 24px;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: clamp(1.65rem, 4vw, 2.4rem);
+        line-height: 1.2;
+      }
+      h2 {
+        font-size: 1.3rem;
+        margin: 32px 0 4px;
+      }
+      .intro {
+        max-width: 76ch;
+        margin: 8px 0;
+      }
+      nav a {
+        margin-right: 16px;
+      }
+
+      /* Logo sizes */
+      .strip {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 28px;
+        align-items: end;
+        padding: 20px 24px;
+        border-radius: 12px;
+        margin-top: 12px;
+      }
+      .strip.light {
+        background: #f6f7f9;
+      }
+      .strip.dark {
+        background: #1a1b1e;
+        color: #ddd;
+      }
+      .strip h3 {
+        width: 100%;
+        font-size: 0.95rem;
+      }
+      figure {
+        margin: 0;
+        text-align: center;
+        font-size: 12px;
+      }
+      figure img {
+        display: block;
+        margin: 0 auto 4px;
+      }
+      .mask-ios {
+        border-radius: 22.5%;
+      }
+      .mask-circle {
+        border-radius: 50%;
+      }
+      .safe {
+        position: relative;
+        display: block;
+        width: 90px;
+        margin: 0 auto 4px;
+      }
+      .safe img {
+        margin: 0;
+      }
+      .safe::after {
+        content: "";
+        position: absolute;
+        inset: 10%;
+        border: 2px dashed #f2c94c;
+        border-radius: 50%;
+      }
+      .tab {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 12px;
+        margin-bottom: 4px;
+        background: #fff;
+        border: 1px solid #ccc;
+        border-radius: 8px 8px 0 0;
+        font-size: 12px;
+      }
+      .tab img {
+        margin: 0;
+      }
+      .dark-tab {
+        background: #35363a;
+        border-color: #555;
+        color: #eee;
+      }
+
+      /* Theme mockups */
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+        margin-top: 12px;
+      }
+      .sample {
+        background: var(--page);
+        color: var(--text);
+        border: 1px solid #938f86;
+        border-radius: 12px;
+        overflow: hidden;
+        color-scheme: var(--mode);
+      }
+      .caption,
+      .swatches {
+        background: var(--surface);
+        padding: 10px 12px;
+      }
+      .caption h3 {
+        font-size: 1rem;
+      }
+      .dashboard {
+        display: grid;
+        grid-template-columns: minmax(90px, 26%) 1fr;
+        min-height: 270px;
+        font-size: 0.8rem;
+      }
+      .sidebar {
+        background: var(--sidebar);
+        color: var(--nav-text);
+        padding: 10px 6px;
+      }
+      .sidebar img {
+        display: block;
+        width: 100%;
+        max-width: 160px;
+        margin: 0 auto 10px;
+      }
+      .nav-item {
+        display: block;
+        padding: 4px 6px;
+      }
+      .nav-item.current {
+        background: var(--nav-selection);
+        border-inline-start: 3px solid var(--nav-focus);
+        border-radius: 4px;
+        font-weight: 650;
+        padding-inline-start: 3px;
+      }
+      .content {
+        display: grid;
+        gap: 8px;
+        align-content: start;
+        padding: 10px;
+        min-width: 0;
+      }
+      .toolbar,
+      .card-title,
+      .transaction {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 4px 8px;
+      }
+      .toolbar strong {
+        font-size: 0.95rem;
+      }
+      button {
+        font: inherit;
+        font-weight: 650;
+        padding: 4px 8px;
+        border: 1px solid transparent;
+        border-radius: 5px;
+        background: var(--primary);
+        color: var(--on-primary);
+      }
+      button:hover {
+        border-color: var(--hover-border);
+      }
+      button:focus-visible {
+        outline: 2px solid var(--focus);
+        outline-offset: 2px;
+      }
+      .box {
+        background: var(--surface);
+        border-radius: 6px;
+        padding: 8px;
+      }
+      .progress {
+        height: 7px;
+        margin-top: 5px;
+        border-radius: 4px;
+        background: var(--selection);
+      }
+      .progress span {
+        display: block;
+        width: 65%;
+        height: 100%;
+        border-radius: inherit;
+        background: var(--primary);
+      }
+      .milestone {
+        display: inline-block;
+        background: #f2c94c;
+        color: #1c3b2f;
+        border-radius: 4px;
+        margin-top: 7px;
+        padding: 1px 5px;
+        font-weight: 600;
+      }
+      .transaction {
+        margin-top: 3px;
+        padding: 3px 4px;
+      }
+      .transaction.selected {
+        background: var(--selection);
+        border-inline-start: 2px solid var(--primary);
+        font-weight: 650;
+      }
+      .income {
+        color: var(--income);
+        font-weight: 650;
+      }
+      .swatches {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px;
+        margin: 0;
+        font-size: 0.73rem;
+      }
+      .swatches dt::before {
+        content: "";
+        display: block;
+        height: 12px;
+        margin-bottom: 2px;
+        border: 1px solid #938f86;
+        border-radius: 3px;
+        background: var(--swatch);
+      }
+      .swatches dd {
+        margin: 0;
+        font:
+          0.73rem/1.4 ui-monospace,
+          monospace;
+      }
+      @media (max-width: 760px) {
+        main {
+          padding: 12px;
+        }
+        .grid {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Budget Board: logo and theme preview</h1>
+      <p class="intro">
+        Approved logo assets at common sizes, plus the selected UI theme
+        direction (B, forest green). Theme mockups are design trials, not live
+        app themes.
+      </p>
+      <nav>
+        <a href="#logo">Logo</a><a href="#theme">Theme</a
+        ><a href="logo-usage-guide.md">Logo usage guide</a
+        ><a href="theme-palette-investigation.md">Palette investigation</a>
+      </nav>
+
+      <section id="logo">
+        <h2>Logo</h2>
+        <div class="strip light">
+          <h3>Hero</h3>
+          <figure>
+            <img
+              src="budget-board-hero.svg"
+              width="640"
+              alt="Budget Board hero logo"
+            />640 px
+          </figure>
+          <figure>
+            <img src="budget-board-hero.svg" width="240" alt="" />240 px header
+          </figure>
+        </div>
+        <div class="strip dark">
+          <h3>Hero on dark</h3>
+          <figure>
+            <img src="budget-board-hero.svg" width="640" alt="" />640 px
+          </figure>
+          <figure>
+            <img src="budget-board-hero.svg" width="240" alt="" />240 px header
+          </figure>
+        </div>
+        <div class="strip light">
+          <h3>Header</h3>
+          <figure>
+            <img
+              src="budget-board-header.svg"
+              width="640"
+              alt="Budget Board header logo"
+            />640 px
+          </figure>
+          <figure>
+            <img src="budget-board-header.svg" width="240" alt="" />240 px
+            desktop header
+          </figure>
+          <figure>
+            <img src="budget-board-header.svg" width="180" alt="" />180 px
+            mobile header
+          </figure>
+        </div>
+        <div class="strip light">
+          <h3>Square masters</h3>
+          <figure>
+            <img
+              src="budget-board-icon.svg"
+              width="128"
+              alt="Budget Board icon"
+            />icon<br />rounded, transparent corners
+          </figure>
+          <figure>
+            <img
+              src="budget-board-icon-square.svg"
+              width="128"
+              alt=""
+            />icon-square<br />full-bleed (iOS, Windows)
+          </figure>
+          <figure>
+            <img
+              src="budget-board-icon-maskable.svg"
+              width="128"
+              alt=""
+            />icon-maskable<br />full-bleed slate (Android, PWA)
+          </figure>
+          <figure>
+            <img src="budget-board-icon-small.svg" width="128" alt="" />Small BB
+            icon<br />32 px display and up
+          </figure>
+          <figure>
+            <img src="budget-board-favicon.svg" width="128" alt="" />Browser
+            favicon<br />arrow at every size
+          </figure>
+        </div>
+        <div class="strip light">
+          <h3>As platforms show them</h3>
+          <figure>
+            <img
+              class="mask-ios"
+              src="budget-board-icon-square.svg"
+              width="90"
+              alt=""
+            />iOS home screen<br />(square, OS-rounded)
+          </figure>
+          <figure>
+            <img
+              class="mask-circle"
+              src="budget-board-icon-maskable.svg"
+              width="90"
+              alt=""
+            />Android circle<br />(maskable)
+          </figure>
+          <figure>
+            <span class="safe"
+              ><img
+                src="budget-board-icon-maskable.svg"
+                width="90"
+                alt="" /></span
+            >Maskable safe zone<br />(art must stay inside)
+          </figure>
+          <figure>
+            <img
+              class="mask-circle"
+              src="budget-board-icon-maskable.svg"
+              width="40"
+              alt=""
+            />Circle avatar 40
+          </figure>
+          <figure>
+            <img src="budget-board-icon.svg" width="64" alt="" />App tile 64
+          </figure>
+        </div>
+        <div class="strip light">
+          <h3>Small icons and browser tabs</h3>
+          <figure>
+            <img src="budget-board-icon-small.svg" width="48" alt="" />BB 48
+          </figure>
+          <figure>
+            <img src="budget-board-icon-small.svg" width="32" alt="" />BB 32
+          </figure>
+          <figure>
+            <img src="budget-board-favicon.svg" width="24" alt="" />arrow 24
+          </figure>
+          <figure>
+            <img src="budget-board-favicon.svg" width="16" alt="" />arrow 16
+          </figure>
+          <figure>
+            <span class="tab"
+              ><img src="budget-board-favicon.svg" width="16" alt="" />Budget
+              Board</span
+            >browser tab
+          </figure>
+        </div>
+        <div class="strip dark">
+          <h3>On dark</h3>
+          <figure>
+            <img src="budget-board-icon.svg" width="64" alt="" />icon 64
+          </figure>
+          <figure>
+            <img
+              class="mask-circle"
+              src="budget-board-icon-maskable.svg"
+              width="64"
+              alt=""
+            />maskable 64
+          </figure>
+          <figure>
+            <img src="budget-board-icon-small.svg" width="32" alt="" />BB 32
+          </figure>
+          <figure>
+            <img src="budget-board-favicon.svg" width="24" alt="" />arrow 24
+          </figure>
+          <figure>
+            <img src="budget-board-favicon.svg" width="16" alt="" />arrow 16
+          </figure>
+          <figure>
+            <span class="tab dark-tab"
+              ><img src="budget-board-favicon.svg" width="16" alt="" />Budget
+              Board</span
+            >browser tab
+          </figure>
+        </div>
+      </section>
+
+      <section id="theme">
+        <h2>Theme: direction B, forest green</h2>
+        <p class="intro">
+          Forest-green actions and sidebar, existing warm neutrals, yellow for
+          small highlights. Brown stays a sparingly used accent. Income still
+          uses the current success green; separating it from brand green is the
+          open item.
+        </p>
+        <div class="grid" id="mockups"></div>
+        <noscript><p>Enable JavaScript to render the mockups.</p></noscript>
+      </section>
+    </main>
+
+    <template id="sample">
+      <article class="sample">
+        <header class="caption"><h3></h3></header>
+        <div class="dashboard">
+          <div class="sidebar">
+            <img src="budget-board-hero.svg" alt="Budget Board" />
+            <span class="nav-item current">Overview</span>
+            <span class="nav-item">Transactions</span>
+            <span class="nav-item">Goals</span>
+          </div>
+          <div class="content">
+            <div class="toolbar">
+              <strong>December overview</strong
+              ><button type="button" title="Preview only">
+                Add transaction
+              </button>
+            </div>
+            <div class="box">
+              <div class="card-title">
+                <strong>Monthly budget</strong><span>$650 / $1,000</span>
+              </div>
+              <div
+                class="progress"
+                role="progressbar"
+                aria-label="Monthly budget used"
+                aria-valuenow="65"
+              >
+                <span></span>
+              </div>
+              <span class="milestone">Savings milestone</span>
+            </div>
+            <div class="box">
+              <strong>Recent transactions</strong>
+              <div class="transaction selected">
+                <span>Groceries</span><span>−$58.20</span>
+              </div>
+              <div class="transaction">
+                <span>Paycheck</span><span class="income">+$1,500.00</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <dl class="swatches"></dl>
+      </article>
+    </template>
+    <script>
+      document
+        .querySelectorAll("img")
+        .forEach((i) => (i.src += "?v=" + Date.now()));
+      const themes = {
+        light: {
+          page: "#F7F6F2",
+          surface: "#FFFFFF",
+          text: "#242321",
+          income: "#27803D",
+          sidebar: "#1C3B2F",
+          "nav-text": "#F4F1E8",
+          "nav-focus": "#F2C94C",
+          "nav-selection": "#2F5D4A",
+          primary: "#2F5D4A",
+          "on-primary": "#F4F1E8",
+          selection: "#DCECE2",
+          focus: "#2F5D4A",
+          "hover-border": "#24493A",
+        },
+        dark: {
+          page: "#111214",
+          surface: "#191B1F",
+          text: "#F2F0EB",
+          income: "#69DB7C",
+          sidebar: "#191B1F",
+          "nav-text": "#D8D5CE",
+          "nav-focus": "#9DCCB3",
+          "nav-selection": "#284C3D",
+          primary: "#9DCCB3",
+          "on-primary": "#1C3B2F",
+          selection: "#284C3D",
+          focus: "#9DCCB3",
+          "hover-border": "#9DCCB3",
+        },
+      };
+      const template = document.querySelector("#sample");
+      for (const [mode, colors] of Object.entries(themes)) {
+        const sample = template.content.cloneNode(true);
+        const article = sample.querySelector(".sample");
+        article.style.setProperty("--mode", mode);
+        for (const [role, color] of Object.entries(colors))
+          article.style.setProperty(`--${role}`, color);
+        sample.querySelector("h3").textContent =
+          mode === "light" ? "Light mode" : "Dark mode";
+        const swatches = sample.querySelector(".swatches");
+        for (const [label, color] of [
+          ["Primary", colors.primary],
+          ["Button text", colors["on-primary"]],
+          ["Selection", colors.selection],
+          ["Sidebar", colors.sidebar],
+          ["Page", colors.page],
+          ["Yellow accent", "#F2C94C"],
+        ]) {
+          const group = document.createElement("div");
+          const name = document.createElement("dt");
+          const value = document.createElement("dd");
+          name.textContent = label;
+          name.style.setProperty("--swatch", color);
+          value.textContent = color;
+          group.append(name, value);
+          swatches.append(group);
+        }
+        document.getElementById("mockups").append(sample);
+      }
+    </script>
+  </body>
+</html>

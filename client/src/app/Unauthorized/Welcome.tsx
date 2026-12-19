@@ -1,6 +1,6 @@
 import React from "react";
-import BudgetBoardLogo from "~/assets/logo/budget-board-logo";
-import { Stack, Group, useComputedColorScheme } from "@mantine/core";
+import BudgetBoardLogo from "~/components/ui/BudgetBoardLogo/BudgetBoardLogo";
+import { Stack, Group } from "@mantine/core";
 import Register from "./Register/Register";
 import Login from "./Login/Login";
 import ResetPassword from "./ResetPassword/ResetPassword";
@@ -36,8 +36,6 @@ const Welcome = (): React.ReactNode => {
   const [rememberMe, setRememberMe] = React.useState<boolean>(false);
 
   const { t } = useTranslation();
-
-  const computedColorScheme = useComputedColorScheme();
 
   const { envVariables } = getProjectEnvVariables();
 
@@ -99,10 +97,7 @@ const Welcome = (): React.ReactNode => {
           <Stack w="500px" maw="100%" align="center">
             <Stack align="center" gap="0.25rem">
               <BodyText component="h6">{t("welcome_to")}</BodyText>
-              <BudgetBoardLogo
-                width={340}
-                darkMode={computedColorScheme === "dark"}
-              />
+              <BudgetBoardLogo width={340} />
               <BodyText component="p" tone="secondary" size="md">
                 {t("a_simple_app_for_managing_monthly_budgets")}
               </BodyText>

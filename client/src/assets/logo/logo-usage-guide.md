@@ -2,14 +2,15 @@
 
 ## Choose an asset
 
-| Need | Use this master | Notes |
-| --- | --- | --- |
-| Full name in a README, header, or landing page | [budget-board-hero.svg](./budget-board-hero.svg) | 640 × 260; use at 240 px wide or larger. |
-| General app tile or square integration icon | [budget-board-icon.svg](./budget-board-icon.svg) | 512 × 512, with a rounded wood frame and transparent corners. |
-| Apple touch icon or a platform that rounds square corners itself | [budget-board-icon-square.svg](./budget-board-icon-square.svg) | 512 × 512 with wood filling the square; platform rounds the corners. |
-| Android/PWA adaptive icon or a circle-cropped avatar | [budget-board-icon-maskable.svg](./budget-board-icon-maskable.svg) | Full-bleed slate; keep the artwork inside the central safe area. |
-| Small non-browser placement, displayed at 32 px or larger | [budget-board-icon-small.svg](./budget-board-icon-small.svg) | BB monogram; use only when it will render at 32 px or larger. |
-| Browser tab or a placement smaller than 32 px | [budget-board-favicon.svg](./budget-board-favicon.svg) | Arrow-only mark for every browser favicon size. |
+| Need                                                             | Use this master                                                    | Notes                                                                |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------------- |
+| Full name in a README or landing page                            | [budget-board-hero.svg](./budget-board-hero.svg)                   | 640 × 260; use at 240 px wide or larger.                             |
+| App header at 60 px high                                         | [budget-board-header.svg](./budget-board-header.svg)               | 600 × 140; use at 240 px wide on desktop or 180 px on mobile.        |
+| General app tile or square integration icon                      | [budget-board-icon.svg](./budget-board-icon.svg)                   | 512 × 512, with a rounded wood frame and transparent corners.        |
+| Apple touch icon or a platform that rounds square corners itself | [budget-board-icon-square.svg](./budget-board-icon-square.svg)     | 512 × 512 with wood filling the square; platform rounds the corners. |
+| Android/PWA adaptive icon or a circle-cropped avatar             | [budget-board-icon-maskable.svg](./budget-board-icon-maskable.svg) | Full-bleed slate; keep the artwork inside the central safe area.     |
+| Small non-browser placement, displayed at 32 px or larger        | [budget-board-icon-small.svg](./budget-board-icon-small.svg)       | BB monogram; use only when it will render at 32 px or larger.        |
+| Browser tab or a placement smaller than 32 px                    | [budget-board-favicon.svg](./budget-board-favicon.svg)             | Arrow-only mark for every browser favicon size.                      |
 
 See the [visual preview](./preview.html) for the marks at common sizes, on light and dark backgrounds, and with platform masks.
 
@@ -34,15 +35,15 @@ The logo pairs a green chalkboard and warm wood frame with chalk lettering, a ri
 
 ### Palette
 
-| Role | Specification |
-| --- | --- |
-| Green slate | Radial gradient `#2F5D4A` at center to `#1C3B2F` at edge; center 50% across, 45% down; radius 75% of slate bounds. Flat `#24493A` in the small marks. |
-| Warm wood frame | Vertical gradient `#B07A45` at top to `#7A4F28` at bottom. Hero outline `#5C3A1C`; flat `#9A6837` in the small marks. |
-| Wooden chalk tray | Body `#6B4422`; top lip `#8A5A30`. |
-| Ivory chalk | `#F4F1E8` for lettering, chalk stick, and hero trend line. |
-| Yellow chalk | `#F2C94C` for the hero coin and trend lines/arrows on square marks. |
-| Eraser | Body `#3B3B3B`; top `#C9A26B`. |
-| Faint slate smudges | White `#FFFFFF` at 7% opacity with blur; hero only. |
+| Role                | Specification                                                                                                                                         |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Green slate         | Radial gradient `#2F5D4A` at center to `#1C3B2F` at edge; center 50% across, 45% down; radius 75% of slate bounds. Flat `#24493A` in the small marks. |
+| Warm wood frame     | Vertical gradient `#B07A45` at top to `#7A4F28` at bottom. Hero outline `#5C3A1C`; flat `#9A6837` in the small marks.                                 |
+| Wooden chalk tray   | Body `#6B4422`; top lip `#8A5A30`.                                                                                                                    |
+| Ivory chalk         | `#F4F1E8` for lettering, chalk stick, and hero trend line.                                                                                            |
+| Yellow chalk        | `#F2C94C` for the hero coin and trend lines/arrows on square marks.                                                                                   |
+| Eraser              | Body `#3B3B3B`; top `#C9A26B`.                                                                                                                        |
+| Faint slate smudges | White `#FFFFFF` at 7% opacity with blur; hero only.                                                                                                   |
 
 ### Lettering and texture
 
@@ -61,26 +62,26 @@ The SVGs are editable masters. For release, make a copy and convert its live tex
 3. Export at the required dimensions. Keep every ICO image arrow-only.
 4. Check the export at its actual display size and in its target crop.
 
-| Output | Size | Source | Use |
-| --- | --- | --- | --- |
-| `favicon.svg` | Vector | `budget-board-favicon.svg` | Modern browser tabs. |
-| `favicon.ico` | 16, 24, 32, 48 px | `budget-board-favicon.svg` at every size | Legacy browsers, Windows shortcuts, and tools that only read `/favicon.ico`. |
-| `apple-touch-icon.png` | 180 px | `budget-board-icon-square.svg` | iOS/iPadOS home screen; opaque, with corners rounded by iOS. |
-| `icon-192.png`, `icon-512.png` | 192, 512 px | `budget-board-icon.svg` | Web app manifest, `purpose: "any"`; 512 px version may also serve integrations that accept it. |
-| `icon-maskable-192.png`, `icon-maskable-512.png` | 192, 512 px | `budget-board-icon-maskable.svg` | Web app manifest, `purpose: "maskable"` and adaptive icons. |
-| `avatar-512.png` | 512 px | `budget-board-icon-maskable.svg` | GitHub, Discord, Docker Hub, or social avatar that may be circle-cropped. |
-| `icon-256.png` | 256 px | `budget-board-icon.svg` | Integration catalogs or plugin stores that request 256 px. |
-| `logo.svg`, `logo-640.png`, `logo-1280.png` | 640 × 260; 1280 × 520 px | `budget-board-hero.svg` | README, documentation site, landing page. |
-| `social-preview.png` | 1280 × 640 px | Hero centered on `#F7F6F2`, with at least 64 px margin | GitHub social preview and Open Graph/link preview cards. Not yet created. |
+| Output                                           | Size                     | Source                                                 | Use                                                                                            |
+| ------------------------------------------------ | ------------------------ | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| `favicon.svg`                                    | Vector                   | `budget-board-favicon.svg`                             | Modern browser tabs.                                                                           |
+| `favicon.ico`                                    | 16, 24, 32, 48 px        | `budget-board-favicon.svg` at every size               | Legacy browsers, Windows shortcuts, and tools that only read `/favicon.ico`.                   |
+| `apple-touch-icon.png`                           | 180 px                   | `budget-board-icon-square.svg`                         | iOS/iPadOS home screen; opaque, with corners rounded by iOS.                                   |
+| `icon-192.png`, `icon-512.png`                   | 192, 512 px              | `budget-board-icon.svg`                                | Web app manifest, `purpose: "any"`; 512 px version may also serve integrations that accept it. |
+| `icon-maskable-192.png`, `icon-maskable-512.png` | 192, 512 px              | `budget-board-icon-maskable.svg`                       | Web app manifest, `purpose: "maskable"` and adaptive icons.                                    |
+| `avatar-512.png`                                 | 512 px                   | `budget-board-icon-maskable.svg`                       | GitHub, Discord, Docker Hub, or social avatar that may be circle-cropped.                      |
+| `icon-256.png`                                   | 256 px                   | `budget-board-icon.svg`                                | Integration catalogs or plugin stores that request 256 px.                                     |
+| `logo.svg`, `logo-640.png`, `logo-1280.png`      | 640 × 260; 1280 × 520 px | `budget-board-hero.svg`                                | README, documentation site, landing page.                                                      |
+| `social-preview.png`                             | 1280 × 640 px            | Hero centered on `#F7F6F2`, with at least 64 px margin | GitHub social preview and Open Graph/link preview cards. Not yet created.                      |
 
 ### Web page head
 
 ```html
-<link rel="icon" href="/favicon.ico" sizes="16x16 24x24 32x32 48x48">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<link rel="manifest" href="/manifest.webmanifest">
-<meta name="theme-color" content="#1C3B2F">
+<link rel="icon" href="/favicon.ico" sizes="16x16 24x24 32x32 48x48" />
+<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<link rel="manifest" href="/manifest.webmanifest" />
+<meta name="theme-color" content="#1C3B2F" />
 ```
 
 ### Web app manifest icons
