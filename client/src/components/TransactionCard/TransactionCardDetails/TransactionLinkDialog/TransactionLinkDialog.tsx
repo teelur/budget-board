@@ -74,6 +74,7 @@ const TransactionLinkDialog = ({
       {
         transactionID: transaction.id,
         linkedTransactionID: selectedTransactionID,
+        dateWindowDays: parsedDateWindowDays,
       },
       { onSuccess: closeLink },
     );
