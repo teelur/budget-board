@@ -316,6 +316,18 @@ public class DatabaseBackupCatalogStoreTests
         }
     }
 
+    [Fact]
+    public void MaintenanceMarkerExists_WhenMarkerIsMissing_ReturnsFalse()
+    {
+        var directory = Path.Combine(
+            Path.GetTempPath(),
+            $"budget-board-backups-{Guid.NewGuid():N}"
+        );
+        var store = CreateStore(directory);
+
+        store.MaintenanceMarkerExists.Should().BeFalse();
+    }
+
     private static DatabaseBackupCatalogStore CreateStore(string directory) =>
         new(new DatabaseBackupOptions { DirectoryPath = directory });
 }

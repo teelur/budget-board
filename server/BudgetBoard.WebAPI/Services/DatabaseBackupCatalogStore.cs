@@ -221,21 +221,7 @@ public sealed class DatabaseBackupCatalogStore(DatabaseBackupOptions options)
     }
 
     internal static bool PathExists(string path)
-    {
-        try
-        {
-            _ = File.GetAttributes(path);
-            return true;
-        }
-        catch (FileNotFoundException)
-        {
-            return false;
-        }
-        catch (DirectoryNotFoundException)
-        {
-            return false;
-        }
-    }
+        => File.Exists(path) || Directory.Exists(path);
 
     private static bool IsPathWithinRoot(
         string path,
