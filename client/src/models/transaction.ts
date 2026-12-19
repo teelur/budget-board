@@ -104,6 +104,7 @@ export interface ITransactionSplitRequest {
 export interface ITransactionLinkRequest {
   transactionID: string;
   linkedTransactionID: string;
+  dateWindowDays: number;
 }
 
 export interface ITransaction {

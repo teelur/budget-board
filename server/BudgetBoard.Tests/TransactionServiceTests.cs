@@ -2447,9 +2447,10 @@ public class TransactionServiceTests
         );
 
         helper.UserDataContext.TransactionLinks.Should().ContainSingle();
-        sourceTransaction.Category.Should().Be("Transfer");
+        sourceTransaction.Category.Should().Be("Shopping");
         sourceTransaction.Subcategory.Should().Be("Credit Card Payment");
-        targetTransaction.Category.Should().Be("Transfer");
+        targetTransaction.Category.Should().Be("Shopping");
+        targetTransaction.Subcategory.Should().Be("Credit Card Payment");
         sourceTransaction.Date.Should().Be(new DateOnly(2026, 8, 23));
         targetTransaction.Date.Should().Be(new DateOnly(2026, 8, 23));
         result.Should().HaveCount(2);
@@ -2520,32 +2521,32 @@ public class TransactionServiceTests
             .OnlyContain(transaction => transaction.RecurringRuleID == null);
     }
 
-    [Fact]
-    public async Task LinkTransactionsAsync_WhenCustomTransferSubcategoryIsValid_ShouldKeepSubcategory()
+    [Theory]
+    [InlineData(null, null, null, null, "Transfer", null)]
+    [InlineData(null, null, "Food", "Groceries", "Food", "Groceries")]
+    [InlineData("Shopping", "Clothes", null, null, "Shopping", "Clothes")]
+    [InlineData("Shopping", "Clothes", "Food", "Groceries", "Shopping", "Clothes")]
+    [InlineData("Shopping", null, "Shopping", "Clothes", "Shopping", null)]
+    public async Task LinkTransactionsAsync_ShouldUseChosenCategoryAndSubcategory(
+        string? sourceCategory,
+        string? sourceSubcategory,
+        string? targetCategory,
+        string? targetSubcategory,
+        string expectedCategory,
+        string? expectedSubcategory
+    )
     {
         var helper = new TestHelper();
         var transactionService = CreateTransactionService(helper);
         var accountFaker = new AccountFaker(helper.demoUser.Id);
         var sourceAccount = accountFaker.Generate();
         var targetAccount = accountFaker.Generate();
-        var customSubcategory = new Category
-        {
-            Value = "Custom Transfer",
-            Parent = "Transfer",
-            UserID = helper.demoUser.Id,
-        };
-        var customCategoryWithMatchingValue = new Category
-        {
-            Value = "Invalid Transfer",
-            Parent = "Other",
-            UserID = helper.demoUser.Id,
-        };
         var sourceTransaction = new Transaction
         {
             Amount = -100m,
             Date = new DateOnly(2026, 8, 23),
-            Category = "Shopping",
-            Subcategory = customSubcategory.Value,
+            Category = sourceCategory,
+            Subcategory = sourceSubcategory,
             Source = TransactionSource.Manual,
             AccountID = sourceAccount.ID,
         };
@@ -2553,17 +2554,14 @@ public class TransactionServiceTests
         {
             Amount = 100m,
             Date = new DateOnly(2026, 8, 23),
-            Subcategory = "Invalid Transfer",
+            Category = targetCategory,
+            Subcategory = targetSubcategory,
             Source = TransactionSource.Manual,
             AccountID = targetAccount.ID,
         };
         sourceAccount.Transactions.Add(sourceTransaction);
         targetAccount.Transactions.Add(targetTransaction);
         helper.UserDataContext.Accounts.AddRange(sourceAccount, targetAccount);
-        helper.UserDataContext.TransactionCategories.AddRange(
-            customSubcategory,
-            customCategoryWithMatchingValue
-        );
         await helper.UserDataContext.SaveChangesAsync();
 
         await transactionService.LinkTransactionsAsync(
@@ -2575,9 +2573,10 @@ public class TransactionServiceTests
             }
         );
 
-        sourceTransaction.Category.Should().Be("Transfer");
-        sourceTransaction.Subcategory.Should().Be(customSubcategory.Value);
-        targetTransaction.Subcategory.Should().BeNull();
+        sourceTransaction.Category.Should().Be(expectedCategory);
+        sourceTransaction.Subcategory.Should().Be(expectedSubcategory);
+        targetTransaction.Category.Should().Be(expectedCategory);
+        targetTransaction.Subcategory.Should().Be(expectedSubcategory);
     }
 
     [Fact]
@@ -2909,7 +2908,7 @@ public class TransactionServiceTests
     }
 
     [Fact]
-    public async Task LinkTransactionsAsync_WhenTransactionsUseSameAccount_ShouldThrowError()
+    public async Task LinkTransactionsAsync_WhenTransactionsUseSameAccount_ShouldLink()
     {
         var helper = new TestHelper();
         var transactionService = CreateTransactionService(helper);
@@ -2933,19 +2932,17 @@ public class TransactionServiceTests
         helper.UserDataContext.Accounts.Add(account);
         await helper.UserDataContext.SaveChangesAsync();
 
-        Func<Task> act = async () =>
-            await transactionService.LinkTransactionsAsync(
-                helper.demoUser.Id,
-                new TransactionLinkRequest
-                {
-                    TransactionID = sourceTransaction.ID,
-                    LinkedTransactionID = targetTransaction.ID,
-                }
-            );
+        var result = await transactionService.LinkTransactionsAsync(
+            helper.demoUser.Id,
+            new TransactionLinkRequest
+            {
+                TransactionID = sourceTransaction.ID,
+                LinkedTransactionID = targetTransaction.ID,
+            }
+        );
 
-        await act.Should()
-            .ThrowAsync<BudgetBoardServiceException>()
-            .WithMessage("TransactionLinkSameAccountError");
+        helper.UserDataContext.TransactionLinks.Should().ContainSingle();
+        result.Should().HaveCount(2);
     }
 
     [Fact]
@@ -3155,17 +3152,67 @@ public class TransactionServiceTests
         await act.Should()
             .ThrowAsync<BudgetBoardServiceException>()
             .WithMessage("TransactionLinkAmountsError");
-
-        sourceTransaction.Amount = 0m;
-        targetTransaction.Amount = 0m;
-
-        await act.Should()
-            .ThrowAsync<BudgetBoardServiceException>()
-            .WithMessage("TransactionLinkAmountsError");
     }
 
     [Fact]
-    public async Task ReadTransactionLinkCandidatesAsync_ShouldExcludeSameAccountAndReturnDateMatches()
+    public async Task LinkTransactionsAsync_ShouldRespectDateWindowAndAllowZeroAmounts()
+    {
+        var helper = new TestHelper();
+        var transactionService = CreateTransactionService(helper);
+        var accountFaker = new AccountFaker(helper.demoUser.Id);
+        var sourceAccount = accountFaker.Generate();
+        var targetAccount = accountFaker.Generate();
+        var source = new Transaction
+        {
+            Amount = 0m,
+            Date = new DateOnly(2026, 8, 23),
+            Source = TransactionSource.Manual,
+            AccountID = sourceAccount.ID,
+        };
+        var target = new Transaction
+        {
+            Amount = 0m,
+            Date = new DateOnly(2026, 8, 27),
+            Source = TransactionSource.Manual,
+            AccountID = targetAccount.ID,
+        };
+        sourceAccount.Transactions.Add(source);
+        targetAccount.Transactions.Add(target);
+        helper.UserDataContext.Accounts.AddRange(sourceAccount, targetAccount);
+        await helper.UserDataContext.SaveChangesAsync();
+
+        var request = new TransactionLinkRequest
+        {
+            TransactionID = source.ID,
+            LinkedTransactionID = target.ID,
+            DateWindowDays = 3,
+        };
+        var candidates = await transactionService.ReadTransactionLinkCandidatesAsync(
+            helper.demoUser.Id,
+            source.ID,
+            3
+        );
+        candidates.Should().BeEmpty();
+        Func<Task> act = async () =>
+            await transactionService.LinkTransactionsAsync(helper.demoUser.Id, request);
+        await act.Should()
+            .ThrowAsync<BudgetBoardServiceException>()
+            .WithMessage("TransactionLinkDateError");
+        helper.UserDataContext.TransactionLinks.Should().BeEmpty();
+
+        candidates = await transactionService.ReadTransactionLinkCandidatesAsync(
+            helper.demoUser.Id,
+            source.ID,
+            4
+        );
+        candidates.Should().ContainSingle().Which.ID.Should().Be(target.ID);
+        request.DateWindowDays = 4;
+        await transactionService.LinkTransactionsAsync(helper.demoUser.Id, request);
+        helper.UserDataContext.TransactionLinks.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task ReadTransactionLinkCandidatesAsync_ShouldReturnSameAccountAndDateMatches()
     {
         var helper = new TestHelper();
         var transactionService = CreateTransactionService(helper);
@@ -3176,6 +3223,7 @@ public class TransactionServiceTests
         {
             Amount = -100m,
             Date = new DateOnly(2026, 8, 23),
+            Category = "Shopping",
             Source = TransactionSource.Manual,
             AccountID = sourceAccount.ID,
         };
@@ -3183,6 +3231,7 @@ public class TransactionServiceTests
         {
             Amount = 100m,
             Date = new DateOnly(2026, 8, 21),
+            Category = "Food",
             Source = TransactionSource.Manual,
             AccountID = targetAccount.ID,
             Account = targetAccount,
@@ -3214,7 +3263,10 @@ public class TransactionServiceTests
             3
         );
 
-        candidates.Should().ContainSingle().Which.ID.Should().Be(matchingTransaction.ID);
+        candidates
+            .Select(candidate => candidate.ID)
+            .Should()
+            .BeEquivalentTo([matchingTransaction.ID, sameAccountTransaction.ID]);
     }
 
     [Fact]

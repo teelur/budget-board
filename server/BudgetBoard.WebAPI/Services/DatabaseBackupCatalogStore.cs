@@ -1,4 +1,6 @@
+using System.ComponentModel;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using BudgetBoard.WebAPI.Models;
@@ -222,19 +224,79 @@ public sealed class DatabaseBackupCatalogStore(DatabaseBackupOptions options)
 
     internal static bool PathExists(string path)
     {
-        try
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        if (path.Contains('\0'))
         {
-            _ = File.GetAttributes(path);
+            throw new ArgumentException("The path cannot contain a null character.", nameof(path));
+        }
+
+        return OperatingSystem.IsWindows()
+            ? WindowsPathExists(path)
+            : UnixPathExists(path);
+    }
+
+    private static bool WindowsPathExists(string path)
+    {
+        const uint invalidFileAttributes = uint.MaxValue;
+        if (NativeMethods.GetFileAttributes(path) != invalidFileAttributes)
+        {
             return true;
         }
-        catch (FileNotFoundException)
+
+        var error = Marshal.GetLastPInvokeError();
+        return error switch
         {
-            return false;
-        }
-        catch (DirectoryNotFoundException)
+            2 or 3 => false,
+            5 => throw new UnauthorizedAccessException(
+                $"Access to the path '{path}' is denied.",
+                new Win32Exception(error)
+            ),
+            _ => throw new IOException(
+                $"Could not determine whether the path '{path}' exists.",
+                new Win32Exception(error)
+            ),
+        };
+    }
+
+    private static bool UnixPathExists(string path)
+    {
+        if (NativeMethods.Access(path, mode: 0) == 0)
         {
-            return false;
+            return true;
         }
+
+        var error = Marshal.GetLastPInvokeError();
+        return error switch
+        {
+            2 or 20 => false,
+            1 or 13 => throw new UnauthorizedAccessException(
+                $"Access to the path '{path}' is denied.",
+                new Win32Exception(error)
+            ),
+            _ => throw new IOException(
+                $"Could not determine whether the path '{path}' exists.",
+                new Win32Exception(error)
+            ),
+        };
+    }
+
+    private static class NativeMethods
+    {
+        [DllImport("libc", EntryPoint = "access", SetLastError = true)]
+        internal static extern int Access(
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string path,
+            int mode
+        );
+
+        [DllImport(
+            "kernel32.dll",
+            EntryPoint = "GetFileAttributesW",
+            CharSet = CharSet.Unicode,
+            ExactSpelling = true,
+            SetLastError = true
+        )]
+        internal static extern uint GetFileAttributes(string path);
     }
 
     private static bool IsPathWithinRoot(
