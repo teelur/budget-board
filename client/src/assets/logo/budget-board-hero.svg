@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 260" width="640" height="260" role="img" aria-label="Budget Board">
+  <defs>
+    <linearGradient id="wood" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#b07a45"/>
+      <stop offset="1" stop-color="#7a4f28"/>
+    </linearGradient>
+    <radialGradient id="slate" cx="0.5" cy="0.45" r="0.75">
+      <stop offset="0" stop-color="#2f5d4a"/>
+      <stop offset="1" stop-color="#1c3b2f"/>
+    </radialGradient>
+    <!-- Roughens strokes/text edges so they read as chalk -->
+    <filter id="chalk" x="-5%" y="-5%" width="110%" height="110%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="3" result="noise"/>
+      <feDisplacementMap in="SourceGraphic" in2="noise" scale="2.2" result="rough"/>
+      <feColorMatrix in="noise" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 -1.6 1.25" result="grain"/>
+      <feComposite in="rough" in2="grain" operator="in"/>
+    </filter>
+    <!-- Lighter grain for the wordmark so it stays solid when scaled down -->
+    <filter id="chalk-text" x="-5%" y="-10%" width="110%" height="120%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="3" result="noise"/>
+      <feDisplacementMap in="SourceGraphic" in2="noise" scale="1.6" result="rough"/>
+      <feColorMatrix in="noise" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 -0.7 1.35" result="grain"/>
+      <feComposite in="rough" in2="grain" operator="in"/>
+    </filter>
+    <filter id="smudge">
+      <feGaussianBlur stdDeviation="14"/>
+    </filter>
+  </defs>
+
+  <!-- Frame -->
+  <rect x="8" y="8" width="624" height="226" rx="14" fill="url(#wood)"/>
+  <rect x="8" y="8" width="624" height="226" rx="14" fill="none" stroke="#5c3a1c" stroke-width="2"/>
+
+  <!-- Board -->
+  <rect x="26" y="26" width="588" height="190" rx="6" fill="url(#slate)"/>
+  <g opacity="0.07" filter="url(#smudge)" fill="#fff">
+    <ellipse cx="170" cy="90" rx="110" ry="30"/>
+    <ellipse cx="460" cy="170" rx="130" ry="25"/>
+  </g>
+
+  <!-- Chalk writing -->
+  <!-- textLength keeps the wordmark filling the board even if a fallback font is used -->
+  <g filter="url(#chalk-text)" fill="#f4f1e8" stroke="#f4f1e8" stroke-width="2.5" stroke-linejoin="round">
+    <text x="320" y="128" text-anchor="middle" textLength="548" lengthAdjust="spacingAndGlyphs" font-family="'Segoe Print', 'Chalkboard SE', 'Comic Sans MS', cursive" font-size="88" font-weight="700">Budget Board</text>
+  </g>
+
+  <!-- Chalk underline that turns into a rising trend arrow -->
+  <g filter="url(#chalk)" fill="none" stroke="#f4f1e8" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M52 192 L230 192 L275 180 L315 188 L395 170 L435 177 L522 156"/>
+    <path d="M498 152 L522 156 L513 178"/>
+  </g>
+  <!-- Accent: yellow chalk $ coin at the end of the trend arrow -->
+  <g filter="url(#chalk)" fill="none" stroke="#f2c94c" stroke-width="4.5" stroke-linecap="round" transform="translate(-6 104)">
+    <circle cx="566" cy="64" r="22"/>
+    <path d="M574 54 C568 48 556 50 556 58 C556 66 576 62 576 71 C576 79 563 81 557 75 M566 46 V82"/>
+  </g>
+
+  <!-- Ledge with chalk + eraser -->
+  <rect x="0" y="230" width="640" height="18" rx="5" fill="#6b4422"/>
+  <rect x="0" y="230" width="640" height="5" rx="2" fill="#8a5a30"/>
+  <rect x="96" y="220" width="46" height="11" rx="5" fill="#f4f1e8"/>
+  <rect x="440" y="214" width="80" height="17" rx="3" fill="#3b3b3b"/>
+  <rect x="440" y="214" width="80" height="7" rx="3" fill="#c9a26b"/>
+</svg>
