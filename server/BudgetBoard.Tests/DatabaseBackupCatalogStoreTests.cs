@@ -316,6 +316,48 @@ public class DatabaseBackupCatalogStoreTests
         }
     }
 
+    [Fact]
+    public void MaintenanceMarkerExists_WhenMarkerIsMissing_ReturnsFalse()
+    {
+        var directory = Path.Combine(
+            Path.GetTempPath(),
+            $"budget-board-backups-{Guid.NewGuid():N}"
+        );
+        var store = CreateStore(directory);
+
+        store.MaintenanceMarkerExists.Should().BeFalse();
+    }
+
+    [Fact]
+    public void MaintenanceMarkerExists_WhenBackupDirectoryIsInaccessible_ThrowsUnauthorizedAccessException()
+    {
+        if (OperatingSystem.IsWindows() || Environment.UserName == "root")
+        {
+            return;
+        }
+
+        var directory = Path.Combine(
+            Path.GetTempPath(),
+            $"budget-board-backups-{Guid.NewGuid():N}"
+        );
+        Directory.CreateDirectory(directory);
+        var originalMode = File.GetUnixFileMode(directory);
+
+        try
+        {
+            File.SetUnixFileMode(directory, UnixFileMode.None);
+            var store = CreateStore(directory);
+
+            Action readMarker = () => _ = store.MaintenanceMarkerExists;
+            readMarker.Should().Throw<UnauthorizedAccessException>();
+        }
+        finally
+        {
+            File.SetUnixFileMode(directory, originalMode);
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     private static DatabaseBackupCatalogStore CreateStore(string directory) =>
         new(new DatabaseBackupOptions { DirectoryPath = directory });
 }

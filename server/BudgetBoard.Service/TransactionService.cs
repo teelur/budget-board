@@ -532,7 +532,6 @@ public class TransactionService(
                 candidate.ID != transaction.ID
                 && candidate.Deleted == null
                 && candidate.Account?.Deleted == null
-                && candidate.AccountID != transaction.AccountID
                 && AreOppositeAmounts(transaction.Amount, candidate.Amount)
                 && Math.Abs(candidate.Date.DayNumber - transaction.Date.DayNumber)
                     <= boundedDateWindow
@@ -556,14 +555,21 @@ public class TransactionService(
         var userData = await GetCurrentUserAsync(userGuid);
         var sourceTransaction = GetTransactionByID(userData, request.TransactionID);
         var targetTransaction = GetTransactionByID(userData, request.LinkedTransactionID);
-        return await LinkTransactionsAsync(userData, sourceTransaction, targetTransaction, false);
+        return await LinkTransactionsAsync(
+            userData,
+            sourceTransaction,
+            targetTransaction,
+            false,
+            request.DateWindowDays
+        );
     }
 
     private async Task<IReadOnlyList<ITransactionResponse>> LinkTransactionsAsync(
         ApplicationUser userData,
         Transaction sourceTransaction,
         Transaction targetTransaction,
-        bool deferSave
+        bool deferSave,
+        int dateWindowDays = DefaultLinkCandidateDateWindowDays
     )
     {
         if (sourceTransaction.ID == targetTransaction.ID)
@@ -583,16 +589,17 @@ public class TransactionService(
             throw new BudgetBoardServiceException(responseLocalizer["TransactionLinkDeletedError"]);
         }
 
-        if (sourceTransaction.AccountID == targetTransaction.AccountID)
-        {
-            throw new BudgetBoardServiceException(
-                responseLocalizer["TransactionLinkSameAccountError"]
-            );
-        }
-
         if (!AreOppositeAmounts(sourceTransaction.Amount, targetTransaction.Amount))
         {
             throw new BudgetBoardServiceException(responseLocalizer["TransactionLinkAmountsError"]);
+        }
+
+        if (
+            Math.Abs(sourceTransaction.Date.DayNumber - targetTransaction.Date.DayNumber)
+            > Math.Clamp(dateWindowDays, 0, 365)
+        )
+        {
+            throw new BudgetBoardServiceException(responseLocalizer["TransactionLinkDateError"]);
         }
 
         if (
@@ -608,16 +615,15 @@ public class TransactionService(
         await notificationActivityService.TrackBudgetMonthAsync(userData.Id, sourceTransaction.Date);
         await notificationActivityService.TrackBudgetMonthAsync(userData.Id, targetTransaction.Date);
 
-        sourceTransaction.Category = TransferCategory;
-        sourceTransaction.Subcategory = NormalizeTransferSubcategory(
-            userData,
-            sourceTransaction.Subcategory
-        );
-        targetTransaction.Category = TransferCategory;
-        targetTransaction.Subcategory = NormalizeTransferSubcategory(
-            userData,
-            targetTransaction.Subcategory
-        );
+        var categorizedTransaction = !string.IsNullOrWhiteSpace(sourceTransaction.Category)
+            ? sourceTransaction
+            : !string.IsNullOrWhiteSpace(targetTransaction.Category) ? targetTransaction : null;
+        var category = categorizedTransaction?.Category ?? TransferCategory;
+        var subcategory = categorizedTransaction?.Subcategory;
+        sourceTransaction.Category = category;
+        sourceTransaction.Subcategory = subcategory;
+        targetTransaction.Category = category;
+        targetTransaction.Subcategory = subcategory;
         sourceTransaction.RecurringRuleID = null;
         sourceTransaction.RecurringRule = null;
         targetTransaction.RecurringRuleID = null;
@@ -879,29 +885,7 @@ public class TransactionService(
 
     private static bool AreOppositeAmounts(decimal firstAmount, decimal secondAmount)
     {
-        return firstAmount != 0 && firstAmount == -secondAmount;
-    }
-
-    private static string? NormalizeTransferSubcategory(
-        ApplicationUser userData,
-        string? subcategory
-    )
-    {
-        if (string.IsNullOrWhiteSpace(subcategory))
-        {
-            return null;
-        }
-
-        var isValidTransferSubcategory =
-            TransactionCategoriesConstants.DefaultTransactionCategories.Any(category =>
-                category.Parent.Equals(TransferCategory, StringComparison.OrdinalIgnoreCase)
-                && category.Value.Equals(subcategory, StringComparison.OrdinalIgnoreCase)
-            )
-            || userData.TransactionCategories.Any(category =>
-                category.Parent.Equals(TransferCategory, StringComparison.OrdinalIgnoreCase)
-                && category.Value.Equals(subcategory, StringComparison.OrdinalIgnoreCase)
-            );
-        return isValidTransferSubcategory ? subcategory : null;
+        return firstAmount == -secondAmount;
     }
 
     private static void SubtractAmountFromBalances(

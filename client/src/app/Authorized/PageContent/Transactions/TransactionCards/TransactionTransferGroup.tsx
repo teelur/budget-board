@@ -28,7 +28,7 @@ const TransactionTransferGroup = ({
     transactions.find((transaction) => transaction.amount < 0) ??
     transactions[0];
   const incomingTransaction =
-    transactions.find((transaction) => transaction.amount >= 0) ??
+    transactions.find((transaction) => transaction !== outgoingTransaction) ??
     transactions[1];
   const getAccountName = (transaction: ITransaction) =>
     transaction.accountName.trim() || t("unknown_account");
