@@ -619,4 +619,7 @@
   <data name="InvalidOutboundTargetError" xml:space="preserve">
     <value>Invalid ALLOWED_OUTBOUND_TARGETS entry '{0}'. Use '*', an IP address, a CIDR range, or a hostname.</value>
   </data>
+  <data name="TransactionLinkDateError" xml:space="preserve">
+    <value>Transactions must be within the selected number of days.</value>
+  </data>
 </root>
