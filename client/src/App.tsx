@@ -161,6 +161,8 @@ const resolver: CSSVariablesResolver = () => ({
     "--bbui-color-text-secondary": budgetBoardColors.light.textSecondary,
     "--bbui-color-text-muted": budgetBoardColors.light.textMuted,
     "--bbui-color-text-heading": budgetBoardColors.light.textHeading,
+    "--bbui-color-navigation-text-primary":
+      budgetBoardColors.light.navigationTextPrimary,
 
     "--bbui-color-primary": budgetBoardColors.light.primary,
     "--bbui-color-warning": budgetBoardColors.light.warning,
@@ -182,6 +184,8 @@ const resolver: CSSVariablesResolver = () => ({
     "--bbui-color-text-secondary": budgetBoardColors.dark.textSecondary,
     "--bbui-color-text-muted": budgetBoardColors.dark.textMuted,
     "--bbui-color-text-heading": budgetBoardColors.dark.textHeading,
+    "--bbui-color-navigation-text-primary":
+      budgetBoardColors.dark.navigationTextPrimary,
 
     "--bbui-color-primary": budgetBoardColors.dark.primary,
     "--bbui-color-warning": budgetBoardColors.dark.warning,

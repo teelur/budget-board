@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" role="img" aria-label="Budget Board">
+  <!-- Arrow favicon: required below 32 px. Flat fills, no text or filters. -->
+  <rect x="0" y="0" width="32" height="32" rx="7" fill="#9a6837"/>
+  <rect x="3" y="3" width="26" height="26" rx="4" fill="#24493a"/>
+  <g fill="none" stroke="#f2c94c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M7 23 L13 17 L17 20 L25 11"/>
+    <path d="M20 10.5 L25.5 10.5 L25.5 16"/>
+  </g>
+</svg>

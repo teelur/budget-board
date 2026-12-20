@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import "@teelur/budget-board-ui/styles.css";
 import "@fontsource-variable/ibm-plex-sans/index.css";
 import "@fontsource-variable/plus-jakarta-sans/index.css";
+import "@fontsource-variable/shantell-sans/index.css";
 import "./index.css";
 import "react-grid-layout/css/styles.css";
 import "react-resizable/css/styles.css";

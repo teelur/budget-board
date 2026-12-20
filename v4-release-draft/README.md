@@ -1,5 +1,5 @@
 <div align="center" width="100%">
-  <img src="img/logo.svg" alt="Budget Board" height="100" />
+  <img src="../client/src/assets/logo/budget-board-hero.svg" alt="Budget Board" height="100" />
 </div>
 
 ---
