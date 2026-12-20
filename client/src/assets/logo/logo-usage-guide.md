@@ -47,13 +47,13 @@ The logo pairs a green chalkboard and warm wood frame with chalk lettering, a ri
 
 ### Lettering and texture
 
-Use **Segoe Print Bold** (`700`) for lettering. Set the SVG fallback order to **Chalkboard SE**, **Comic Sans MS**, then the system's generic cursive. These fallbacks won't match Segoe Print exactly. The hero wordmark has a 2.5-unit ivory stroke; square-icon `BB` has a 5-unit ivory stroke. The small BB mark uses size 14, a 20-unit width, and a 0.8-unit stroke.
+Use **Shantell Sans** (`700`) for lettering. Set the SVG fallback order to **Patrick Hand**, then the system's generic cursive. The logo embeds a compact Shantell Sans subset, so the wordmark stays consistent without a host font install. The hero wordmark has a 2.5-unit ivory stroke; square-icon `BB` has a 5-unit ivory stroke. The small BB mark uses size 14, a 20-unit width, and a 0.8-unit stroke.
 
 Use a light grain on lettering and a rougher grain on the trend line and coin in the larger marks. Keep the letters mostly opaque; leave the tray, chalk, and eraser smooth. Avoid filters on the 32 × 32 marks.
 
 ## Production and export
 
-The SVGs are editable masters. For release, make a copy and convert its live text to outlines so it looks consistent on systems without Segoe Print. Export PNGs with a renderer that supports the chalk filters.
+The SVGs are editable masters with a compact embedded Shantell Sans subset. For release, make a copy and convert its live text to outlines for extra portability. Export PNGs with a renderer that supports the chalk filters.
 
 ### Export checklist
 

@@ -15,6 +15,7 @@
     "@dnd-kit/react": "^0.5.4",
     "@fontsource-variable/ibm-plex-sans": "^5.3.1",
     "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
+    "@fontsource-variable/shantell-sans": "^5.3.1",
     "@icons-pack/react-simple-icons": "^13.16.0",
     "@mantine/carousel": "9.9.1",
     "@mantine/code-highlight": "9.9.1",
