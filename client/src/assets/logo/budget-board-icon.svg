@@ -19,18 +19,6 @@
       <stop offset="0" stop-color="#2f5d4a"/>
       <stop offset="1" stop-color="#1c3b2f"/>
     </radialGradient>
-    <filter id="chalk" x="-5%" y="-5%" width="110%" height="110%">
-      <feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="2" seed="5" result="noise"/>
-      <feDisplacementMap in="SourceGraphic" in2="noise" scale="3" result="rough"/>
-      <feColorMatrix in="noise" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 -1.6 1.3" result="grain"/>
-      <feComposite in="rough" in2="grain" operator="in"/>
-    </filter>
-    <filter id="chalk-text" x="-5%" y="-10%" width="110%" height="120%">
-      <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="3" result="noise"/>
-      <feDisplacementMap in="SourceGraphic" in2="noise" scale="1.6" result="rough"/>
-      <feColorMatrix in="noise" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 -0.7 1.35" result="grain"/>
-      <feComposite in="rough" in2="grain" operator="in"/>
-    </filter>
   </defs>
 
   <!-- Frame + board -->
@@ -38,12 +26,12 @@
   <rect x="56" y="56" width="400" height="400" rx="60" fill="url(#slate)"/>
 
   <!-- Chalk "BB" monogram -->
-  <g filter="url(#chalk-text)" fill="#f4f1e8" stroke="#f4f1e8" stroke-width="5" stroke-linejoin="round">
+  <g fill="#f4f1e8" stroke="#f4f1e8" stroke-width="5" stroke-linejoin="round">
     <text x="256" y="300" text-anchor="middle" font-family="'Shantell Sans Logo', 'Patrick Hand', cursive" font-size="200" font-weight="700">BB</text>
   </g>
 
   <!-- Rising trend underline (same motif as hero) -->
-  <g filter="url(#chalk)" fill="none" stroke="#f2c94c" stroke-width="16" stroke-linecap="round" stroke-linejoin="round">
+  <g fill="none" stroke="#f2c94c" stroke-width="16" stroke-linecap="round" stroke-linejoin="round">
     <path d="M110 380 L200 380 L250 350 L300 366 L400 320"/>
     <path d="M366 312 L400 320 L392 354"/>
   </g>
