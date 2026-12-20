@@ -26,57 +26,12 @@
       <stop offset="0" stop-color="#2f5d4a" />
       <stop offset="1" stop-color="#1c3b2f" />
     </radialGradient>
-    <filter id="chalk-text" x="-5%" y="-10%" width="110%" height="120%">
-      <feTurbulence
-        type="fractalNoise"
-        baseFrequency="0.9"
-        numOctaves="2"
-        seed="3"
-        result="noise"
-      />
-      <feDisplacementMap
-        in="SourceGraphic"
-        in2="noise"
-        scale="1.6"
-        result="rough"
-      />
-      <feColorMatrix
-        in="noise"
-        type="matrix"
-        values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 -0.7 1.35"
-        result="grain"
-      />
-      <feComposite in="rough" in2="grain" operator="in" />
-    </filter>
-    <filter id="chalk-line" x="-5%" y="-10%" width="110%" height="120%">
-      <feTurbulence
-        type="fractalNoise"
-        baseFrequency="0.9"
-        numOctaves="2"
-        seed="3"
-        result="noise"
-      />
-      <feDisplacementMap
-        in="SourceGraphic"
-        in2="noise"
-        scale="2.2"
-        result="rough"
-      />
-      <feColorMatrix
-        in="noise"
-        type="matrix"
-        values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 -1.6 1.25"
-        result="grain"
-      />
-      <feComposite in="rough" in2="grain" operator="in" />
-    </filter>
   </defs>
 
   <rect x="4" y="7" width="592" height="126" rx="12" fill="url(#wood)" />
   <rect x="12" y="15" width="576" height="110" rx="7" fill="url(#slate)" />
 
   <g
-    filter="url(#chalk-text)"
     fill="#f4f1e8"
     stroke="#f4f1e8"
     stroke-width="2.5"
@@ -97,7 +52,6 @@
   </g>
 
   <g
-    filter="url(#chalk-line)"
     fill="none"
     stroke="#f4f1e8"
     stroke-width="5"
@@ -109,7 +63,6 @@
   </g>
 
   <g
-    filter="url(#chalk-line)"
     fill="none"
     stroke="#f2c94c"
     stroke-width="4.5"

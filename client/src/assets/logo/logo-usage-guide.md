@@ -21,7 +21,7 @@ See the [visual preview](./preview.html) for the marks at common sizes, on light
 - **Match the icon to the platform.** Use the square-frame master when the platform rounds the corners. Use the maskable master when the platform may crop to a circle or another shape.
 - Preserve the supplied proportions and give the frame at least one visible frame-width of clear space where practical.
 - Use an uncluttered background. Don't stretch, crop, recolor, or add shadows, and keep essential artwork inside a maskable icon's safe area.
-- Check the export in its destination at its actual display size. Some SVG renderers don't support chalk filters; if yours doesn't, export through a browser or design app that does.
+- Check the export in its destination at its actual display size.
 
 ## Design system
 
@@ -31,7 +31,7 @@ The logo pairs a green chalkboard and warm wood frame with chalk lettering, a ri
 
 - **Use ivory for the name and yellow for progress.** Lettering is ivory `#F4F1E8`. On square marks, the rising line and open arrowhead are yellow `#F2C94C`. The hero is different: its line underlines the name in ivory, and only the coin is yellow.
 - Keep the trend line rising, with a dip and an open arrowhead at the upper right. Under lettering, it starts flat like an underline; on its own, it rises from the lower left.
-- Use chalk texture on the hero and square-icon masters. The two 32 × 32 marks use flat fills and no filters so they stay clear at small sizes.
+- Keep lettering and artwork free of grain and blur filters so they stay clear at small sizes. The two 32 × 32 marks use flat fills.
 
 ### Palette
 
@@ -43,17 +43,16 @@ The logo pairs a green chalkboard and warm wood frame with chalk lettering, a ri
 | Ivory chalk         | `#F4F1E8` for lettering, chalk stick, and hero trend line.                                                                                            |
 | Yellow chalk        | `#F2C94C` for the hero coin and trend lines/arrows on square marks.                                                                                   |
 | Eraser              | Body `#3B3B3B`; top `#C9A26B`.                                                                                                                        |
-| Faint slate smudges | White `#FFFFFF` at 7% opacity with blur; hero only.                                                                                                   |
 
-### Lettering and texture
+### Lettering
 
 Use **Shantell Sans** (`700`) for lettering. Set the SVG fallback order to **Patrick Hand**, then the system's generic cursive. The logo embeds a compact Shantell Sans subset, so the wordmark stays consistent without a host font install. The hero wordmark has a 2.5-unit ivory stroke; square-icon `BB` has a 5-unit ivory stroke. The small BB mark uses size 14, a 20-unit width, and a 0.8-unit stroke.
 
-Use a light grain on lettering and a rougher grain on the trend line and coin in the larger marks. Keep the letters mostly opaque; leave the tray, chalk, and eraser smooth. Avoid filters on the 32 × 32 marks.
+Keep lettering and artwork smooth and opaque across all logo variants.
 
 ## Production and export
 
-The SVGs are editable masters with a compact embedded Shantell Sans subset. For release, make a copy and convert its live text to outlines for extra portability. Export PNGs with a renderer that supports the chalk filters.
+The SVGs are editable masters with a compact embedded Shantell Sans subset. For release, make a copy and convert its live text to outlines for extra portability.
 
 ### Export checklist
 
@@ -101,7 +100,7 @@ Use the supplied SVGs as the source of truth. These measurements are for recreat
 
 ### Hero: 640 × 260
 
-1. **Board:** Draw a 624 × 226 wood frame at (8, 8), 14-unit corner radii, 2-unit outline. Inset a 588 × 190 slate at (26, 26), 6-unit radii. For faint eraser marks, place white ellipses centered at (170, 90) and (460, 170), radii 110 × 30 and 130 × 25; group at 7% opacity and blur with Gaussian standard deviation 14.
+1. **Board:** Draw a 624 × 226 wood frame at (8, 8), 14-unit corner radii, 2-unit outline. Inset a 588 × 190 slate at (26, 26), 6-unit radii.
 2. **Wordmark and progress line:** Set `Budget Board` at size 88, centered at x=320, baseline y=128, adjusted to a 548-unit width. Use a 2.5-unit ivory stroke. With a 6-unit ivory stroke and round caps/joins, connect (52, 192) → (230, 192) → (275, 180) → (315, 188) → (395, 170) → (435, 177) → (522, 156). Draw the open arrowhead through (498, 152) → (522, 156) → (513, 178). Keep the line clear of the lettering.
 3. **Coin:** Center a 22-unit-radius circle at (560, 168), just beyond the arrow tip. Use a 4.5-unit yellow stroke, rounded caps, no fill. Draw an S-shaped stroke crossed by a vertical line for the dollar sign.
 4. **Wooden tray:** Place the 640 × 18 tray at (0, 230), 5-unit radii, with a 640 × 5 top lip at the same origin and 2-unit radii. Place the ivory chalk stick (46 × 11, radius 5) at (96, 220). Stack the eraser's 80 × 17 dark body and 80 × 7 tan top at (440, 214), both with 3-unit radii.
