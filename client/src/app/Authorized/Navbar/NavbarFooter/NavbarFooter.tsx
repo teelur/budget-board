@@ -79,6 +79,7 @@ const NavbarFooter = ({
         {showExpandedNav && (
           <BodyText
             className={classes.currentUserLabel}
+            c="inherit"
             size="xs"
             fw={500}
             truncate
