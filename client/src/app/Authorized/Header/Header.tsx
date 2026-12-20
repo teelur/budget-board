@@ -1,11 +1,9 @@
-import BudgetBoardLogo from "~/assets/budget-board-logo";
+import BudgetBoardLogo from "~/components/ui/BudgetBoardLogo/BudgetBoardLogo";
 import classes from "./Header.module.css";
 
 import { Box, Burger, Group, useComputedColorScheme } from "@mantine/core";
-import { useMediaQuery } from "@mantine/hooks";
 import PrivacyModeButton from "./PrivacyModeButton/PrivacyModeButton";
 import SyncButton from "./SyncButton/SyncButton";
-import { areStringsEqual } from "~/helpers/utils";
 import { useNavigate } from "react-router";
 import {
   getNavbarBurgerColor,
@@ -15,18 +13,17 @@ import {
 interface HeaderProps {
   isNavbarOpen: boolean;
   toggleNavbar: () => void;
+  isMobile: boolean;
 }
 
 const Header = (props: HeaderProps): React.ReactNode => {
   const computedColorScheme = useComputedColorScheme();
-  const isCompactHeader = useMediaQuery("(max-width: 30em)", false, {
-    getInitialValueInEffect: false,
-  });
   const navigate = useNavigate();
 
   return (
     <Group
-      p="0.5rem"
+      px="0.5rem"
+      py={0}
       h="100%"
       justify="space-between"
       align="center"
@@ -50,14 +47,14 @@ const Header = (props: HeaderProps): React.ReactNode => {
           style={{ cursor: "pointer", lineHeight: 0 }}
         >
           <BudgetBoardLogo
-            height={isCompactHeader ? 22 : 40}
-            darkMode={areStringsEqual(computedColorScheme, "dark")}
+            width={props.isMobile ? 180 : 240}
+            variant="header"
           />
         </Box>
       </Group>
       <Group justify="flex-end" flex="0 0 auto" gap="xs" wrap="nowrap">
         <PrivacyModeButton />
-        <SyncButton compact={isCompactHeader} />
+        <SyncButton compact={props.isMobile} />
       </Group>
     </Group>
   );

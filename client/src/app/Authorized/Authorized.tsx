@@ -56,7 +56,11 @@ const Authorized = (): React.ReactNode => {
       p={0}
     >
       <AppShellHeader>
-        <Header isNavbarOpen={isNavbarOpen} toggleNavbar={toggle} />
+        <Header
+          isNavbarOpen={isNavbarOpen}
+          toggleNavbar={toggle}
+          isMobile={isMobile}
+        />
       </AppShellHeader>
       <AppShellNavbar>
         <Navbar

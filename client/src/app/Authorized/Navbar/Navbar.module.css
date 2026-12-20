@@ -25,7 +25,10 @@
   min-width: 0;
   min-height: 1.5rem;
   padding-inline: 0.25rem;
-  color: var(--bbui-color-text-secondary);
+  color: var(
+    --bb-color-navigation-text-primary,
+    var(--bbui-color-navigation-text-primary)
+  );
 }
 
 .currentUserCollapsed {
