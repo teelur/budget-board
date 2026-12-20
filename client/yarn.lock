@@ -2630,7 +2630,7 @@ __metadata:
     qrcode.react: "npm:^4.2.0"
     react: "npm:^19.3.1"
     react-dom: "npm:^19.3.1"
-    react-grid-layout: "npm:^2.4.0"
+    react-grid-layout: "npm:^3.1.0"
     react-i18next: "npm:^18.0.4"
     react-is: "npm:^19.3.1"
     react-router: "npm:^8.5.5"
@@ -3580,13 +3580,6 @@ __metadata:
   version: 3.1.3
   resolution: "fast-deep-equal@npm:3.1.3"
   checksum: 10c0/40dedc862eb8992c54579c66d914635afbec43350afbbe991235fdcb4e3a8d5af1b23ae7e79bef7d4882d0ecee06c3197488026998fb19f72dc95acff1d1b1d0
-  languageName: node
-  linkType: hard
-
-"fast-equals@npm:^4.0.3":
-  version: 4.0.3
-  resolution: "fast-equals@npm:4.0.3"
-  checksum: 10c0/87fd2609c945ee61e9ed4d041eb2a8f92723fc02884115f67e429dd858d880279e962334894f116b3e9b223f387d246e3db5424ae779287849015ddadbf5ff27
   languageName: node
   linkType: hard
 
@@ -4999,7 +4992,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"prop-types@npm:15.x, prop-types@npm:^15.6.2, prop-types@npm:^15.8.1":
+"prop-types@npm:^15.6.2":
   version: 15.8.1
   resolution: "prop-types@npm:15.8.1"
   dependencies:
@@ -5046,16 +5039,17 @@ __metadata:
   languageName: node
   linkType: hard
 
-"react-draggable@npm:^4.4.6, react-draggable@npm:^4.5.0":
-  version: 4.5.0
-  resolution: "react-draggable@npm:4.5.0"
-  dependencies:
-    clsx: "npm:^2.1.1"
-    prop-types: "npm:^15.8.1"
+"react-draggable@npm:^5.0.0":
+  version: 5.0.0
+  resolution: "react-draggable@npm:5.0.0"
   peerDependencies:
+    "@types/react": ">= 16.3.0"
     react: ">= 16.3.0"
     react-dom: ">= 16.3.0"
-  checksum: 10c0/6f7591fe450555218bf0d9e31984be02451bf3f678fb121f51ac0a0a645d01a1b5ea8248ef9afddcd24239028911fd88032194b9c00b30ad5ece76ea13397fc3
+  peerDependenciesMeta:
+    "@types/react":
+      optional: true
+  checksum: 10c0/26212b4acb7eb3157f6157cdac6fade1bb7cc68fdc9915a7852e7a76e341b87a484cd0753eb6efe09dec266a482673b06aa01bcc20ad654f70175d74f84cd1f1
   languageName: node
   linkType: hard
 
@@ -5075,18 +5069,16 @@ __metadata:
   languageName: node
   linkType: hard
 
-"react-grid-layout@npm:^2.4.0":
-  version: 2.4.0
-  resolution: "react-grid-layout@npm:2.4.0"
+"react-grid-layout@npm:^3.1.0":
+  version: 3.1.0
+  resolution: "react-grid-layout@npm:3.1.0"
   dependencies:
-    clsx: "npm:^2.1.1"
-    fast-equals: "npm:^4.0.3"
-    react-draggable: "npm:^4.4.6"
-    react-resizable: "npm:^3.2.0"
+    react-draggable: "npm:^5.0.0"
+    react-resizable: "npm:^5.0.0"
   peerDependencies:
     react: ">= 16.3.0"
     react-dom: ">= 16.3.0"
-  checksum: 10c0/ddfbb5e25bb4e51162111f6f46605cde28f560130d8818db136079ffc105f16b2a71ee74aef95856bd057f5fae17dc9f69c0aa3ea957f4107dfa2d282181da82
+  checksum: 10c0/989754fddf768b10e31221fec7d958941ff2d5240eacb1372862cda45bb5f00257fe3bf37e9af5a2359287ea3af8e10cc701eefc2a8c6f1a06d8f304331eff40
   languageName: node
   linkType: hard
 
@@ -5187,16 +5179,15 @@ __metadata:
   languageName: node
   linkType: hard
 
-"react-resizable@npm:^3.2.0":
-  version: 3.2.0
-  resolution: "react-resizable@npm:3.2.0"
+"react-resizable@npm:^5.0.0":
+  version: 5.0.0
+  resolution: "react-resizable@npm:5.0.0"
   dependencies:
-    prop-types: "npm:15.x"
-    react-draggable: "npm:^4.5.0"
+    react-draggable: "npm:^5.0.0"
   peerDependencies:
     react: ">= 16.3"
     react-dom: ">= 16.3"
-  checksum: 10c0/b589bca0b1135dc4bf875f09dd677821bfe4b468e5c9ec7e37d91a06ca49281f3dec289d5aa41a7cc0f4603872610b0c5d1d077287c3fef73a5c9339d3216598
+  checksum: 10c0/56c34861b97d66b9ff74ba44d79ea83c1e1ca3bb02bf193981e622c043a2419bdf041a620fbd6e9855be92db22833fe6c90c191dcf27063e9f13b3c92d46829d
   languageName: node
   linkType: hard
 
