@@ -434,7 +434,7 @@
     <value>The action '{1}' cannot be used with the field '{0}'.</value>
   </data>
   <data name="AutomaticRuleDivisionByZeroError" xml:space="preserve">
-    <value>An amount cannot be divided by zero.</value>
+    <value>数额不能除以零。</value>
   </data>
   <data name="AutomaticRuleArithmeticOverflowError" xml:space="preserve">
     <value>The arithmetic operation produced an amount outside the supported range.</value>
@@ -596,7 +596,7 @@
     <value>{0} — {1}: {2}</value>
   </data>
   <data name="AddOidcFailedError" xml:space="preserve">
-    <value>Unable to link the OIDC account. Please try again.</value>
+    <value>无法连接到OIDC账户。请再试一次。</value>
   </data>
   <data name="OidcLoginAlreadyExistsError" xml:space="preserve">
     <value>This Budget Board account already has an OIDC login linked.</value>
