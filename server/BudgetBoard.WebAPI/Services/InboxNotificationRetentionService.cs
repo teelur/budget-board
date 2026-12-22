@@ -11,38 +11,29 @@ public sealed class InboxNotificationRetentionService(UserDataContext context)
     public async Task PruneAsync(CancellationToken cancellationToken)
     {
         var cutoff = DateTimeOffset.UtcNow.AddDays(-RetentionDays);
-        var expired = await context
-            .InboxNotifications.Where(item => item.CreatedAt < cutoff)
-            .ToListAsync(cancellationToken);
-        if (expired.Count > 0)
-        {
-            context.InboxNotifications.RemoveRange(expired);
-            await context.SaveChangesAsync(cancellationToken);
-        }
+        await context.Database.ExecuteSqlAsync(
+            $"DELETE FROM \"InboxNotification\" WHERE \"CreatedAt\" < {cutoff}",
+            cancellationToken
+        );
 
-        var userIds = await context
-            .InboxNotifications.Select(item => item.UserID)
-            .Distinct()
-            .ToListAsync(cancellationToken);
-        foreach (var userId in userIds)
-        {
-            var excessIds = await context
-                .InboxNotifications.Where(item => item.UserID == userId)
-                .OrderByDescending(item => item.CreatedAt)
-                .ThenByDescending(item => item.ID)
-                .Skip(MaxNotificationsPerUser)
-                .Select(item => item.ID)
-                .ToListAsync(cancellationToken);
-            if (excessIds.Count > 0)
-            {
-                var excess = await context
-                    .InboxNotifications.Where(item =>
-                        item.UserID == userId && excessIds.Contains(item.ID)
-                    )
-                    .ToListAsync(cancellationToken);
-                context.InboxNotifications.RemoveRange(excess);
-            }
-        }
-        await context.SaveChangesAsync(cancellationToken);
+        await context.Database.ExecuteSqlAsync(
+            $"""
+            DELETE FROM "InboxNotification"
+            WHERE "ID" IN (
+                SELECT "ID"
+                FROM (
+                    SELECT
+                        "ID",
+                        ROW_NUMBER() OVER (
+                            PARTITION BY "UserID"
+                            ORDER BY "CreatedAt" DESC, "ID" DESC
+                        ) AS "NotificationRank"
+                    FROM "InboxNotification"
+                ) ranked
+                WHERE "NotificationRank" > {MaxNotificationsPerUser}
+            )
+            """,
+            cancellationToken
+        );
     }
 }

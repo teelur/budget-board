@@ -15,55 +15,89 @@ public sealed class InboxNotificationTests
     [Fact]
     public async Task RetentionService_PrunesOldAndExcessNotificationsPerUser()
     {
-        var services = new ServiceCollection();
-        services.AddDbContext<UserDataContext>(options =>
-            options.UseInMemoryDatabase(
-                nameof(RetentionService_PrunesOldAndExcessNotificationsPerUser)
-            )
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var context = new UserDataContext(
+            new DbContextOptionsBuilder<UserDataContext>().UseSqlite(connection).Options
         );
-        await using var provider = services.BuildServiceProvider();
+        await context.Database.EnsureCreatedAsync();
+
         var user = new ApplicationUserFaker().Generate();
-        await using (var scope = provider.CreateAsyncScope())
-        {
-            var context = scope.ServiceProvider.GetRequiredService<UserDataContext>();
-            await context.Database.EnsureCreatedAsync();
-            context.Users.Add(user);
-            context.InboxNotifications.AddRange(
-                Enumerable.Range(0, InboxNotificationRetentionService.MaxNotificationsPerUser + 1)
-                    .Select(index => new InboxNotification
-                    {
-                        UserID = user.Id,
-                        Type = NotificationEventTypes.SyncFailed,
-                        Message = index.ToString(),
-                        CreatedAt = DateTimeOffset.UtcNow.AddMinutes(index),
-                    })
-            );
-            context.InboxNotifications.Add(
-                new InboxNotification
+        var otherUser = new ApplicationUserFaker().Generate();
+        var now = DateTimeOffset.UtcNow;
+        context.Users.AddRange(user, otherUser);
+        context.InboxNotifications.AddRange(
+            Enumerable.Range(0, InboxNotificationRetentionService.MaxNotificationsPerUser + 1)
+                .Select(index => new InboxNotification
                 {
                     UserID = user.Id,
                     Type = NotificationEventTypes.SyncFailed,
-                    Message = "expired",
-                    CreatedAt = DateTimeOffset.UtcNow.AddDays(
-                        -InboxNotificationRetentionService.RetentionDays - 1
-                    ),
-                }
-            );
-            await context.SaveChangesAsync();
-        }
+                    Message = index.ToString(),
+                    CreatedAt = now.AddMinutes(index),
+                })
+                .Append(
+                    new InboxNotification
+                    {
+                        UserID = user.Id,
+                        Type = NotificationEventTypes.SyncFailed,
+                        Message = "expired",
+                        CreatedAt = now.AddDays(
+                            -InboxNotificationRetentionService.RetentionDays - 1
+                        ),
+                    }
+                )
+                .Concat(
+                    Enumerable.Range(
+                        1,
+                        InboxNotificationRetentionService.MaxNotificationsPerUser - 1
+                    )
+                        .Select(index => new InboxNotification
+                        {
+                            UserID = otherUser.Id,
+                            Type = NotificationEventTypes.SyncFailed,
+                            Message = $"newer-{index}",
+                            CreatedAt = now.AddMinutes(index),
+                        })
+                )
+                .Append(
+                    new InboxNotification
+                    {
+                        UserID = otherUser.Id,
+                        Type = NotificationEventTypes.SyncFailed,
+                        Message = "tied-a",
+                        CreatedAt = now,
+                    }
+                )
+                .Append(
+                    new InboxNotification
+                    {
+                        UserID = otherUser.Id,
+                        Type = NotificationEventTypes.SyncFailed,
+                        Message = "tied-b",
+                        CreatedAt = now,
+                    }
+                )
+        );
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
 
-        await using var retentionScope = provider.CreateAsyncScope();
-        var retentionContext = retentionScope.ServiceProvider.GetRequiredService<UserDataContext>();
-        var retention = new InboxNotificationRetentionService(retentionContext);
+        var retention = new InboxNotificationRetentionService(context);
         await retention.PruneAsync(CancellationToken.None);
 
-        await using var verification = provider.CreateAsyncScope();
-        var verificationContext = verification.ServiceProvider.GetRequiredService<UserDataContext>();
-        var saved = await verificationContext.InboxNotifications
+        var saved = await context.InboxNotifications
+            .AsNoTracking()
             .Where(item => item.UserID == user.Id)
             .ToListAsync();
         saved.Count.Should().Be(InboxNotificationRetentionService.MaxNotificationsPerUser);
         saved.Should().NotContain(item => item.Message == "expired");
+        saved.Should().NotContain(item => item.Message == "0");
+
+        var otherUserSaved = await context.InboxNotifications
+            .AsNoTracking()
+            .Where(item => item.UserID == otherUser.Id)
+            .ToListAsync();
+        otherUserSaved.Count.Should().Be(InboxNotificationRetentionService.MaxNotificationsPerUser);
+        otherUserSaved.Count(item => item.Message is "tied-a" or "tied-b").Should().Be(1);
     }
 
     [Fact]
