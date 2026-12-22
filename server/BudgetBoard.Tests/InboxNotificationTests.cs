@@ -18,7 +18,7 @@ public sealed class InboxNotificationTests
         var services = new ServiceCollection();
         services.AddDbContext<UserDataContext>(options =>
             options.UseInMemoryDatabase(
-                nameof(Writer_PrunesOldAndExcessNotificationsPerUser)
+                nameof(RetentionService_PrunesOldAndExcessNotificationsPerUser)
             )
         );
         await using var provider = services.BuildServiceProvider();
