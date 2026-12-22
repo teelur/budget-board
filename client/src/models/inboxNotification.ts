@@ -1,20 +1,8 @@
-export const inboxEventTypes = [
-  "sync_failed",
-  "import_failed",
-  "goal_reached",
-  "budget_warning",
-  "transactions_added",
-  "transactions_need_categorization",
-  "large_transactions_added",
-  "recurring_reminder",
-  "backup_failed",
-] as const;
-
-export type InboxEventType = (typeof inboxEventTypes)[number];
+import type { NotificationEventType } from "./notificationEvent";
 
 export interface IInboxNotificationResponse {
   id: string;
-  type: InboxEventType;
+  type: NotificationEventType;
   message: string;
   details: string | null;
   createdAt: string;
@@ -27,7 +15,7 @@ export interface IInboxNotificationPageResponse {
 }
 
 export interface IInboxPreferencesResponse {
-  enabledEventTypes: InboxEventType[];
+  enabledEventTypes: NotificationEventType[];
 }
 
 export interface IInboxCursor {

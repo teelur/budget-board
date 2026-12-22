@@ -11,12 +11,12 @@ import { useTranslation } from "react-i18next";
 import { useInboxNotificationMutations } from "~/hooks/mutations/useInboxNotificationMutations";
 import { useInboxPreferencesQuery } from "~/hooks/queries/useInboxPreferencesQuery";
 import {
-  inboxEventTypes,
-  type InboxEventType,
-} from "~/models/inboxNotification";
+  notificationEventTypes,
+  type NotificationEventType,
+} from "~/models/notificationEvent";
 
 interface InboxNotificationSettingsFormProps {
-  enabledEventTypes: InboxEventType[];
+  enabledEventTypes: NotificationEventType[];
 }
 
 const InboxNotificationSettingsForm = ({
@@ -31,7 +31,7 @@ const InboxNotificationSettingsForm = ({
       <MultiSelect
         label={t("notification_inbox_events")}
         description={t("notification_inbox_events_description")}
-        data={inboxEventTypes.map((type) => ({
+        data={notificationEventTypes.map((type) => ({
           value: type,
           label: t(`notification_${type}`),
         }))}
@@ -44,7 +44,9 @@ const InboxNotificationSettingsForm = ({
         loading={savePreferences.isPending}
         onClick={() =>
           savePreferences.mutate(
-            inboxEventTypes.filter((type) => events.getValue().includes(type)),
+            notificationEventTypes.filter((type) =>
+              events.getValue().includes(type),
+            ),
           )
         }
       >

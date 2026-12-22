@@ -6,7 +6,7 @@ import {
   inboxPreferencesQueryKey,
   translateAxiosError,
 } from "~/helpers/requests";
-import type { InboxEventType } from "~/models/inboxNotification";
+import type { NotificationEventType } from "~/models/notificationEvent";
 import { useAuth } from "~/providers/AuthProvider/AuthProvider";
 
 export const useInboxNotificationMutations = () => {
@@ -51,7 +51,7 @@ export const useInboxNotificationMutations = () => {
     onError,
   });
   const savePreferences = useMutation({
-    mutationFn: async (enabledEventTypes: InboxEventType[]) =>
+    mutationFn: async (enabledEventTypes: NotificationEventType[]) =>
       await request({
         url: "/api/InboxNotification/preferences",
         method: "PUT",
