@@ -40,43 +40,43 @@ const NotificationInboxItem = ({
               }
             }}
           >
-            <Stack gap="0.125rem">
-              <BodyText tone="primary" size="sm" fw={500}>
-                {!item.readAt && (
-                  <>
-                    <span className={classes.unreadDot} aria-hidden="true" />
-                    <span className={classes.visuallyHidden}>
-                      {t("notification_inbox_unread")}
-                    </span>
-                  </>
-                )}
-                {isPrivacyModeEnabled
-                  ? t(`notification_${item.type}`)
-                  : updateLink
-                    ? item.message.replace(updateLink, "").trim()
-                    : item.message}
-              </BodyText>
-              {!isPrivacyModeEnabled &&
-                (item.transactionSummary ? (
-                  <TransactionNotificationDetails
-                    summary={item.transactionSummary}
-                  />
-                ) : (
-                  item.details && (
-                    <BodyText
-                      size="sm"
-                      tone="secondary"
-                      className={classes.details}
-                    >
-                      {item.details}
-                    </BodyText>
-                  )
-                ))}
-              <BodyText size="xs" tone="muted" fw={500}>
-                {new Date(item.createdAt).toLocaleString(i18n.language)}
-              </BodyText>
-            </Stack>
+            <span className={classes.notificationLabel}>
+              {!item.readAt && (
+                <>
+                  <span className={classes.unreadDot} aria-hidden="true" />
+                  <span className={classes.visuallyHidden}>
+                    {t("notification_inbox_unread")}
+                  </span>
+                </>
+              )}
+              {isPrivacyModeEnabled
+                ? t(`notification_${item.type}`)
+                : updateLink
+                  ? item.message.replace(updateLink, "").trim()
+                  : item.message}
+            </span>
           </button>
+          <Stack gap="0.125rem">
+            {!isPrivacyModeEnabled &&
+              (item.transactionSummary ? (
+                <TransactionNotificationDetails
+                  summary={item.transactionSummary}
+                />
+              ) : (
+                item.details && (
+                  <BodyText
+                    size="sm"
+                    tone="secondary"
+                    className={classes.details}
+                  >
+                    {item.details}
+                  </BodyText>
+                )
+              ))}
+            <BodyText size="xs" tone="muted" fw={500}>
+              {new Date(item.createdAt).toLocaleString(i18n.language)}
+            </BodyText>
+          </Stack>
           {updateLink && (
             <a
               href={updateLink}

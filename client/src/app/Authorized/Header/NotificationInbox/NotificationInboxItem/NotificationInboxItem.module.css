@@ -16,6 +16,13 @@
   cursor: pointer;
   transition: background-color 150ms ease;
 
+  .notificationLabel {
+    display: block;
+    color: var(--bbui-color-text-primary);
+    font-size: var(--mantine-font-size-sm);
+    font-weight: 500;
+  }
+
   &:hover {
     background-color: color-mix(
       in srgb,
