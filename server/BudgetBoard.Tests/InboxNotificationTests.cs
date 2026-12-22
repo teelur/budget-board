@@ -13,7 +13,7 @@ namespace BudgetBoard.IntegrationTests;
 public sealed class InboxNotificationTests
 {
     [Fact]
-    public async Task Writer_PrunesOldAndExcessNotificationsPerUser()
+    public async Task RetentionService_PrunesOldAndExcessNotificationsPerUser()
     {
         var services = new ServiceCollection();
         services.AddDbContext<UserDataContext>(options =>
@@ -29,7 +29,7 @@ public sealed class InboxNotificationTests
             await context.Database.EnsureCreatedAsync();
             context.Users.Add(user);
             context.InboxNotifications.AddRange(
-                Enumerable.Range(0, InboxNotificationWriter.MaxNotificationsPerUser + 1)
+                Enumerable.Range(0, InboxNotificationRetentionService.MaxNotificationsPerUser + 1)
                     .Select(index => new InboxNotification
                     {
                         UserID = user.Id,
@@ -45,32 +45,24 @@ public sealed class InboxNotificationTests
                     Type = NotificationEventTypes.SyncFailed,
                     Message = "expired",
                     CreatedAt = DateTimeOffset.UtcNow.AddDays(
-                        -InboxNotificationWriter.RetentionDays - 1
+                        -InboxNotificationRetentionService.RetentionDays - 1
                     ),
                 }
             );
             await context.SaveChangesAsync();
         }
 
-        var broadcaster = new InboxNotificationBroadcaster();
-        var writer = new InboxNotificationWriter(
-            provider.GetRequiredService<IServiceScopeFactory>(),
-            broadcaster
-        );
-        await writer.WriteAsync(
-            new NotificationEvent(
-                user.Id,
-                NotificationEventTypes.SyncFailed,
-                "new"
-            )
-        );
+        await using var retentionScope = provider.CreateAsyncScope();
+        var retentionContext = retentionScope.ServiceProvider.GetRequiredService<UserDataContext>();
+        var retention = new InboxNotificationRetentionService(retentionContext);
+        await retention.PruneAsync(CancellationToken.None);
 
         await using var verification = provider.CreateAsyncScope();
         var verificationContext = verification.ServiceProvider.GetRequiredService<UserDataContext>();
         var saved = await verificationContext.InboxNotifications
             .Where(item => item.UserID == user.Id)
             .ToListAsync();
-        saved.Count.Should().Be(InboxNotificationWriter.MaxNotificationsPerUser);
+        saved.Count.Should().Be(InboxNotificationRetentionService.MaxNotificationsPerUser);
         saved.Should().NotContain(item => item.Message == "expired");
     }
 
@@ -370,6 +362,9 @@ public sealed class InboxNotificationTests
             .Take(InboxNotificationService.PageSize + 1)
             .ToQueryString();
         sql.Should().Contain("ORDER BY");
+        sql.Should().Contain("UserID");
+        sql.Should().Contain("CreatedAt");
+        sql.Should().Contain("ID");
     }
 
     [Fact]

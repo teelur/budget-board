@@ -142,11 +142,13 @@ const NotificationDestinationFields = ({
         }
 
         const bodyTemplate = body.getValue().trim();
+        const headersForUpdate =
+          destination && !headers.getValue().trim() ? {} : parsedHeaders;
         saveDestination({
           ...common,
           provider: "webhook",
           url: url.getValue().trim(),
-          headers: parsedHeaders,
+          headers: headersForUpdate,
           contentType: contentType.getValue(),
           ...(bodyTemplate ? { bodyTemplate } : {}),
         });

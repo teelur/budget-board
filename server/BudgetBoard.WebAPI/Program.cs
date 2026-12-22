@@ -349,6 +349,7 @@ builder.Services.AddScoped<INotificationDestinationService, NotificationDestinat
 builder.Services.AddSingleton<InboxNotificationBroadcaster>();
 builder.Services.AddSingleton<IInboxNotificationWriter, InboxNotificationWriter>();
 builder.Services.AddScoped<IInboxNotificationService, InboxNotificationService>();
+builder.Services.AddHostedService<InboxNotificationRetentionWorker>();
 builder.Services.AddScoped<INotificationDispatcher, NotificationDispatcher>();
 builder.Services.AddScoped<INotificationActivityService, NotificationActivityService>();
 builder.Services.AddHttpClient(SimpleFinService.ClientName)
