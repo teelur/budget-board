@@ -15,6 +15,93 @@ namespace BudgetBoard.IntegrationTests;
 public class NotificationDispatcherTests
 {
     [Fact]
+    public async Task GetEnabledEventTypesAsync_CombinesInboxPreferencesAndExternalSubscriptions()
+    {
+        var helper = new TestHelper();
+        var userId = helper.demoUser.Id;
+        helper.UserDataContext.DisabledInboxEvents.AddRange(
+            new DisabledInboxEvent
+            {
+                UserID = userId,
+                EventType = NotificationEventTypes.SyncFailed,
+            },
+            new DisabledInboxEvent
+            {
+                UserID = userId,
+                EventType = NotificationEventTypes.ImportFailed,
+            }
+        );
+        helper.UserDataContext.NotificationDestinations.Add(
+            new NotificationDestination
+            {
+                UserID = userId,
+                Name = "external",
+                Configuration = "{}",
+                EventTypes = "[\"sync_failed\"]",
+            }
+        );
+        await helper.UserDataContext.SaveChangesAsync();
+        var dispatcher = CreateDispatcher(helper, Mock.Of<IHttpClientFactory>());
+
+        var enabled = await dispatcher.GetEnabledEventTypesAsync(
+            userId,
+            [
+                NotificationEventTypes.SyncFailed,
+                NotificationEventTypes.ImportFailed,
+                NotificationEventTypes.GoalReached,
+            ]
+        );
+
+        enabled
+            .Should()
+            .BeEquivalentTo(
+                [NotificationEventTypes.SyncFailed, NotificationEventTypes.GoalReached]
+            );
+    }
+
+    [Fact]
+    public async Task DispatchAsync_WhenInboxStorageFails_StillSendsToExternalDestinations()
+    {
+        var helper = new TestHelper();
+        var handler = new CountingHandler();
+        var factory = new Mock<IHttpClientFactory>();
+        factory
+            .Setup(item => item.CreateClient(NotificationWebhookSender.ClientName))
+            .Returns(new HttpClient(handler));
+        helper.UserDataContext.NotificationDestinations.Add(
+            new NotificationDestination
+            {
+                UserID = helper.demoUser.Id,
+                Name = "webhook",
+                Configuration = JsonSerializer.Serialize(
+                    new
+                    {
+                        Url = "https://example.test/",
+                        Headers = new Dictionary<string, string>(),
+                        ContentType = "application/json",
+                        BodyTemplate = "{\"content\":\"{{message}}\"}",
+                    }
+                ),
+                EventTypes = "[\"sync_failed\"]",
+            }
+        );
+        await helper.UserDataContext.SaveChangesAsync();
+        var writer = new Mock<IInboxNotificationWriter>();
+        writer
+            .Setup(item =>
+                item.WriteAsync(It.IsAny<NotificationEvent>(), It.IsAny<CancellationToken>())
+            )
+            .ThrowsAsync(new InvalidOperationException("private details"));
+        var dispatcher = CreateDispatcher(helper, factory.Object, writer.Object);
+
+        await dispatcher.DispatchAsync(
+            new NotificationEvent(helper.demoUser.Id, NotificationEventTypes.SyncFailed, "test")
+        );
+
+        handler.Attempts.Should().Be(1);
+    }
+
+    [Fact]
     public async Task DispatchAsync_AttemptsOnlySubscribedDestinationsAndIsolatesFailures()
     {
         var helper = new TestHelper();
@@ -72,15 +159,12 @@ public class NotificationDispatcherTests
         await helper.UserDataContext.SaveChangesAsync();
 
         (await dispatcher.HasEnabledDestinationAsync(userId, "sync_failed")).Should().BeTrue();
-        (
-            await dispatcher.HasEnabledDestinationAsync(userId, "recurring_reminder")
-        ).Should().BeFalse();
-        (
-            await dispatcher.HasEnabledDestinationAsync(
-                userId,
-                NotificationEventTypes.BackupFailed
-            )
-        ).Should().BeTrue();
+        (await dispatcher.HasEnabledDestinationAsync(userId, "recurring_reminder"))
+            .Should()
+            .BeTrue();
+        (await dispatcher.HasEnabledDestinationAsync(userId, NotificationEventTypes.BackupFailed))
+            .Should()
+            .BeTrue();
         (
             await dispatcher.GetEnabledEventTypesAsync(
                 userId,
@@ -90,7 +174,15 @@ public class NotificationDispatcherTests
                     NotificationEventTypes.BackupFailed,
                 ]
             )
-        ).Should().BeEquivalentTo(["sync_failed", NotificationEventTypes.BackupFailed]);
+        )
+            .Should()
+            .BeEquivalentTo(
+                [
+                    "sync_failed",
+                    NotificationEventTypes.BudgetWarning,
+                    NotificationEventTypes.BackupFailed,
+                ]
+            );
 
         await dispatcher.DispatchAsync(new NotificationEvent(userId, "sync_failed", "test"));
         await dispatcher.DispatchAsync(
@@ -248,7 +340,8 @@ public class NotificationDispatcherTests
 
     private static NotificationDispatcher CreateDispatcher(
         TestHelper helper,
-        IHttpClientFactory factory
+        IHttpClientFactory factory,
+        IInboxNotificationWriter? inboxWriter = null
     )
     {
         var apiLogLocalizer = TestHelper.CreateMockLocalizer<ApiLogStrings>();
@@ -277,6 +370,7 @@ public class NotificationDispatcherTests
                     TestHelper.CreateMockLocalizer<ResponseStrings>()
                 ),
             ],
+            inboxWriter ?? Mock.Of<IInboxNotificationWriter>(),
             apiLogLocalizer,
             apiResponseLocalizer,
             Mock.Of<ILogger<NotificationDispatcher>>()

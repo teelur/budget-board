@@ -13,6 +13,7 @@ namespace BudgetBoard.WebAPI.Services;
 public sealed class NotificationDispatcher(
     UserDataContext context,
     IEnumerable<INotificationDestinationProvider> providers,
+    IInboxNotificationWriter inboxWriter,
     IStringLocalizer<ApiLogStrings> logLocalizer,
     IStringLocalizer<ApiResponseStrings> responseLocalizer,
     ILogger<NotificationDispatcher> logger
@@ -40,7 +41,17 @@ public sealed class NotificationDispatcher(
         var destinations = await context.NotificationDestinations.AsNoTracking()
             .Where(destination => destination.UserID == userId && destination.Enabled)
             .ToListAsync();
-        var enabledEventTypes = new HashSet<string>(StringComparer.Ordinal);
+        var disabledInboxEvents = await context
+            .DisabledInboxEvents.AsNoTracking()
+            .Where(preference => preference.UserID == userId)
+            .Select(preference => preference.EventType)
+            .ToListAsync();
+        var enabledEventTypes = requestedEventTypes
+            .Where(eventType =>
+                NotificationEventTypes.All.Contains(eventType)
+                && !disabledInboxEvents.Contains(eventType)
+            )
+            .ToHashSet(StringComparer.Ordinal);
         foreach (var destination in destinations)
         {
             foreach (var subscribedEventType in GetSubscribedEventTypes(destination))
@@ -57,6 +68,19 @@ public sealed class NotificationDispatcher(
 
     public async Task DispatchAsync(NotificationEvent notification)
     {
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            await inboxWriter.WriteAsync(notification, timeout.Token);
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(
+                "In-app notification persistence failed ({ExceptionType})",
+                exception.GetType().Name
+            );
+        }
+
         try
         {
             var destinations = await GetSubscribedDestinationsAsync(

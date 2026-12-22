@@ -1,0 +1,200 @@
+using BudgetBoard.Database.Data;
+using BudgetBoard.Database.Models;
+using BudgetBoard.IntegrationTests.Fakers;
+using BudgetBoard.Service.Models;
+using BudgetBoard.WebAPI.Services;
+using FluentAssertions;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace BudgetBoard.IntegrationTests;
+
+public sealed class InboxNotificationTests
+{
+    [Fact]
+    public async Task Broadcaster_SignalsEverySessionForOnlyTheMatchingUser()
+    {
+        var broadcaster = new InboxNotificationBroadcaster();
+        var userId = Guid.NewGuid();
+        using var first = broadcaster.Subscribe(userId)!;
+        using var second = broadcaster.Subscribe(userId)!;
+        using var other = broadcaster.Subscribe(Guid.NewGuid())!;
+
+        broadcaster.Publish(userId);
+
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+        await first.WaitAsync(deadline.Token);
+        await second.WaitAsync(deadline.Token);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            other.WaitAsync(timeout.Token)
+        );
+    }
+
+    [Fact]
+    public async Task Writer_SavesOnceWithoutProvider_AndHonorsIndependentPreferences()
+    {
+        var services = new ServiceCollection();
+        services.AddDbContext<UserDataContext>(options =>
+            options.UseInMemoryDatabase(
+                nameof(Writer_SavesOnceWithoutProvider_AndHonorsIndependentPreferences)
+            )
+        );
+        await using var provider = services.BuildServiceProvider();
+        var user = new ApplicationUserFaker().Generate();
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<UserDataContext>();
+            context.Users.Add(user);
+            context.DisabledInboxEvents.Add(
+                new DisabledInboxEvent
+                {
+                    UserID = user.Id,
+                    EventType = NotificationEventTypes.ImportFailed,
+                }
+            );
+            await context.SaveChangesAsync();
+        }
+
+        var broadcaster = new InboxNotificationBroadcaster();
+        using var subscription = broadcaster.Subscribe(user.Id)!;
+        var writer = new InboxNotificationWriter(
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            broadcaster
+        );
+        await writer.WriteAsync(
+            new NotificationEvent(user.Id, NotificationEventTypes.SyncFailed, "message", "details")
+        );
+        await writer.WriteAsync(
+            new NotificationEvent(user.Id, NotificationEventTypes.ImportFailed, "disabled")
+        );
+        await writer.WriteAsync(new NotificationEvent(user.Id, "test", "provider test"));
+
+        await subscription.WaitAsync(new CancellationTokenSource(TimeSpan.FromSeconds(1)).Token);
+        await using var verification = provider.CreateAsyncScope();
+        var saved = await verification
+            .ServiceProvider.GetRequiredService<UserDataContext>()
+            .InboxNotifications.SingleAsync();
+        saved.UserID.Should().Be(user.Id);
+        saved.Type.Should().Be(NotificationEventTypes.SyncFailed);
+        saved.Message.Should().Be("message");
+        saved.Details.Should().Be("details");
+        saved.ReadAt.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Service_ReadAndDeleteActions_AreScopedToOwner()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var context = new UserDataContext(
+            new DbContextOptionsBuilder<UserDataContext>().UseSqlite(connection).Options
+        );
+        await context.Database.EnsureCreatedAsync();
+        var owner = new ApplicationUserFaker().Generate();
+        var other = new ApplicationUserFaker().Generate();
+        var first = new InboxNotification
+        {
+            UserID = owner.Id,
+            Type = "sync_failed",
+            Message = "first",
+        };
+        var second = new InboxNotification
+        {
+            UserID = owner.Id,
+            Type = "sync_failed",
+            Message = "second",
+        };
+        var otherItem = new InboxNotification
+        {
+            UserID = other.Id,
+            Type = "sync_failed",
+            Message = "other",
+        };
+        context.Users.AddRange(owner, other);
+        context.InboxNotifications.AddRange(first, second, otherItem);
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+
+        var broadcaster = new InboxNotificationBroadcaster();
+        using var ownerSubscription = broadcaster.Subscribe(owner.Id)!;
+        using var otherSubscription = broadcaster.Subscribe(other.Id)!;
+        var service = new InboxNotificationService(context, broadcaster);
+
+        await service.MarkReadAsync(owner.Id, [first.ID, otherItem.ID], CancellationToken.None);
+        (await service.CountUnreadAsync(owner.Id, CancellationToken.None)).Should().Be(1);
+        (await service.CountUnreadAsync(other.Id, CancellationToken.None)).Should().Be(1);
+        await ownerSubscription.WaitAsync(
+            new CancellationTokenSource(TimeSpan.FromSeconds(1)).Token
+        );
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            otherSubscription.WaitAsync(timeout.Token)
+        );
+        (await service.DeleteAsync(owner.Id, otherItem.ID, CancellationToken.None))
+            .Should()
+            .BeFalse();
+        await service.MarkReadAsync(owner.Id, null, CancellationToken.None);
+        (await service.CountUnreadAsync(owner.Id, CancellationToken.None)).Should().Be(0);
+        await service.DeleteAllAsync(owner.Id, CancellationToken.None);
+        (await context.InboxNotifications.AsNoTracking().CountAsync()).Should().Be(1);
+        (await service.CountUnreadAsync(other.Id, CancellationToken.None)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Preferences_DefaultToAll_AndOnlyChangeTheSpecifiedUser()
+    {
+        var helper = new TestHelper();
+        var service = new InboxNotificationService(
+            helper.UserDataContext,
+            new InboxNotificationBroadcaster()
+        );
+        var userId = helper.demoUser.Id;
+        (await service.ReadPreferencesAsync(userId, CancellationToken.None))
+            .EnabledEventTypes.Should()
+            .BeEquivalentTo(NotificationEventTypes.All);
+        await service.SetPreferencesAsync(
+            userId,
+            [NotificationEventTypes.SyncFailed],
+            CancellationToken.None
+        );
+        (await service.ReadPreferencesAsync(userId, CancellationToken.None))
+            .EnabledEventTypes.Should()
+            .BeEquivalentTo([NotificationEventTypes.SyncFailed]);
+        (await service.ReadPreferencesAsync(Guid.NewGuid(), CancellationToken.None))
+            .EnabledEventTypes.Should()
+            .BeEquivalentTo(NotificationEventTypes.All);
+        await service.SetPreferencesAsync(
+            userId,
+            NotificationEventTypes.All.ToArray(),
+            CancellationToken.None
+        );
+        (await service.ReadPreferencesAsync(userId, CancellationToken.None))
+            .EnabledEventTypes.Should()
+            .BeEquivalentTo(NotificationEventTypes.All);
+    }
+
+    [Fact]
+    public void Pagination_TranslatesStableCursorToPostgresSql()
+    {
+        using var context = new UserDataContext(
+            new DbContextOptionsBuilder<UserDataContext>()
+                .UseNpgsql("Host=localhost;Database=budgetboard;Username=budgetboard")
+                .Options
+        );
+        var userId = Guid.NewGuid();
+        var time = DateTimeOffset.UtcNow;
+        var id = Guid.NewGuid();
+        var sql = context
+            .InboxNotifications.Where(item =>
+                item.UserID == userId
+                && (item.CreatedAt < time || (item.CreatedAt == time && item.ID.CompareTo(id) < 0))
+            )
+            .OrderByDescending(item => item.CreatedAt)
+            .ThenByDescending(item => item.ID)
+            .Take(InboxNotificationService.PageSize + 1)
+            .ToQueryString();
+        sql.Should().Contain("ORDER BY");
+    }
+}

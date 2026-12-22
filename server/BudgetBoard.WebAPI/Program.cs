@@ -346,6 +346,9 @@ builder.Services.AddScoped<INotificationDestinationProvider>(services =>
 builder.Services.AddScoped<INotificationDestinationProvider, NotificationNtfySender>();
 builder.Services.AddScoped<INotificationDestinationProvider, NotificationDiscordSender>();
 builder.Services.AddScoped<INotificationDestinationService, NotificationDestinationService>();
+builder.Services.AddSingleton<InboxNotificationBroadcaster>();
+builder.Services.AddSingleton<IInboxNotificationWriter, InboxNotificationWriter>();
+builder.Services.AddScoped<IInboxNotificationService, InboxNotificationService>();
 builder.Services.AddScoped<INotificationDispatcher, NotificationDispatcher>();
 builder.Services.AddScoped<INotificationActivityService, NotificationActivityService>();
 builder.Services.AddHttpClient(SimpleFinService.ClientName)
