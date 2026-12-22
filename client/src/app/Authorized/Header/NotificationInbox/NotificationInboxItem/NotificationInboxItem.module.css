@@ -17,7 +17,11 @@
   transition: background-color 150ms ease;
 
   &:hover {
-    background-color: var(--bbui-color-surface-hover);
+    background-color: color-mix(
+      in srgb,
+      var(--bbui-color-surface-hover) 85%,
+      var(--bbui-color-text-primary) 15%
+    );
   }
 
   &:focus-visible {
