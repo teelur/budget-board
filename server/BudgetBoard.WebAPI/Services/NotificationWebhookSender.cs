@@ -36,9 +36,7 @@ public sealed partial class NotificationWebhookSender(
             ConnectCallback = (context, cancellationToken) =>
                 AddressFilteredConnector.ConnectAsync(
                     context,
-                    (host, address) =>
-                        allowlist.Allows(host, address)
-                        || PublicNetworkHttpHandler.IsInternalAddress(address),
+                    allowlist.AllowsNotificationDestination,
                     serviceResponseLocalizer,
                     cancellationToken
                 ),
