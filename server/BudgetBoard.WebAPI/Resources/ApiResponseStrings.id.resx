@@ -274,4 +274,7 @@
   <data name="DatabaseOperationInProgress" xml:space="preserve">
     <value>The database is temporarily unavailable while a restore is in progress. Try again shortly.</value>
   </data>
+  <data name="NotificationAppUpdateAvailable" xml:space="preserve">
+    <value>Budget Board update available: {0}. {1}</value>
+  </data>
 </root>
