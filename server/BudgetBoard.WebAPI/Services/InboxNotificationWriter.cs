@@ -1,7 +1,6 @@
 using BudgetBoard.Database.Data;
 using BudgetBoard.Database.Models;
 using BudgetBoard.Service.Models;
-using Microsoft.EntityFrameworkCore;
 
 namespace BudgetBoard.WebAPI.Services;
 
@@ -22,16 +21,13 @@ public sealed class InboxNotificationWriter(
 
         await using var scope = scopeFactory.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<UserDataContext>();
-        if (
-            await context
-                .DisabledInboxEvents.AsNoTracking()
-                .AnyAsync(
-                    preference =>
-                        preference.UserID == notification.UserId
-                        && preference.EventType == notification.Type,
-                    cancellationToken
-                )
-        )
+        var enabled = await InboxNotificationEligibility.GetEnabledEventTypesAsync(
+            context,
+            notification.UserId,
+            [notification.Type],
+            cancellationToken
+        );
+        if (!enabled.Contains(notification.Type))
         {
             return;
         }

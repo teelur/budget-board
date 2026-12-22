@@ -103,6 +103,30 @@ public sealed class InboxNotificationTests
         saved.Message.Should().Be("message");
         saved.Details.Should().Be("details");
         saved.ReadAt.Should().BeNull();
+
+        var verificationContext =
+            verification.ServiceProvider.GetRequiredService<UserDataContext>();
+        var preferences = new InboxNotificationService(verificationContext, broadcaster);
+        await preferences.SetPreferencesAsync(
+            user.Id,
+            [NotificationEventTypes.ImportFailed],
+            CancellationToken.None
+        );
+        await writer.WriteAsync(
+            new NotificationEvent(user.Id, NotificationEventTypes.SyncFailed, "now disabled")
+        );
+        await writer.WriteAsync(
+            new NotificationEvent(user.Id, NotificationEventTypes.ImportFailed, "now enabled")
+        );
+
+        (await preferences.ReadPreferencesAsync(user.Id, CancellationToken.None))
+            .EnabledEventTypes.Should()
+            .BeEquivalentTo([NotificationEventTypes.ImportFailed]);
+        var messages = await verificationContext
+            .InboxNotifications.AsNoTracking()
+            .Select(item => item.Message)
+            .ToArrayAsync();
+        messages.Should().BeEquivalentTo(["message", "now enabled"]);
     }
 
     [Fact]

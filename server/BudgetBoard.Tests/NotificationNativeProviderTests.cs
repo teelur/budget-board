@@ -7,8 +7,8 @@ using BudgetBoard.WebAPI.Models;
 using BudgetBoard.WebAPI.Resources;
 using BudgetBoard.WebAPI.Services;
 using FluentAssertions;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Localization;
+using Microsoft.Extensions.Logging;
 using Moq;
 
 namespace BudgetBoard.IntegrationTests;
@@ -20,7 +20,8 @@ public class NotificationNativeProviderTests
     {
         var handler = new CapturingHandler();
         var factory = new Mock<IHttpClientFactory>();
-        factory.Setup(clientFactory => clientFactory.CreateClient(NotificationNtfySender.ClientName))
+        factory
+            .Setup(clientFactory => clientFactory.CreateClient(NotificationNtfySender.ClientName))
             .Returns(new HttpClient(handler));
         var sender = new NotificationNtfySender(
             factory.Object,
@@ -62,7 +63,8 @@ public class NotificationNativeProviderTests
     {
         var handler = new CapturingHandler();
         var factory = new Mock<IHttpClientFactory>();
-        factory.Setup(clientFactory =>
+        factory
+            .Setup(clientFactory =>
                 clientFactory.CreateClient(NotificationDiscordSender.ClientName)
             )
             .Returns(new HttpClient(handler));
@@ -78,8 +80,7 @@ public class NotificationNativeProviderTests
             {
                 Name = "discord",
                 Provider = NotificationDestinationProviders.Discord,
-                DiscordWebhookUrl =
-                    "https://discord.com/api/webhooks/123456789012345678/secret",
+                DiscordWebhookUrl = "https://discord.com/api/webhooks/123456789012345678/secret",
                 EventTypes = [],
             },
             null
@@ -96,12 +97,24 @@ public class NotificationNativeProviderTests
         handler.RequestUri!.Host.Should().Be("discord.com");
         handler.RequestUri.Query.Should().Be("?wait=true");
         using var payload = JsonDocument.Parse(handler.Body!);
-        payload.RootElement.GetProperty("embeds")[0]
-            .GetProperty("title").GetString().Should().Be("Budget Board");
-        payload.RootElement.GetProperty("embeds")[0]
-            .GetProperty("description").GetString().Should().Be("Sync failed");
-        payload.RootElement.GetProperty("allowed_mentions")
-            .GetProperty("parse").GetArrayLength().Should().Be(0);
+        payload
+            .RootElement.GetProperty("embeds")[0]
+            .GetProperty("title")
+            .GetString()
+            .Should()
+            .Be("Budget Board");
+        payload
+            .RootElement.GetProperty("embeds")[0]
+            .GetProperty("description")
+            .GetString()
+            .Should()
+            .Be("Sync failed");
+        payload
+            .RootElement.GetProperty("allowed_mentions")
+            .GetProperty("parse")
+            .GetArrayLength()
+            .Should()
+            .Be(0);
     }
 
     [Theory]
@@ -137,7 +150,8 @@ public class NotificationNativeProviderTests
     {
         var handler = new CapturingHandler();
         var factory = new Mock<IHttpClientFactory>();
-        factory.Setup(clientFactory =>
+        factory
+            .Setup(clientFactory =>
                 clientFactory.CreateClient(NotificationDiscordSender.ClientName)
             )
             .Returns(new HttpClient(handler));
@@ -149,10 +163,7 @@ public class NotificationNativeProviderTests
             CreateMessageLocalizer()
         );
         var configuration = JsonSerializer.Serialize(
-            new
-            {
-                WebhookUrl = "http://discord.com/api/webhooks/123456789012345678/secret",
-            }
+            new { WebhookUrl = "http://discord.com/api/webhooks/123456789012345678/secret" }
         );
 
         var sent = await sender.SendAsync(
@@ -165,7 +176,88 @@ public class NotificationNativeProviderTests
         handler.RequestUri.Should().BeNull();
     }
 
-    private static NotificationDestination CreateDestination(string provider, string configuration) =>
+    [Theory]
+    [InlineData(NotificationDestinationProviders.Webhook, false)]
+    [InlineData(NotificationDestinationProviders.Ntfy, false)]
+    [InlineData(NotificationDestinationProviders.Discord, false)]
+    [InlineData(NotificationDestinationProviders.Webhook, true)]
+    [InlineData(NotificationDestinationProviders.Ntfy, true)]
+    [InlineData(NotificationDestinationProviders.Discord, true)]
+    public async Task SendAsync_LogsSafeFailureAndReturnsFalse(string provider, bool throws)
+    {
+        var factory = new Mock<IHttpClientFactory>();
+        var handler = new FailureHandler(throws);
+        factory
+            .Setup(item => item.CreateClient(It.IsAny<string>()))
+            .Returns(new HttpClient(handler));
+        var logs = new List<(LogLevel Level, string Message)>();
+        var logLocalizer = TestHelper.CreateMockLocalizer<ApiLogStrings>();
+        var responseLocalizer = TestHelper.CreateMockLocalizer<ApiResponseStrings>();
+        INotificationDestinationProvider sender = provider switch
+        {
+            NotificationDestinationProviders.Webhook => new NotificationWebhookSender(
+                factory.Object,
+                new RecordingLogger<NotificationWebhookSender>(logs),
+                logLocalizer,
+                responseLocalizer
+            ),
+            NotificationDestinationProviders.Ntfy => new NotificationNtfySender(
+                factory.Object,
+                new RecordingLogger<NotificationNtfySender>(logs),
+                logLocalizer,
+                responseLocalizer,
+                CreateMessageLocalizer()
+            ),
+            NotificationDestinationProviders.Discord => new NotificationDiscordSender(
+                factory.Object,
+                new RecordingLogger<NotificationDiscordSender>(logs),
+                logLocalizer,
+                responseLocalizer,
+                CreateMessageLocalizer()
+            ),
+            _ => throw new ArgumentOutOfRangeException(nameof(provider)),
+        };
+        var request = new NotificationDestinationRequest
+        {
+            Name = "target",
+            Provider = provider,
+            Url = "https://example.test/secret",
+            NtfyServerUrl = "https://example.test",
+            NtfyTopic = "topic",
+            NtfyAccessToken = "secret",
+            DiscordWebhookUrl = "https://discord.com/api/webhooks/123456789012345678/secret",
+            EventTypes = [],
+        };
+        var destination = CreateDestination(provider, sender.BuildConfiguration(request, null));
+        destination.Name = "target";
+
+        var sent = await sender.SendAsync(
+            destination,
+            new NotificationEvent(Guid.NewGuid(), "sync_failed", "message"),
+            CancellationToken.None
+        );
+
+        sent.Should().BeFalse();
+        handler.Attempts.Should().Be(1);
+        var log = logs.Should().ContainSingle().Which;
+        log.Level.Should().Be(LogLevel.Warning);
+        var message = log.Message;
+        message.Should().Contain("target").And.NotContain("secret").And.NotContain("example.test");
+        if (throws)
+        {
+            message.Should().Contain("HttpRequestException").And.Contain("Network");
+            message.Should().MatchRegex(@"\[target, HttpRequestException, Network, \d+\]");
+        }
+        else
+        {
+            message.Should().MatchRegex(@"\[target, 500, \d+\]");
+        }
+    }
+
+    private static NotificationDestination CreateDestination(
+        string provider,
+        string configuration
+    ) =>
         new()
         {
             ID = Guid.NewGuid(),
@@ -212,5 +304,40 @@ public class NotificationNativeProviderTests
             Body = await request.Content!.ReadAsStringAsync(cancellationToken);
             return new HttpResponseMessage(HttpStatusCode.OK);
         }
+    }
+
+    private sealed class FailureHandler(bool throws) : HttpMessageHandler
+    {
+        public int Attempts { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken
+        )
+        {
+            Attempts++;
+            return throws
+                ? Task.FromException<HttpResponseMessage>(
+                    new HttpRequestException("https://example.test/secret")
+                )
+                : Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError));
+        }
+    }
+
+    private sealed class RecordingLogger<T>(List<(LogLevel Level, string Message)> logs)
+        : ILogger<T>
+    {
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter
+        ) => logs.Add((logLevel, formatter(state, exception)));
     }
 }

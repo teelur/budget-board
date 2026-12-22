@@ -24,7 +24,7 @@ public sealed class NotificationDispatcher(
     private readonly IReadOnlyDictionary<string, INotificationDestinationProvider> providerMap =
         providers.ToDictionary(provider => provider.Provider, StringComparer.Ordinal);
 
-    public async Task<bool> HasEnabledDestinationAsync(Guid userId, string eventType) =>
+    public async Task<bool> HasEnabledDeliveryAsync(Guid userId, string eventType) =>
         (await GetEnabledEventTypesAsync(userId, [eventType])).Contains(eventType);
 
     public async Task<IReadOnlySet<string>> GetEnabledEventTypesAsync(
@@ -41,17 +41,11 @@ public sealed class NotificationDispatcher(
         var destinations = await context.NotificationDestinations.AsNoTracking()
             .Where(destination => destination.UserID == userId && destination.Enabled)
             .ToListAsync();
-        var disabledInboxEvents = await context
-            .DisabledInboxEvents.AsNoTracking()
-            .Where(preference => preference.UserID == userId)
-            .Select(preference => preference.EventType)
-            .ToListAsync();
-        var enabledEventTypes = requestedEventTypes
-            .Where(eventType =>
-                NotificationEventTypes.All.Contains(eventType)
-                && !disabledInboxEvents.Contains(eventType)
-            )
-            .ToHashSet(StringComparer.Ordinal);
+        var enabledEventTypes = (await InboxNotificationEligibility.GetEnabledEventTypesAsync(
+            context,
+            userId,
+            requestedEventTypes
+        )).ToHashSet(StringComparer.Ordinal);
         foreach (var destination in destinations)
         {
             foreach (var subscribedEventType in GetSubscribedEventTypes(destination))

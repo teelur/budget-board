@@ -47,7 +47,7 @@ public sealed class NotificationActivityService(
         var hasBudgetWarningDestination = enabledEventTypes.Contains(
             NotificationEventTypes.BudgetWarning
         );
-        var hasTransactionActivityDestination = TransactionActivityEventTypes.Any(
+        var hasTransactionActivityDelivery = TransactionActivityEventTypes.Any(
             enabledEventTypes.Contains
         );
         var budgetSnapshots = new Dictionary<DateOnly, BudgetSnapshot>();
@@ -75,7 +75,7 @@ public sealed class NotificationActivityService(
             budgetSnapshots,
             currentBatch,
             hasBudgetWarningDestination,
-            hasTransactionActivityDestination
+            hasTransactionActivityDelivery
         );
         currentBatch = batch;
         return new ActivityScope(this, batch, isOwner: true);
@@ -112,7 +112,7 @@ public sealed class NotificationActivityService(
     {
         if (currentBatch?.UserId == userId)
         {
-            if (currentBatch.HasTransactionActivityDestination)
+            if (currentBatch.HasTransactionActivityDelivery)
             {
                 currentBatch.Transactions.TryAdd(transaction.ID, transaction);
             }
@@ -164,7 +164,7 @@ public sealed class NotificationActivityService(
                 }
             }
 
-            if (batch.HasTransactionActivityDestination)
+            if (batch.HasTransactionActivityDelivery)
             {
                 try
                 {
@@ -567,14 +567,14 @@ public sealed class NotificationActivityService(
         Dictionary<DateOnly, BudgetSnapshot> budgetSnapshots,
         ActivityBatch? previous,
         bool hasBudgetWarningDestination,
-        bool hasTransactionActivityDestination
+        bool hasTransactionActivityDelivery
     )
     {
         public Guid UserId { get; } = userId;
         public Dictionary<DateOnly, BudgetSnapshot> BudgetSnapshots { get; } = budgetSnapshots;
         public ActivityBatch? Previous { get; } = previous;
         public bool HasBudgetWarningDestination { get; } = hasBudgetWarningDestination;
-        public bool HasTransactionActivityDestination { get; } = hasTransactionActivityDestination;
+        public bool HasTransactionActivityDelivery { get; } = hasTransactionActivityDelivery;
         public Dictionary<Guid, Transaction> Transactions { get; } = [];
         public bool IsCompleted { get; set; }
     }

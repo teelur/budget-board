@@ -104,13 +104,14 @@ public sealed class InboxNotificationService(
         CancellationToken cancellationToken
     )
     {
-        var disabled = await context
-            .DisabledInboxEvents.AsNoTracking()
-            .Where(preference => preference.UserID == userId)
-            .Select(preference => preference.EventType)
-            .ToListAsync(cancellationToken);
+        var enabled = await InboxNotificationEligibility.GetEnabledEventTypesAsync(
+            context,
+            userId,
+            NotificationEventTypes.All.ToArray(),
+            cancellationToken
+        );
         return new InboxPreferencesResponse(
-            NotificationEventTypes.All.Except(disabled, StringComparer.Ordinal).ToArray()
+            NotificationEventTypes.All.Where(enabled.Contains).ToArray()
         );
     }
 

@@ -1,5 +1,3 @@
-using System.Diagnostics;
-using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -50,7 +48,8 @@ public sealed class NotificationDiscordSender(
 
     public NotificationProviderConfigurationDetails ReadConfiguration(string configuration)
     {
-        var discordConfiguration = JsonSerializer.Deserialize<DiscordConfiguration>(configuration)
+        var discordConfiguration =
+            JsonSerializer.Deserialize<DiscordConfiguration>(configuration)
             ?? throw new InvalidOperationException(
                 responseLocalizer["NotificationInvalidConfiguration"].Value
             );
@@ -59,103 +58,68 @@ public sealed class NotificationDiscordSender(
         );
     }
 
-    public async Task<bool> SendAsync(
+    public Task<bool> SendAsync(
         NotificationDestination destination,
         NotificationEvent notification,
         CancellationToken cancellationToken
-    )
-    {
-        var startedAt = Stopwatch.GetTimestamp();
-        try
-        {
-            var configuration = JsonSerializer.Deserialize<DiscordConfiguration>(
-                destination.Configuration
-            )
-                ?? throw new InvalidOperationException(
-                    responseLocalizer["NotificationInvalidConfiguration"].Value
-                );
-            if (!IsValidWebhookUrl(configuration.WebhookUrl))
+    ) =>
+        NotificationHttpDelivery.SendAsync(
+            httpClientFactory,
+            ClientName,
+            destination.Name,
+            request =>
             {
-                throw new InvalidOperationException(
-                    responseLocalizer["NotificationDiscordWebhookUrlInvalid"].Value
+                var configuration =
+                    JsonSerializer.Deserialize<DiscordConfiguration>(destination.Configuration)
+                    ?? throw new InvalidOperationException(
+                        responseLocalizer["NotificationInvalidConfiguration"].Value
+                    );
+                if (!IsValidWebhookUrl(configuration.WebhookUrl))
+                {
+                    throw new InvalidOperationException(
+                        responseLocalizer["NotificationDiscordWebhookUrlInvalid"].Value
+                    );
+                }
+
+                var financialDetails = NotificationMessageFormatter.GetFinancialDetails(
+                    notification,
+                    destination.IncludeFinancialDetails,
+                    MaxDetailsLength
                 );
-            }
-
-            var financialDetails = NotificationMessageFormatter.GetFinancialDetails(
-                notification,
-                destination.IncludeFinancialDetails,
-                MaxDetailsLength
-            );
-            var payload = new DiscordWebhookPayload(
-                [
-                    new DiscordEmbed(
-                        NotificationMessageFormatter.Truncate(
-                            NotificationMessageFormatter.GetTitle(messageLocalizer),
-                            256
+                var payload = new DiscordWebhookPayload(
+                    [
+                        new DiscordEmbed(
+                            NotificationMessageFormatter.Truncate(
+                                NotificationMessageFormatter.GetTitle(messageLocalizer),
+                                256
+                            ),
+                            NotificationMessageFormatter.Truncate(
+                                notification.Message,
+                                MaxDescriptionLength
+                            ),
+                            financialDetails is null
+                                ? []
+                                : [new DiscordEmbedField("Details", financialDetails)]
                         ),
-                        NotificationMessageFormatter.Truncate(
-                            notification.Message,
-                            MaxDescriptionLength
-                        ),
-                        financialDetails is null
-                            ? []
-                            : [new DiscordEmbedField("Details", financialDetails)]
-                    ),
-                ],
-                new DiscordAllowedMentions([])
-            );
+                    ],
+                    new DiscordAllowedMentions([])
+                );
 
-            using var request = new HttpRequestMessage(
-                HttpMethod.Post,
-                new UriBuilder(configuration.WebhookUrl) { Query = "wait=true" }.Uri
-            )
-            {
-                Content = new StringContent(
+                request.Method = HttpMethod.Post;
+                request.RequestUri = new UriBuilder(configuration.WebhookUrl)
+                {
+                    Query = "wait=true",
+                }.Uri;
+                request.Content = new StringContent(
                     JsonSerializer.Serialize(payload),
                     Encoding.UTF8,
                     "application/json"
-                ),
-            };
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(
-                cancellationToken
-            );
-            timeout.CancelAfter(TimeSpan.FromSeconds(5));
-            using var response = await httpClientFactory.CreateClient(ClientName).SendAsync(
-                request,
-                HttpCompletionOption.ResponseHeadersRead,
-                timeout.Token
-            );
-            if (!response.IsSuccessStatusCode)
-            {
-                logger.LogWarning(
-                    "{LogMessage}",
-                    logLocalizer[
-                        "NotificationDestinationHttpFailureWithElapsedLog",
-                        destination.Name,
-                        (int)response.StatusCode,
-                        (long)Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds
-                    ]
                 );
-                return false;
-            }
-
-            return true;
-        }
-        catch (Exception exception)
-        {
-            logger.LogWarning(
-                "{LogMessage}",
-                logLocalizer[
-                    "NotificationDestinationSendFailedWithElapsedLog",
-                    destination.Name,
-                    exception.GetType().Name,
-                    GetFailureCategory(exception),
-                    (long)Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds
-                ]
-            );
-            return false;
-        }
-    }
+            },
+            logger,
+            logLocalizer,
+            cancellationToken
+        );
 
     private static bool IsValidWebhookUrl(string? value)
     {
@@ -180,33 +144,6 @@ public sealed class NotificationDiscordSender(
             && ulong.TryParse(path[2], out _)
             && path[3].Length is > 0 and <= 256
             && !path[3].Contains('%');
-    }
-
-    private static SendFailureCategory GetFailureCategory(Exception exception) =>
-        exception switch
-        {
-            OperationCanceledException => SendFailureCategory.TimeoutOrCancellation,
-            HttpRequestException
-            {
-                HttpRequestError: HttpRequestError.NameResolutionError,
-            } => SendFailureCategory.NameResolution,
-            HttpRequestException
-            {
-                HttpRequestError: HttpRequestError.SecureConnectionError,
-            } => SendFailureCategory.SecureConnection,
-            HttpRequestException => SendFailureCategory.Network,
-            JsonException or InvalidOperationException => SendFailureCategory.Configuration,
-            _ => SendFailureCategory.Unexpected,
-        };
-
-    private enum SendFailureCategory
-    {
-        TimeoutOrCancellation,
-        NameResolution,
-        SecureConnection,
-        Network,
-        Configuration,
-        Unexpected,
     }
 
     private sealed record DiscordWebhookPayload(
