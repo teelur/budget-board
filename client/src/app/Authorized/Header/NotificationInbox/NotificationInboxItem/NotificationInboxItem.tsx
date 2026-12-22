@@ -24,7 +24,7 @@ const NotificationInboxItem = ({
 
   return (
     <Box className={classes.item}>
-      <Group justify="space-between" wrap="nowrap">
+      <Group justify="space-between" gap="0.25rem" wrap="nowrap">
         <button
           type="button"
           className={classes.notification}
@@ -34,7 +34,7 @@ const NotificationInboxItem = ({
             }
           }}
         >
-          <Stack gap={4}>
+          <Stack gap="0.125rem">
             <BodyText tone="primary" size="sm" fw={500}>
               {!item.readAt && (
                 <>
