@@ -644,7 +644,6 @@
   "notification_ntfy_server_url_required": "Saisissez une URL de serveur ntfy.",
   "notification_ntfy_topic": "Sujet ntfy",
   "notification_ntfy_topic_required": "Saisissez un sujet ntfy.",
-  "notification_preferences": "Préférences de notification",
   "notification_provider": "Fournisseur",
   "notification_provider_discord": "Discord",
   "notification_provider_ntfy": "ntfy",
