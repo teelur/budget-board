@@ -127,10 +127,11 @@ public class NotificationDispatcherTests
             .ThrowsAsync(new InvalidOperationException("private details"));
         var dispatcher = CreateDispatcher(helper, factory.Object, writer.Object);
 
-        await dispatcher.DispatchAsync(
+        var delivered = await dispatcher.TryDispatchAsync(
             new NotificationEvent(helper.demoUser.Id, NotificationEventTypes.SyncFailed, "test")
         );
 
+        delivered.Should().BeFalse();
         handler.Attempts.Should().Be(1);
     }
 

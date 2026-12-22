@@ -12,4 +12,6 @@ public interface INotificationDispatcher
     );
 
     Task DispatchAsync(NotificationEvent notification);
+
+    Task<bool> TryDispatchAsync(NotificationEvent notification);
 }

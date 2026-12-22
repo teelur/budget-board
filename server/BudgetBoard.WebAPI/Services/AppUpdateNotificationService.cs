@@ -75,7 +75,7 @@ public sealed class AppUpdateNotificationService(
         if (changed == 0)
             return;
 
-        await dispatcher.DispatchAsync(
+        var delivered = await dispatcher.TryDispatchAsync(
             new NotificationEvent(
                 userId,
                 NotificationEventTypes.AppUpdateAvailable,
@@ -83,6 +83,18 @@ public sealed class AppUpdateNotificationService(
                 Link: update.Url
             )
         );
+        if (!delivered)
+        {
+            await context.Database.ExecuteSqlAsync(
+                $"""
+                DELETE FROM "AppUpdateNotificationState"
+                WHERE "UserID" = {userId}
+                  AND "Channel" = {channel}
+                  AND "LatestVersion" = {version}
+                """,
+                cancellationToken
+            );
+        }
     }
 
     private static bool IsNewer(string channel, string current, string latest)

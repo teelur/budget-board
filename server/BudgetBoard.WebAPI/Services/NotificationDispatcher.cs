@@ -62,6 +62,12 @@ public sealed class NotificationDispatcher(
 
     public async Task DispatchAsync(NotificationEvent notification)
     {
+        await TryDispatchAsync(notification);
+    }
+
+    public async Task<bool> TryDispatchAsync(NotificationEvent notification)
+    {
+        var failed = 0;
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
@@ -69,6 +75,7 @@ public sealed class NotificationDispatcher(
         }
         catch (Exception exception)
         {
+            Interlocked.Exchange(ref failed, 1);
             logger.LogWarning(
                 "In-app notification persistence failed ({ExceptionType})",
                 exception.GetType().Name
@@ -91,11 +98,17 @@ public sealed class NotificationDispatcher(
                     var startedAt = Stopwatch.GetTimestamp();
                     try
                     {
-                        await GetProvider(destination.Provider)
-                            .SendAsync(destination, notification, timeout.Token);
+                        if (
+                            !await GetProvider(destination.Provider)
+                                .SendAsync(destination, notification, timeout.Token)
+                        )
+                        {
+                            Interlocked.Exchange(ref failed, 1);
+                        }
                     }
                     catch (Exception exception)
                     {
+                        Interlocked.Exchange(ref failed, 1);
                         logger.LogWarning(
                             "{LogMessage}",
                             logLocalizer[
@@ -111,11 +124,14 @@ public sealed class NotificationDispatcher(
         }
         catch (Exception exception)
         {
+            Interlocked.Exchange(ref failed, 1);
             logger.LogWarning(
                 "{LogMessage}",
                 logLocalizer["NotificationDispatchFailedLog", exception.GetType().Name]
             );
         }
+
+        return failed == 0;
     }
 
     private async Task<List<NotificationDestination>> GetSubscribedDestinationsAsync(

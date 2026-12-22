@@ -54,7 +54,7 @@ public sealed class AppUpdateNotificationServiceTests
 
         dispatcher.Verify(
             d =>
-                d.DispatchAsync(
+                d.TryDispatchAsync(
                     It.Is<NotificationEvent>(n =>
                         n.UserId == users[0].Id
                         && n.Type == NotificationEventTypes.AppUpdateAvailable
@@ -63,8 +63,47 @@ public sealed class AppUpdateNotificationServiceTests
                 ),
             Times.Once
         );
-        dispatcher.Verify(d => d.DispatchAsync(It.IsAny<NotificationEvent>()), Times.Exactly(3));
+        dispatcher.Verify(d => d.TryDispatchAsync(It.IsAny<NotificationEvent>()), Times.Exactly(3));
         (await context.AppUpdateNotificationStates.CountAsync()).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Check_RetriesWhenDeliveryFails()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var context = new UserDataContext(
+            new DbContextOptionsBuilder<UserDataContext>().UseSqlite(connection).Options
+        );
+        await context.Database.EnsureCreatedAsync();
+        var user = new ApplicationUserFaker().Generate();
+        context.Users.Add(user);
+        await context.SaveChangesAsync();
+
+        var updates = new Mock<IAppUpdateService>();
+        updates
+            .Setup(service => service.GetLatestAsync("stable", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+                new AppUpdateResponse(
+                    "stable",
+                    "v3.1.0",
+                    "https://github.com/teelur/budget-board/releases/tag/v3.1.0"
+                )
+            );
+        var attempts = 0;
+        var dispatcher = EnabledDispatcher();
+        dispatcher
+            .Setup(d => d.TryDispatchAsync(It.IsAny<NotificationEvent>()))
+            .ReturnsAsync(() => ++attempts > 1);
+        var service = CreateService(context, updates.Object, dispatcher.Object);
+
+        await service.CheckAsync(user.Id, "v3.0.0", CancellationToken.None);
+        (await context.AppUpdateNotificationStates.CountAsync()).Should().Be(0);
+
+        await service.CheckAsync(user.Id, "v3.0.0", CancellationToken.None);
+
+        attempts.Should().Be(2);
+        (await context.AppUpdateNotificationStates.CountAsync()).Should().Be(1);
     }
 
     [Fact]
@@ -118,7 +157,7 @@ public sealed class AppUpdateNotificationServiceTests
         await service.CheckAsync(user.Id, "v3.0.0", CancellationToken.None);
         await service.CheckAsync(user.Id, "invalid", CancellationToken.None);
 
-        dispatcher.Verify(d => d.DispatchAsync(It.IsAny<NotificationEvent>()), Times.Never);
+        dispatcher.Verify(d => d.TryDispatchAsync(It.IsAny<NotificationEvent>()), Times.Never);
         (await context.AppUpdateNotificationStates.CountAsync()).Should().Be(0);
     }
 
@@ -149,7 +188,7 @@ public sealed class AppUpdateNotificationServiceTests
 
         await service.CheckAsync(user.Id, "sha-abcdef1", CancellationToken.None);
         await service.CheckAsync(user.Id, "sha-1234567", CancellationToken.None);
-        dispatcher.Verify(d => d.DispatchAsync(It.IsAny<NotificationEvent>()), Times.Once);
+        dispatcher.Verify(d => d.TryDispatchAsync(It.IsAny<NotificationEvent>()), Times.Once);
     }
 
     [Fact]
@@ -259,6 +298,9 @@ public sealed class AppUpdateNotificationServiceTests
                     NotificationEventTypes.AppUpdateAvailable
                 )
             )
+            .ReturnsAsync(true);
+        dispatcher
+            .Setup(d => d.TryDispatchAsync(It.IsAny<NotificationEvent>()))
             .ReturnsAsync(true);
         return dispatcher;
     }
