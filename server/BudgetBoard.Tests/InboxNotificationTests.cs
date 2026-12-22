@@ -33,6 +33,28 @@ public sealed class InboxNotificationTests
     }
 
     [Fact]
+    public async Task Broadcaster_WaitAsyncReturnsFalseForTimeoutOrCancellation()
+    {
+        var broadcaster = new InboxNotificationBroadcaster();
+        var userId = Guid.NewGuid();
+        using var subscription = broadcaster.Subscribe(userId)!;
+
+        (await subscription.WaitAsync(TimeSpan.FromMilliseconds(10), CancellationToken.None))
+            .Should()
+            .BeFalse();
+
+        broadcaster.Publish(userId);
+        (await subscription.WaitAsync(TimeSpan.FromSeconds(1), CancellationToken.None))
+            .Should()
+            .BeTrue();
+
+        using var cancellation = new CancellationTokenSource();
+        var wait = subscription.WaitAsync(TimeSpan.FromSeconds(1), cancellation.Token);
+        cancellation.Cancel();
+        (await wait).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Writer_SavesOnceWithoutProvider_AndHonorsIndependentPreferences()
     {
         var services = new ServiceCollection();

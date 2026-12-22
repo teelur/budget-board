@@ -164,18 +164,17 @@ public sealed class InboxNotificationController(
             var nextHeartbeat = DateTimeOffset.UtcNow.AddSeconds(15);
             while (!cancellationToken.IsCancellationRequested && DateTimeOffset.UtcNow < expiresAt)
             {
-                using var heartbeat = CancellationTokenSource.CreateLinkedTokenSource(
+                var wait = nextHeartbeat - DateTimeOffset.UtcNow;
+                var notified = await subscription.WaitAsync(
+                    wait > TimeSpan.Zero ? wait : TimeSpan.Zero,
                     cancellationToken
                 );
-                var wait = nextHeartbeat - DateTimeOffset.UtcNow;
-                heartbeat.CancelAfter(wait > TimeSpan.Zero ? wait : TimeSpan.Zero);
-                try
+                if (cancellationToken.IsCancellationRequested)
+                    break;
+                if (notified)
                 {
-                    await subscription.WaitAsync(heartbeat.Token);
                     await Response.WriteAsync("event: changed\ndata: 1\n\n", cancellationToken);
                 }
-                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-                { }
 
                 if (DateTimeOffset.UtcNow >= nextHeartbeat)
                 {
