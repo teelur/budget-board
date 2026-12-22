@@ -117,6 +117,60 @@ public class NotificationWebhookSenderTests
     }
 
     [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 1)]
+    public async Task SendAsync_RendersTransactionDetailsAsAJsonArray(
+        bool includeDetails,
+        int expectedCount
+    )
+    {
+        var handler = new CapturingHandler(HttpStatusCode.NoContent);
+        var sender = CreateSender(handler);
+        var userId = Guid.NewGuid();
+        var destination = CreateDestination(
+            userId,
+            includeDetails,
+            "{\"transactions\":{{transaction_details}}}"
+        );
+        var summary = new NotificationTransactionSummary(
+            "USD",
+            2,
+            [
+                new NotificationTransactionItem(
+                    new DateOnly(2026, 12, 22),
+                    "Market \"A\"",
+                    "Food: Groceries",
+                    -42.5m,
+                    "12/22/2026",
+                    "-$42.50"
+                ),
+            ],
+            0
+        );
+
+        await sender.SendAsync(
+            destination,
+            new NotificationEvent(
+                userId,
+                NotificationEventTypes.TransactionsAdded,
+                "1 new transaction was added.",
+                "private details",
+                summary
+            ),
+            CancellationToken.None
+        );
+
+        using var payload = JsonDocument.Parse(handler.Body!);
+        var transactions = payload.RootElement.GetProperty("transactions");
+        transactions.GetArrayLength().Should().Be(expectedCount);
+        if (includeDetails)
+        {
+            transactions[0].GetProperty("merchant").GetString().Should().Be("Market \"A\"");
+            transactions[0].GetProperty("amount").GetDecimal().Should().Be(-42.5m);
+        }
+    }
+
+    [Theory]
     [InlineData(false, "Account sync completed with errors.")]
     [InlineData(true, "Account sync completed with errors.\n\nSimpleFIN: Invalid access token.")]
     public async Task SendAsync_DefaultStyleSyncMessageIncludesErrorsOnlyWhenOptedIn(

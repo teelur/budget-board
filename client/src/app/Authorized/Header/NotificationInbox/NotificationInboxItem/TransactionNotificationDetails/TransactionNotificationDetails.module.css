@@ -1,0 +1,31 @@
+.container {
+  width: 100%;
+  margin-block-start: 0.15rem;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.identity {
+  flex: 1;
+  min-width: 0;
+}
+
+.separator {
+  flex: none;
+  width: 0.2rem;
+  height: 0.2rem;
+  border-radius: 50%;
+  background: var(--bbui-color-text-secondary);
+}
+
+.amount {
+  flex: none;
+  text-align: end;
+}

@@ -111,6 +111,21 @@ public sealed class OutboundTargetAllowlist
     public bool AllowsPublicDestination(string host, IPAddress address) =>
         PublicNetworkHttpHandler.IsPublicAddress(address) && Allows(host, address);
 
+    /// <summary>
+    /// Returns true for notification destinations that may be connected to. Public destinations are allowed by
+    /// default; internal destinations require an explicit allowlist entry. Sanity-blocked and special-purpose
+    /// addresses are always rejected.
+    /// </summary>
+    public bool AllowsNotificationDestination(string host, IPAddress address)
+    {
+        if (PublicNetworkHttpHandler.IsPublicAddress(address))
+        {
+            return true;
+        }
+
+        return PublicNetworkHttpHandler.IsInternalAddress(address) && Allows(host, address);
+    }
+
 
     public override string ToString()
     {

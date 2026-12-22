@@ -45,7 +45,7 @@ public sealed class RecurringReminderNotificationService(
             }
 
             if (
-                !await notificationDispatcher.HasEnabledDestinationAsync(
+                !await notificationDispatcher.HasEnabledDeliveryAsync(
                     userId,
                     NotificationEventTypes.RecurringReminder
                 )

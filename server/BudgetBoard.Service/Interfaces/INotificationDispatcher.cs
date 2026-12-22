@@ -4,7 +4,7 @@ namespace BudgetBoard.Service.Interfaces;
 
 public interface INotificationDispatcher
 {
-    Task<bool> HasEnabledDestinationAsync(Guid userId, string eventType);
+    Task<bool> HasEnabledDeliveryAsync(Guid userId, string eventType);
 
     Task<IReadOnlySet<string>> GetEnabledEventTypesAsync(
         Guid userId,
@@ -12,4 +12,6 @@ public interface INotificationDispatcher
     );
 
     Task DispatchAsync(NotificationEvent notification);
+
+    Task<bool> TryDispatchAsync(NotificationEvent notification);
 }

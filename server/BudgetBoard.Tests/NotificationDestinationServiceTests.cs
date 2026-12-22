@@ -42,6 +42,11 @@ public class NotificationDestinationServiceTests
         storedConfiguration.RootElement.GetProperty("Headers")
             .GetProperty("Authorization").GetString().Should().Be("Bearer secret");
         JsonSerializer.Serialize(created).Should().NotContain("secret");
+        var details = await service.ReadAsync(userId, created.Id, CancellationToken.None);
+        JsonSerializer.Serialize(details).Should().NotContain("secret");
+        details!.Headers!.Values.Should().OnlyContain(value =>
+            value == NotificationSecretMask.Masked
+        );
         (await service.ReadAsync(otherUserId, CancellationToken.None)).Should().BeEmpty();
         (await service.ReadAsync(otherUserId, created.Id, CancellationToken.None)).Should().BeNull();
         (await service.UpdateAsync(otherUserId, created.Id, request, CancellationToken.None)).Should().BeNull();
@@ -102,7 +107,7 @@ public class NotificationDestinationServiceTests
         var details = await service.ReadAsync(userId, created.Id, CancellationToken.None);
         details!.NtfyServerUrl.Should().Be("https://ntfy.example");
         details.NtfyTopic.Should().Be("budget-board");
-        details.NtfyAccessToken.Should().Be("secret");
+        details.NtfyAccessToken.Should().Be(NotificationSecretMask.Masked);
 
         var update = () =>
             service.UpdateAsync(
@@ -121,6 +126,22 @@ public class NotificationDestinationServiceTests
         await update.Should().ThrowAsync<ArgumentException>();
         (await helper.UserDataContext.NotificationDestinations.SingleAsync())
             .Provider.Should().Be(NotificationDestinationProviders.Ntfy);
+        await service.UpdateAsync(
+            userId,
+            created.Id,
+            new NotificationDestinationRequest
+            {
+                Name = "ntfy",
+                Provider = NotificationDestinationProviders.Ntfy,
+                NtfyServerUrl = "https://ntfy.example",
+                NtfyTopic = "budget-board",
+                NtfyAccessToken = NotificationSecretMask.Masked,
+                EventTypes = [NotificationEventTypes.SyncFailed],
+            },
+            CancellationToken.None
+        );
+        (await helper.UserDataContext.NotificationDestinations.SingleAsync())
+            .Configuration.Should().Contain("\"secret\"");
     }
 
     [Fact]
@@ -255,8 +276,8 @@ public class NotificationDestinationServiceTests
         var summaries = await service.ReadAsync(userId, CancellationToken.None);
 
         details.Should().NotBeNull();
-        details!.Url.Should().Be("https://example.test/secret");
-        details.Headers.Should().ContainKey("Authorization").WhoseValue.Should().Be("Bearer secret");
+        details!.Url.Should().Be(NotificationSecretMask.Masked);
+        details.Headers.Should().ContainKey("Authorization").WhoseValue.Should().Be(NotificationSecretMask.Masked);
         details.ContentType.Should().Be("text/plain");
         details.BodyTemplate.Should().Be("{{message}}");
         JsonSerializer.Serialize(summaries).Should().NotContain("secret");

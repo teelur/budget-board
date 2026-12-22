@@ -14,3 +14,6 @@ public static class AppUpdateChannels
 
 /// <summary>Latest update metadata for one application build channel.</summary>
 public sealed record AppUpdateResponse(string Channel, string LatestVersion, string Url);
+
+/// <summary>Build version of the client requesting an update notification check.</summary>
+public sealed record AppUpdateNotificationRequest(string? CurrentVersion);

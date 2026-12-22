@@ -4,9 +4,9 @@ using BudgetBoard.Database.Models;
 using BudgetBoard.Service.Models;
 using BudgetBoard.Service.Resources;
 using BudgetBoard.WebAPI.Models;
+using BudgetBoard.WebAPI.Resources;
 using BudgetBoard.WebAPI.Services;
 using FluentAssertions;
-using BudgetBoard.WebAPI.Resources;
 using Microsoft.Extensions.Logging;
 using Moq;
 
@@ -15,22 +15,146 @@ namespace BudgetBoard.IntegrationTests;
 public class NotificationDispatcherTests
 {
     [Fact]
+    public async Task GetEnabledEventTypesAsync_CombinesInboxPreferencesAndExternalSubscriptions()
+    {
+        var helper = new TestHelper();
+        var userId = helper.demoUser.Id;
+        helper.UserDataContext.DisabledInboxEvents.AddRange(
+            new DisabledInboxEvent
+            {
+                UserID = userId,
+                EventType = NotificationEventTypes.SyncFailed,
+            },
+            new DisabledInboxEvent
+            {
+                UserID = userId,
+                EventType = NotificationEventTypes.ImportFailed,
+            }
+        );
+        helper.UserDataContext.NotificationDestinations.Add(
+            new NotificationDestination
+            {
+                UserID = userId,
+                Name = "external",
+                Configuration = "{}",
+                EventTypes = "[\"sync_failed\"]",
+            }
+        );
+        await helper.UserDataContext.SaveChangesAsync();
+        var dispatcher = CreateDispatcher(helper, Mock.Of<IHttpClientFactory>());
+
+        var enabled = await dispatcher.GetEnabledEventTypesAsync(
+            userId,
+            [
+                NotificationEventTypes.SyncFailed,
+                NotificationEventTypes.ImportFailed,
+                NotificationEventTypes.GoalReached,
+                "unknown",
+            ]
+        );
+
+        enabled
+            .Should()
+            .BeEquivalentTo(
+                [NotificationEventTypes.SyncFailed, NotificationEventTypes.GoalReached]
+            );
+        (
+            await dispatcher.GetEnabledEventTypesAsync(
+                Guid.NewGuid(),
+                [NotificationEventTypes.ImportFailed, "unknown"]
+            )
+        )
+            .Should()
+            .BeEquivalentTo([NotificationEventTypes.ImportFailed]);
+
+        var preferences = new InboxNotificationService(
+            helper.UserDataContext,
+            new InboxNotificationBroadcaster()
+        );
+        await preferences.SetPreferencesAsync(
+            userId,
+            [NotificationEventTypes.ImportFailed],
+            CancellationToken.None
+        );
+        (
+            await dispatcher.GetEnabledEventTypesAsync(
+                userId,
+                [
+                    NotificationEventTypes.SyncFailed,
+                    NotificationEventTypes.ImportFailed,
+                    NotificationEventTypes.GoalReached,
+                ]
+            )
+        )
+            .Should()
+            .BeEquivalentTo(
+                [NotificationEventTypes.SyncFailed, NotificationEventTypes.ImportFailed]
+            );
+    }
+
+    [Fact]
+    public async Task DispatchAsync_WhenInboxStorageFails_StillSendsToExternalDestinations()
+    {
+        var helper = new TestHelper();
+        var handler = new CountingHandler();
+        var factory = new Mock<IHttpClientFactory>();
+        factory
+            .Setup(item => item.CreateClient(NotificationWebhookSender.ClientName))
+            .Returns(new HttpClient(handler));
+        helper.UserDataContext.NotificationDestinations.Add(
+            new NotificationDestination
+            {
+                UserID = helper.demoUser.Id,
+                Name = "webhook",
+                Configuration = JsonSerializer.Serialize(
+                    new
+                    {
+                        Url = "https://example.test/",
+                        Headers = new Dictionary<string, string>(),
+                        ContentType = "application/json",
+                        BodyTemplate = "{\"content\":\"{{message}}\"}",
+                    }
+                ),
+                EventTypes = "[\"sync_failed\"]",
+            }
+        );
+        await helper.UserDataContext.SaveChangesAsync();
+        var writer = new Mock<IInboxNotificationWriter>();
+        writer
+            .Setup(item =>
+                item.WriteAsync(It.IsAny<NotificationEvent>(), It.IsAny<CancellationToken>())
+            )
+            .ThrowsAsync(new InvalidOperationException("private details"));
+        var dispatcher = CreateDispatcher(helper, factory.Object, writer.Object);
+
+        var delivered = await dispatcher.TryDispatchAsync(
+            new NotificationEvent(helper.demoUser.Id, NotificationEventTypes.SyncFailed, "test")
+        );
+
+        delivered.Should().BeFalse();
+        handler.Attempts.Should().Be(1);
+    }
+
+    [Fact]
     public async Task DispatchAsync_AttemptsOnlySubscribedDestinationsAndIsolatesFailures()
     {
         var helper = new TestHelper();
         var userId = helper.demoUser.Id;
         var handler = new CountingHandler();
         var factory = new Mock<IHttpClientFactory>();
-        factory.Setup(f => f.CreateClient(NotificationWebhookSender.ClientName))
+        factory
+            .Setup(f => f.CreateClient(NotificationWebhookSender.ClientName))
             .Returns(new HttpClient(handler));
         var dispatcher = CreateDispatcher(helper, factory.Object);
-        var config = JsonSerializer.Serialize(new
-        {
-            Url = "https://example.test/",
-            Headers = new Dictionary<string, string>(),
-            ContentType = "application/json",
-            BodyTemplate = "{\"content\":\"{{message}}\"}",
-        });
+        var config = JsonSerializer.Serialize(
+            new
+            {
+                Url = "https://example.test/",
+                Headers = new Dictionary<string, string>(),
+                ContentType = "application/json",
+                BodyTemplate = "{\"content\":\"{{message}}\"}",
+            }
+        );
         helper.UserDataContext.NotificationDestinations.AddRange(
             new NotificationDestination
             {
@@ -71,16 +195,11 @@ public class NotificationDispatcherTests
         );
         await helper.UserDataContext.SaveChangesAsync();
 
-        (await dispatcher.HasEnabledDestinationAsync(userId, "sync_failed")).Should().BeTrue();
-        (
-            await dispatcher.HasEnabledDestinationAsync(userId, "recurring_reminder")
-        ).Should().BeFalse();
-        (
-            await dispatcher.HasEnabledDestinationAsync(
-                userId,
-                NotificationEventTypes.BackupFailed
-            )
-        ).Should().BeTrue();
+        (await dispatcher.HasEnabledDeliveryAsync(userId, "sync_failed")).Should().BeTrue();
+        (await dispatcher.HasEnabledDeliveryAsync(userId, "recurring_reminder")).Should().BeTrue();
+        (await dispatcher.HasEnabledDeliveryAsync(userId, NotificationEventTypes.BackupFailed))
+            .Should()
+            .BeTrue();
         (
             await dispatcher.GetEnabledEventTypesAsync(
                 userId,
@@ -90,7 +209,15 @@ public class NotificationDispatcherTests
                     NotificationEventTypes.BackupFailed,
                 ]
             )
-        ).Should().BeEquivalentTo(["sync_failed", NotificationEventTypes.BackupFailed]);
+        )
+            .Should()
+            .BeEquivalentTo(
+                [
+                    "sync_failed",
+                    NotificationEventTypes.BudgetWarning,
+                    NotificationEventTypes.BackupFailed,
+                ]
+            );
 
         await dispatcher.DispatchAsync(new NotificationEvent(userId, "sync_failed", "test"));
         await dispatcher.DispatchAsync(
@@ -108,9 +235,11 @@ public class NotificationDispatcherTests
         var ntfyHandler = new CountingHandler();
         var discordHandler = new CountingHandler();
         var factory = new Mock<IHttpClientFactory>();
-        factory.Setup(clientFactory => clientFactory.CreateClient(NotificationNtfySender.ClientName))
+        factory
+            .Setup(clientFactory => clientFactory.CreateClient(NotificationNtfySender.ClientName))
             .Returns(new HttpClient(ntfyHandler));
-        factory.Setup(clientFactory =>
+        factory
+            .Setup(clientFactory =>
                 clientFactory.CreateClient(NotificationDiscordSender.ClientName)
             )
             .Returns(new HttpClient(discordHandler));
@@ -183,24 +312,29 @@ public class NotificationDispatcherTests
         var userId = helper.demoUser.Id;
         var handler = new ConcurrentCountingHandler();
         var factory = new Mock<IHttpClientFactory>();
-        factory.Setup(f => f.CreateClient(NotificationWebhookSender.ClientName))
+        factory
+            .Setup(f => f.CreateClient(NotificationWebhookSender.ClientName))
             .Returns(new HttpClient(handler));
         var dispatcher = CreateDispatcher(helper, factory.Object);
-        var config = JsonSerializer.Serialize(new
-        {
-            Url = "https://example.test/",
-            Headers = new Dictionary<string, string>(),
-            ContentType = "application/json",
-            BodyTemplate = "{\"content\":\"{{message}}\"}",
-        });
-        helper.UserDataContext.NotificationDestinations.AddRange(
-            Enumerable.Range(0, 9).Select(index => new NotificationDestination
+        var config = JsonSerializer.Serialize(
+            new
             {
-                UserID = userId,
-                Name = $"destination-{index}",
-                Configuration = config,
-                EventTypes = "[\"sync_failed\"]",
-            })
+                Url = "https://example.test/",
+                Headers = new Dictionary<string, string>(),
+                ContentType = "application/json",
+                BodyTemplate = "{\"content\":\"{{message}}\"}",
+            }
+        );
+        helper.UserDataContext.NotificationDestinations.AddRange(
+            Enumerable
+                .Range(0, 9)
+                .Select(index => new NotificationDestination
+                {
+                    UserID = userId,
+                    Name = $"destination-{index}",
+                    Configuration = config,
+                    EventTypes = "[\"sync_failed\"]",
+                })
         );
         await helper.UserDataContext.SaveChangesAsync();
 
@@ -217,24 +351,29 @@ public class NotificationDispatcherTests
         var userId = helper.demoUser.Id;
         var handler = new HangingCountingHandler();
         var factory = new Mock<IHttpClientFactory>();
-        factory.Setup(f => f.CreateClient(NotificationWebhookSender.ClientName))
+        factory
+            .Setup(f => f.CreateClient(NotificationWebhookSender.ClientName))
             .Returns(new HttpClient(handler));
         var dispatcher = CreateDispatcher(helper, factory.Object);
-        var config = JsonSerializer.Serialize(new
-        {
-            Url = "https://example.test/",
-            Headers = new Dictionary<string, string>(),
-            ContentType = "application/json",
-            BodyTemplate = "{\"content\":\"{{message}}\"}",
-        });
-        helper.UserDataContext.NotificationDestinations.AddRange(
-            Enumerable.Range(0, 10).Select(index => new NotificationDestination
+        var config = JsonSerializer.Serialize(
+            new
             {
-                UserID = userId,
-                Name = $"destination-{index}",
-                Configuration = config,
-                EventTypes = "[\"sync_failed\"]",
-            })
+                Url = "https://example.test/",
+                Headers = new Dictionary<string, string>(),
+                ContentType = "application/json",
+                BodyTemplate = "{\"content\":\"{{message}}\"}",
+            }
+        );
+        helper.UserDataContext.NotificationDestinations.AddRange(
+            Enumerable
+                .Range(0, 10)
+                .Select(index => new NotificationDestination
+                {
+                    UserID = userId,
+                    Name = $"destination-{index}",
+                    Configuration = config,
+                    EventTypes = "[\"sync_failed\"]",
+                })
         );
         await helper.UserDataContext.SaveChangesAsync();
 
@@ -248,7 +387,8 @@ public class NotificationDispatcherTests
 
     private static NotificationDispatcher CreateDispatcher(
         TestHelper helper,
-        IHttpClientFactory factory
+        IHttpClientFactory factory,
+        IInboxNotificationWriter? inboxWriter = null
     )
     {
         var apiLogLocalizer = TestHelper.CreateMockLocalizer<ApiLogStrings>();
@@ -277,6 +417,7 @@ public class NotificationDispatcherTests
                     TestHelper.CreateMockLocalizer<ResponseStrings>()
                 ),
             ],
+            inboxWriter ?? Mock.Of<IInboxNotificationWriter>(),
             apiLogLocalizer,
             apiResponseLocalizer,
             Mock.Of<ILogger<NotificationDispatcher>>()
@@ -295,7 +436,6 @@ public class NotificationDispatcherTests
             Attempts++;
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
         }
-
     }
 
     private sealed class HangingCountingHandler : HttpMessageHandler
@@ -344,10 +484,7 @@ public class NotificationDispatcherTests
             var activeRequests = Interlocked.Increment(ref _activeRequests);
             lock (_gate)
             {
-                _maximumConcurrentRequests = Math.Max(
-                    _maximumConcurrentRequests,
-                    activeRequests
-                );
+                _maximumConcurrentRequests = Math.Max(_maximumConcurrentRequests, activeRequests);
             }
 
             try

@@ -13,6 +13,7 @@ namespace BudgetBoard.WebAPI.Services;
 public sealed class NotificationDispatcher(
     UserDataContext context,
     IEnumerable<INotificationDestinationProvider> providers,
+    IInboxNotificationWriter inboxWriter,
     IStringLocalizer<ApiLogStrings> logLocalizer,
     IStringLocalizer<ApiResponseStrings> responseLocalizer,
     ILogger<NotificationDispatcher> logger
@@ -23,7 +24,7 @@ public sealed class NotificationDispatcher(
     private readonly IReadOnlyDictionary<string, INotificationDestinationProvider> providerMap =
         providers.ToDictionary(provider => provider.Provider, StringComparer.Ordinal);
 
-    public async Task<bool> HasEnabledDestinationAsync(Guid userId, string eventType) =>
+    public async Task<bool> HasEnabledDeliveryAsync(Guid userId, string eventType) =>
         (await GetEnabledEventTypesAsync(userId, [eventType])).Contains(eventType);
 
     public async Task<IReadOnlySet<string>> GetEnabledEventTypesAsync(
@@ -40,7 +41,11 @@ public sealed class NotificationDispatcher(
         var destinations = await context.NotificationDestinations.AsNoTracking()
             .Where(destination => destination.UserID == userId && destination.Enabled)
             .ToListAsync();
-        var enabledEventTypes = new HashSet<string>(StringComparer.Ordinal);
+        var enabledEventTypes = (await InboxNotificationEligibility.GetEnabledEventTypesAsync(
+            context,
+            userId,
+            requestedEventTypes
+        )).ToHashSet(StringComparer.Ordinal);
         foreach (var destination in destinations)
         {
             foreach (var subscribedEventType in GetSubscribedEventTypes(destination))
@@ -57,6 +62,26 @@ public sealed class NotificationDispatcher(
 
     public async Task DispatchAsync(NotificationEvent notification)
     {
+        await TryDispatchAsync(notification);
+    }
+
+    public async Task<bool> TryDispatchAsync(NotificationEvent notification)
+    {
+        var failed = 0;
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            await inboxWriter.WriteAsync(notification, timeout.Token);
+        }
+        catch (Exception exception)
+        {
+            Interlocked.Exchange(ref failed, 1);
+            logger.LogWarning(
+                "In-app notification persistence failed ({ExceptionType})",
+                exception.GetType().Name
+            );
+        }
+
         try
         {
             var destinations = await GetSubscribedDestinationsAsync(
@@ -73,11 +98,17 @@ public sealed class NotificationDispatcher(
                     var startedAt = Stopwatch.GetTimestamp();
                     try
                     {
-                        await GetProvider(destination.Provider)
-                            .SendAsync(destination, notification, timeout.Token);
+                        if (
+                            !await GetProvider(destination.Provider)
+                                .SendAsync(destination, notification, timeout.Token)
+                        )
+                        {
+                            Interlocked.Exchange(ref failed, 1);
+                        }
                     }
                     catch (Exception exception)
                     {
+                        Interlocked.Exchange(ref failed, 1);
                         logger.LogWarning(
                             "{LogMessage}",
                             logLocalizer[
@@ -93,11 +124,14 @@ public sealed class NotificationDispatcher(
         }
         catch (Exception exception)
         {
+            Interlocked.Exchange(ref failed, 1);
             logger.LogWarning(
                 "{LogMessage}",
                 logLocalizer["NotificationDispatchFailedLog", exception.GetType().Name]
             );
         }
+
+        return failed == 0;
     }
 
     private async Task<List<NotificationDestination>> GetSubscribedDestinationsAsync(
