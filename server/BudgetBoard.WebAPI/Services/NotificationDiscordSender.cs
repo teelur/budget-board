@@ -35,7 +35,10 @@ public sealed class NotificationDiscordSender(
                 ?? throw new InvalidOperationException(
                     responseLocalizer["NotificationInvalidConfiguration"].Value
                 );
-        var webhookUrl = request.DiscordWebhookUrl ?? previous?.WebhookUrl;
+        var webhookUrl =
+            request.DiscordWebhookUrl == NotificationSecretMask.Masked
+                ? previous?.WebhookUrl
+                : request.DiscordWebhookUrl ?? previous?.WebhookUrl;
         if (!IsValidWebhookUrl(webhookUrl))
         {
             throw new ArgumentException(
@@ -54,7 +57,7 @@ public sealed class NotificationDiscordSender(
                 responseLocalizer["NotificationInvalidConfiguration"].Value
             );
         return new NotificationProviderConfigurationDetails(
-            DiscordWebhookUrl: discordConfiguration.WebhookUrl
+            DiscordWebhookUrl: NotificationSecretMask.Masked
         );
     }
 

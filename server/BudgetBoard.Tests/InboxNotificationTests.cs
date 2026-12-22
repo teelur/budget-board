@@ -13,6 +13,68 @@ namespace BudgetBoard.IntegrationTests;
 public sealed class InboxNotificationTests
 {
     [Fact]
+    public async Task Writer_PrunesOldAndExcessNotificationsPerUser()
+    {
+        var services = new ServiceCollection();
+        services.AddDbContext<UserDataContext>(options =>
+            options.UseInMemoryDatabase(
+                nameof(Writer_PrunesOldAndExcessNotificationsPerUser)
+            )
+        );
+        await using var provider = services.BuildServiceProvider();
+        var user = new ApplicationUserFaker().Generate();
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<UserDataContext>();
+            await context.Database.EnsureCreatedAsync();
+            context.Users.Add(user);
+            context.InboxNotifications.AddRange(
+                Enumerable.Range(0, InboxNotificationWriter.MaxNotificationsPerUser + 1)
+                    .Select(index => new InboxNotification
+                    {
+                        UserID = user.Id,
+                        Type = NotificationEventTypes.SyncFailed,
+                        Message = index.ToString(),
+                        CreatedAt = DateTimeOffset.UtcNow.AddMinutes(index),
+                    })
+            );
+            context.InboxNotifications.Add(
+                new InboxNotification
+                {
+                    UserID = user.Id,
+                    Type = NotificationEventTypes.SyncFailed,
+                    Message = "expired",
+                    CreatedAt = DateTimeOffset.UtcNow.AddDays(
+                        -InboxNotificationWriter.RetentionDays - 1
+                    ),
+                }
+            );
+            await context.SaveChangesAsync();
+        }
+
+        var broadcaster = new InboxNotificationBroadcaster();
+        var writer = new InboxNotificationWriter(
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            broadcaster
+        );
+        await writer.WriteAsync(
+            new NotificationEvent(
+                user.Id,
+                NotificationEventTypes.SyncFailed,
+                "new"
+            )
+        );
+
+        await using var verification = provider.CreateAsyncScope();
+        var verificationContext = verification.ServiceProvider.GetRequiredService<UserDataContext>();
+        var saved = await verificationContext.InboxNotifications
+            .Where(item => item.UserID == user.Id)
+            .ToListAsync();
+        saved.Count.Should().Be(InboxNotificationWriter.MaxNotificationsPerUser);
+        saved.Should().NotContain(item => item.Message == "expired");
+    }
+
+    [Fact]
     public async Task Broadcaster_SignalsEverySessionForOnlyTheMatchingUser()
     {
         var broadcaster = new InboxNotificationBroadcaster();
@@ -217,6 +279,44 @@ public sealed class InboxNotificationTests
     }
 
     [Fact]
+    public async Task Read_MalformedTransactionSummaryDoesNotBreakThePage()
+    {
+        var services = new ServiceCollection();
+        services.AddDbContext<UserDataContext>(options =>
+            options.UseInMemoryDatabase(nameof(Read_MalformedTransactionSummaryDoesNotBreakThePage))
+        );
+        await using var provider = services.BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<UserDataContext>();
+        var user = new ApplicationUserFaker().Generate();
+        context.Users.Add(user);
+        context.InboxNotifications.Add(
+            new InboxNotification
+            {
+                UserID = user.Id,
+                Type = NotificationEventTypes.TransactionsAdded,
+                Message = "Transactions added",
+                TransactionSummary = "{not valid json",
+            }
+        );
+        await context.SaveChangesAsync();
+
+        var service = new InboxNotificationService(
+            context,
+            new InboxNotificationBroadcaster()
+        );
+        var page = await service.ReadAsync(
+            user.Id,
+            null,
+            null,
+            CancellationToken.None
+        );
+
+        page.Items.Should().ContainSingle();
+        page.Items[0].TransactionSummary.Should().BeNull();
+    }
+
+    [Fact]
     public async Task Preferences_DefaultToAll_AndOnlyChangeTheSpecifiedUser()
     {
         var helper = new TestHelper();
@@ -271,4 +371,54 @@ public sealed class InboxNotificationTests
             .ToQueryString();
         sql.Should().Contain("ORDER BY");
     }
+
+    [Fact]
+    public async Task Pagination_ExecutesWithTiedCreatedAtValues()
+    {
+        var services = new ServiceCollection();
+        services.AddDbContext<UserDataContext>(options =>
+            options.UseInMemoryDatabase(nameof(Pagination_ExecutesWithTiedCreatedAtValues))
+        );
+        await using var provider = services.BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<UserDataContext>();
+        var user = new ApplicationUserFaker().Generate();
+        context.Users.Add(user);
+        var createdAt = DateTimeOffset.UtcNow;
+        context.InboxNotifications.AddRange(
+            Enumerable.Range(0, InboxNotificationService.PageSize + 1)
+                .Select(index => new InboxNotification
+                {
+                    UserID = user.Id,
+                    Type = NotificationEventTypes.SyncFailed,
+                    Message = index.ToString(),
+                    CreatedAt = createdAt,
+                })
+        );
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+
+        var service = new InboxNotificationService(
+            context,
+            new InboxNotificationBroadcaster()
+        );
+        var first = await service.ReadAsync(
+            user.Id,
+            null,
+            null,
+            CancellationToken.None
+        );
+        var last = first.Items[^1];
+        var second = await service.ReadAsync(
+            user.Id,
+            last.CreatedAt,
+            last.Id,
+            CancellationToken.None
+        );
+
+        first.Items.Should().HaveCount(InboxNotificationService.PageSize);
+        first.HasMore.Should().BeTrue();
+        second.Items.Should().ContainSingle();
+    }
+
 }

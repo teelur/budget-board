@@ -61,8 +61,22 @@ public sealed partial class NotificationWebhookSender(
                 ?? throw new InvalidOperationException(
                     responseLocalizer["NotificationInvalidConfiguration"].Value
                 );
-        var url = request.Url ?? previous?.Url;
-        var headers = request.Headers ?? previous?.Headers ?? new Dictionary<string, string>();
+        var url =
+            request.Url == NotificationSecretMask.Masked
+                ? previous?.Url
+                : request.Url ?? previous?.Url;
+        var headers = request.Headers is null
+            ? previous?.Headers ?? new Dictionary<string, string>()
+            : request.Headers.ToDictionary(
+                header =>
+                    header.Key,
+                header =>
+                    header.Value == NotificationSecretMask.Masked
+                        ? previous?.Headers.GetValueOrDefault(header.Key)
+                            ?? header.Value
+                        : header.Value,
+                StringComparer.Ordinal
+            );
         var contentType = request.ContentType ?? previous?.ContentType ?? "application/json";
         var template = request.BodyTemplate ?? previous?.BodyTemplate ?? DefaultBodyTemplate;
         if (!IsValidUrl(url))
@@ -139,8 +153,12 @@ public sealed partial class NotificationWebhookSender(
                 responseLocalizer["NotificationInvalidConfiguration"].Value
             );
         return new NotificationProviderConfigurationDetails(
-            Url: webhookConfiguration.Url,
-            Headers: webhookConfiguration.Headers,
+            Url: NotificationSecretMask.Masked,
+            Headers: webhookConfiguration.Headers.Keys.ToDictionary(
+                key => key,
+                _ => NotificationSecretMask.Masked,
+                StringComparer.Ordinal
+            ),
             ContentType: webhookConfiguration.ContentType,
             BodyTemplate: webhookConfiguration.BodyTemplate
         );

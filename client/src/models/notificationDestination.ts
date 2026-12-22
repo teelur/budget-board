@@ -1,4 +1,5 @@
 export type NotificationDestinationProvider = "webhook" | "ntfy" | "discord";
+export const notificationSecretMask = "********";
 
 export interface INotificationDestinationResponse {
   id: string;

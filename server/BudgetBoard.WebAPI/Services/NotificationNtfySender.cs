@@ -38,6 +38,7 @@ public sealed class NotificationNtfySender(
         var topic = request.NtfyTopic ?? previous?.Topic;
         var accessToken =
             request.NtfyAccessToken is null ? previous?.AccessToken
+            : request.NtfyAccessToken == NotificationSecretMask.Masked ? previous?.AccessToken
             : string.IsNullOrWhiteSpace(request.NtfyAccessToken) ? null
             : request.NtfyAccessToken.Trim();
 
@@ -85,7 +86,9 @@ public sealed class NotificationNtfySender(
         return new NotificationProviderConfigurationDetails(
             NtfyServerUrl: ntfyConfiguration.ServerUrl,
             NtfyTopic: ntfyConfiguration.Topic,
-            NtfyAccessToken: ntfyConfiguration.AccessToken
+            NtfyAccessToken: ntfyConfiguration.AccessToken is null
+                ? null
+                : NotificationSecretMask.Masked
         );
     }
 

@@ -14,6 +14,7 @@ export const useInboxNotificationUpdates = () => {
       : "";
     let source: EventSource | undefined;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let refreshTimer: ReturnType<typeof setInterval> | undefined;
     let retryDelay = 3000;
     let disposed = false;
     const refresh = () => {
@@ -47,11 +48,15 @@ export const useInboxNotificationUpdates = () => {
     };
     connect();
     window.addEventListener("focus", refresh);
+    refreshTimer = setInterval(refresh, 15000);
     return () => {
       disposed = true;
       source?.close();
       if (retryTimer !== undefined) {
         clearTimeout(retryTimer);
+      }
+      if (refreshTimer !== undefined) {
+        clearInterval(refreshTimer);
       }
       window.removeEventListener("focus", refresh);
       queryClient.removeQueries({ queryKey: [inboxNotificationsQueryKey] });

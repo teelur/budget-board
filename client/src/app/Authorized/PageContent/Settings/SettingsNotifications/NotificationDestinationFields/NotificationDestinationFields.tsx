@@ -17,6 +17,7 @@ import type {
   INotificationDestinationRequest,
   NotificationDestinationProvider,
 } from "~/models/notificationDestination";
+import { notificationSecretMask } from "~/models/notificationDestination";
 import { notificationEventTypes } from "~/models/notificationEvent";
 import NotificationProviderFields from "./NotificationProviderFields/NotificationProviderFields";
 
@@ -50,7 +51,16 @@ const NotificationDestinationFields = ({
   });
   const headers = useField<string>({
     initialValue: webhookDestination
-      ? JSON.stringify(webhookDestination.headers, null, 2)
+      ? JSON.stringify(
+          Object.fromEntries(
+            Object.keys(webhookDestination.headers).map((key) => [
+              key,
+              notificationSecretMask,
+            ]),
+          ),
+          null,
+          2,
+        )
       : "",
   });
   const contentType = useField<string>({

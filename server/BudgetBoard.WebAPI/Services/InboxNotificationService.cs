@@ -42,11 +42,7 @@ public sealed class InboxNotificationService(
                 item.Type,
                 item.Message,
                 item.Details,
-                item.TransactionSummary is null
-                    ? null
-                    : JsonSerializer.Deserialize<NotificationTransactionSummary>(
-                        item.TransactionSummary
-                    ),
+                DeserializeTransactionSummary(item.TransactionSummary),
                 item.CreatedAt,
                 item.ReadAt
             ))
@@ -145,5 +141,28 @@ public sealed class InboxNotificationService(
                 .Select(type => new DisabledInboxEvent { UserID = userId, EventType = type })
         );
         await context.SaveChangesAsync(cancellationToken);
+    }
+
+    private static NotificationTransactionSummary? DeserializeTransactionSummary(
+        string? transactionSummary
+    )
+    {
+        if (transactionSummary is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<NotificationTransactionSummary>(transactionSummary);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+        catch (NotSupportedException)
+        {
+            return null;
+        }
     }
 }
