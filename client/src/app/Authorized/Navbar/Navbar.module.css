@@ -53,44 +53,6 @@
   padding-top: 0.375rem;
 }
 
-.updateLink {
-  display: block;
-  width: 100%;
-  padding: 0.5rem;
-  border: 1px solid var(--bbui-color-border);
-  border-radius: 4px;
-  color: var(--bbui-color-text-primary);
-  background-color: color-mix(
-    in srgb,
-    var(--bbui-color-primary) 12%,
-    var(--bbui-color-surface-elevated)
-  );
-  transition:
-    background-color 150ms ease,
-    border-color 150ms ease;
-
-  &:hover {
-    border-color: var(--bbui-color-primary);
-    background-color: var(--bbui-color-surface-hover);
-  }
-
-  &:focus-visible {
-    outline: 2px solid var(--bbui-color-primary);
-    outline-offset: 2px;
-  }
-}
-
-.updateGlyph {
-  flex: 0 0 auto;
-  color: var(--bbui-color-primary);
-  stroke-width: 2.5;
-}
-
-.updateText {
-  min-width: 0;
-  flex: 1;
-}
-
 .versionRow {
   width: 100%;
   min-height: 1rem;

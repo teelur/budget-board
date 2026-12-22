@@ -4,6 +4,7 @@ import classes from "./Header.module.css";
 import { Box, Burger, Group, useComputedColorScheme } from "@mantine/core";
 import PrivacyModeButton from "./PrivacyModeButton/PrivacyModeButton";
 import SyncButton from "./SyncButton/SyncButton";
+import NotificationInbox from "./NotificationInbox/NotificationInbox";
 import { useNavigate } from "react-router";
 import {
   getNavbarBurgerColor,
@@ -44,6 +45,7 @@ const Header = (props: HeaderProps): React.ReactNode => {
         />
         <Box
           onClick={() => navigate("/dashboard")}
+          className={classes.logo}
           style={{ cursor: "pointer", lineHeight: 0 }}
         >
           <BudgetBoardLogo
@@ -53,8 +55,9 @@ const Header = (props: HeaderProps): React.ReactNode => {
         </Box>
       </Group>
       <Group justify="flex-end" flex="0 0 auto" gap="xs" wrap="nowrap">
+        <NotificationInbox />
         <PrivacyModeButton />
-        <SyncButton compact={props.isMobile} />
+        <SyncButton />
       </Group>
     </Group>
   );

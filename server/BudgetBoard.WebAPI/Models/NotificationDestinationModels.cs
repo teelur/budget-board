@@ -3,6 +3,11 @@ using BudgetBoard.Database.Models;
 
 namespace BudgetBoard.WebAPI.Models;
 
+public static class NotificationSecretMask
+{
+    public const string Masked = "********";
+}
+
 /// <summary>Configuration for a notification destination.</summary>
 public sealed record NotificationDestinationRequest
 {

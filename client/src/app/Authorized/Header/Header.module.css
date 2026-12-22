@@ -3,3 +3,13 @@
     background-color: var(--bbui-color-surface-hover);
   }
 }
+
+.logo {
+  min-width: 0;
+  flex-shrink: 1;
+}
+
+.logo img {
+  max-width: 100%;
+  height: auto;
+}

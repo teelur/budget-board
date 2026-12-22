@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -37,16 +36,17 @@ public sealed partial class NotificationWebhookSender(
             ConnectCallback = (context, cancellationToken) =>
                 AddressFilteredConnector.ConnectAsync(
                     context,
-                    (host, address) =>
-                        allowlist.Allows(host, address)
-                        || PublicNetworkHttpHandler.IsInternalAddress(address),
+                    allowlist.AllowsNotificationDestination,
                     serviceResponseLocalizer,
                     cancellationToken
                 ),
         };
 
-    [GeneratedRegex(@"\{\{(event_type|message|financial_details)\}\}")]
+    [GeneratedRegex(@"\{\{(event_type|message|financial_details|transaction_details)\}\}")]
     private static partial Regex PlaceholderRegex();
+
+    private const string DefaultBodyTemplate =
+        "{\"content\":\"{{message}}\",\"details\":\"{{financial_details}}\",\"transactions\":{{transaction_details}}}";
 
     public string BuildConfiguration(
         NotificationDestinationRequest request,
@@ -59,11 +59,24 @@ public sealed partial class NotificationWebhookSender(
                 ?? throw new InvalidOperationException(
                     responseLocalizer["NotificationInvalidConfiguration"].Value
                 );
-        var url = request.Url ?? previous?.Url;
-        var headers = request.Headers ?? previous?.Headers ?? new Dictionary<string, string>();
+        var url =
+            request.Url == NotificationSecretMask.Masked
+                ? previous?.Url
+                : request.Url ?? previous?.Url;
+        var headers = request.Headers is null
+            ? previous?.Headers ?? new Dictionary<string, string>()
+            : request.Headers.ToDictionary(
+                header =>
+                    header.Key,
+                header =>
+                    header.Value == NotificationSecretMask.Masked
+                        ? previous?.Headers.GetValueOrDefault(header.Key)
+                            ?? header.Value
+                        : header.Value,
+                StringComparer.Ordinal
+            );
         var contentType = request.ContentType ?? previous?.ContentType ?? "application/json";
-        var template =
-            request.BodyTemplate ?? previous?.BodyTemplate ?? "{\"content\":\"{{message}}\"}";
+        var template = request.BodyTemplate ?? previous?.BodyTemplate ?? DefaultBodyTemplate;
         if (!IsValidUrl(url))
         {
             throw new ArgumentException(responseLocalizer["NotificationWebhookUrlInvalid"].Value);
@@ -132,121 +145,72 @@ public sealed partial class NotificationWebhookSender(
 
     public NotificationProviderConfigurationDetails ReadConfiguration(string configuration)
     {
-        var webhookConfiguration = JsonSerializer.Deserialize<WebhookConfiguration>(configuration)
+        var webhookConfiguration =
+            JsonSerializer.Deserialize<WebhookConfiguration>(configuration)
             ?? throw new InvalidOperationException(
                 responseLocalizer["NotificationInvalidConfiguration"].Value
             );
         return new NotificationProviderConfigurationDetails(
-            Url: webhookConfiguration.Url,
-            Headers: webhookConfiguration.Headers,
+            Url: NotificationSecretMask.Masked,
+            Headers: webhookConfiguration.Headers.Keys.ToDictionary(
+                key => key,
+                _ => NotificationSecretMask.Masked,
+                StringComparer.Ordinal
+            ),
             ContentType: webhookConfiguration.ContentType,
             BodyTemplate: webhookConfiguration.BodyTemplate
         );
     }
 
-    public async Task<bool> SendAsync(
+    public Task<bool> SendAsync(
         NotificationDestination destination,
         NotificationEvent notification,
         CancellationToken cancellationToken
-    )
-    {
-        var startedAt = Stopwatch.GetTimestamp();
-        try
-        {
-            var configuration = JsonSerializer.Deserialize<WebhookConfiguration>(
-                destination.Configuration
-            )
-                ?? throw new InvalidOperationException(
-                    responseLocalizer["NotificationInvalidConfiguration"].Value
-                );
-            if (!IsValidUrl(configuration.Url))
+    ) =>
+        NotificationHttpDelivery.SendAsync(
+            httpClientFactory,
+            ClientName,
+            destination.Name,
+            request =>
             {
-                throw new InvalidOperationException(
-                    responseLocalizer["NotificationDestinationInvalid"].Value
-                );
-            }
+                var configuration =
+                    JsonSerializer.Deserialize<WebhookConfiguration>(destination.Configuration)
+                    ?? throw new InvalidOperationException(
+                        responseLocalizer["NotificationInvalidConfiguration"].Value
+                    );
+                if (!IsValidUrl(configuration.Url))
+                {
+                    throw new InvalidOperationException(
+                        responseLocalizer["NotificationDestinationInvalid"].Value
+                    );
+                }
 
-            var body = Render(configuration, notification, destination.IncludeFinancialDetails);
-            if (configuration.ContentType == "application/json")
-            {
-                using var _ = JsonDocument.Parse(body);
-            }
+                var body = Render(configuration, notification, destination.IncludeFinancialDetails);
+                if (configuration.ContentType == "application/json")
+                {
+                    using var _ = JsonDocument.Parse(body);
+                }
 
-            using var request = new HttpRequestMessage(HttpMethod.Post, configuration.Url);
-            request.Content = new StringContent(body, Encoding.UTF8, configuration.ContentType);
-            foreach (var header in configuration.Headers)
-            {
-                request.Headers.Add(header.Key, header.Value);
-            }
-
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(TimeSpan.FromSeconds(5));
-            using var response = await httpClientFactory.CreateClient(ClientName).SendAsync(
-                request,
-                HttpCompletionOption.ResponseHeadersRead,
-                timeout.Token
-            );
-            if (!response.IsSuccessStatusCode)
-            {
-                logger.LogWarning(
-                    "{LogMessage}",
-                    logLocalizer[
-                        "NotificationDestinationHttpFailureWithElapsedLog",
-                        destination.Name,
-                        (int)response.StatusCode,
-                        (long)Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds
-                    ]
-                );
-                return false;
-            }
-            return true;
-        }
-        catch (Exception exception)
-        {
-            logger.LogWarning(
-                "{LogMessage}",
-                logLocalizer[
-                    "NotificationDestinationSendFailedWithElapsedLog",
-                    destination.Name,
-                    exception.GetType().Name,
-                    GetFailureCategory(exception),
-                    (long)Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds
-                ]
-            );
-            return false;
-        }
-    }
-
-    private static SendFailureCategory GetFailureCategory(Exception exception) =>
-        exception switch
-        {
-            OperationCanceledException => SendFailureCategory.TimeoutOrCancellation,
-            HttpRequestException
-            {
-                HttpRequestError: HttpRequestError.NameResolutionError,
-            } => SendFailureCategory.NameResolution,
-            HttpRequestException
-            {
-                HttpRequestError: HttpRequestError.SecureConnectionError,
-            } => SendFailureCategory.SecureConnection,
-            HttpRequestException => SendFailureCategory.Network,
-            JsonException or InvalidOperationException => SendFailureCategory.Configuration,
-            _ => SendFailureCategory.Unexpected,
-        };
-
-    private enum SendFailureCategory
-    {
-        TimeoutOrCancellation,
-        NameResolution,
-        SecureConnection,
-        Network,
-        Configuration,
-        Unexpected,
-    }
+                request.Method = HttpMethod.Post;
+                request.RequestUri = new Uri(configuration.Url);
+                request.Content = new StringContent(body, Encoding.UTF8, configuration.ContentType);
+                foreach (var header in configuration.Headers)
+                {
+                    request.Headers.Add(header.Key, header.Value);
+                }
+            },
+            logger,
+            logLocalizer,
+            cancellationToken
+        );
 
     internal static bool IsValidUrl(string? value)
     {
-        if (value is null || value.Length > 4096 || !Uri.TryCreate(value, UriKind.Absolute, out var uri))
+        if (
+            value is null
+            || value.Length > 4096
+            || !Uri.TryCreate(value, UriKind.Absolute, out var uri)
+        )
         {
             return false;
         }
@@ -284,11 +248,15 @@ public sealed partial class NotificationWebhookSender(
     {
         var message = notification.Message;
         if (
-            notification.Type is NotificationEventTypes.SyncFailed
-                or NotificationEventTypes.ImportFailed
+            notification.Type
+                is NotificationEventTypes.SyncFailed
+                    or NotificationEventTypes.ImportFailed
             && includeFinancialDetails
             && !string.IsNullOrWhiteSpace(notification.FinancialDetails)
-            && !configuration.BodyTemplate.Contains("{{financial_details}}", StringComparison.Ordinal)
+            && !configuration.BodyTemplate.Contains(
+                "{{financial_details}}",
+                StringComparison.Ordinal
+            )
             && configuration.BodyTemplate.Contains("{{message}}", StringComparison.Ordinal)
         )
         {
@@ -300,16 +268,35 @@ public sealed partial class NotificationWebhookSender(
             configuration.ContentType == "application/json"
                 ? JsonEncodedText.Encode(value).ToString()
                 : value;
+        var transactionDetails = notification.TransactionSummary?.Items ?? [];
+        string RenderTransactionDetails() =>
+            configuration.ContentType == "application/json"
+                ? JsonSerializer.Serialize(transactionDetails, JsonSerializerOptions.Web)
+                : string.Join(
+                    Environment.NewLine,
+                    transactionDetails.Select(item =>
+                        $"- {item.DisplayDate} — {item.Merchant} — {item.Category} — {item.DisplayAmount}"
+                    )
+                );
 
-        return PlaceholderRegex().Replace(
-            configuration.BodyTemplate,
-            match => Encode(match.Groups[1].Value switch
-            {
-                "event_type" => notification.Type,
-                "message" => message,
-                "financial_details" when includeFinancialDetails => notification.FinancialDetails ?? "",
-                _ => "",
-            })
-        );
+        return PlaceholderRegex()
+            .Replace(
+                configuration.BodyTemplate,
+                match =>
+                    match.Groups[1].Value == "transaction_details"
+                        ? includeFinancialDetails
+                            ? RenderTransactionDetails()
+                            : configuration.ContentType == "application/json" ? "[]" : ""
+                        : Encode(
+                            match.Groups[1].Value switch
+                            {
+                                "event_type" => notification.Type,
+                                "message" => message,
+                                "financial_details" when includeFinancialDetails =>
+                                    notification.FinancialDetails ?? "",
+                                _ => "",
+                            }
+                        )
+            );
     }
 }
