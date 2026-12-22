@@ -58,7 +58,8 @@ const NotificationDestinationFields = ({
   });
   const body = useField<string>({
     initialValue:
-      webhookDestination?.bodyTemplate ?? '{"content":"{{message}}"}',
+      webhookDestination?.bodyTemplate ??
+      '{"content":"{{message}}","details":"{{financial_details}}","transactions":{{transaction_details}}}',
   });
   const ntfyServerUrl = useField<string>({
     initialValue: ntfyDestination?.ntfyServerUrl ?? "https://ntfy.sh",

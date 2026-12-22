@@ -38,5 +38,22 @@ public sealed record NotificationEvent(
     Guid UserId,
     string Type,
     string Message,
-    string? FinancialDetails = null
+    string? FinancialDetails = null,
+    NotificationTransactionSummary? TransactionSummary = null
+);
+
+public sealed record NotificationTransactionSummary(
+    string Currency,
+    int DecimalPlaces,
+    IReadOnlyList<NotificationTransactionItem> Items,
+    int OmittedCount
+);
+
+public sealed record NotificationTransactionItem(
+    DateOnly Date,
+    string Merchant,
+    string Category,
+    decimal Amount,
+    string DisplayDate,
+    string DisplayAmount
 );

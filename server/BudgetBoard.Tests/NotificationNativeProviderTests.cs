@@ -117,6 +117,98 @@ public class NotificationNativeProviderTests
             .Be(0);
     }
 
+    [Fact]
+    public async Task NtfySender_FormatsTransactionDetailsAsMarkdown()
+    {
+        var handler = new CapturingHandler();
+        var factory = new Mock<IHttpClientFactory>();
+        factory
+            .Setup(clientFactory => clientFactory.CreateClient(NotificationNtfySender.ClientName))
+            .Returns(new HttpClient(handler));
+        var sender = new NotificationNtfySender(
+            factory.Object,
+            Mock.Of<ILogger<NotificationNtfySender>>(),
+            TestHelper.CreateMockLocalizer<ApiLogStrings>(),
+            TestHelper.CreateMockLocalizer<ApiResponseStrings>(),
+            CreateMessageLocalizer()
+        );
+        var configuration = sender.BuildConfiguration(
+            new NotificationDestinationRequest
+            {
+                Name = "ntfy",
+                Provider = NotificationDestinationProviders.Ntfy,
+                NtfyTopic = "budget-board",
+                EventTypes = [],
+            },
+            null
+        );
+        var destination = CreateDestination(NotificationDestinationProviders.Ntfy, configuration);
+        destination.IncludeFinancialDetails = true;
+
+        await sender.SendAsync(
+            destination,
+            CreateTransactionNotification(),
+            CancellationToken.None
+        );
+
+        handler.Markdown.Should().Be("yes");
+        handler.Body.Should()
+            .Contain("- **Market**")
+            .And.Contain("12/22/2026 · Food: Groceries — **-$42.50**");
+    }
+
+    [Fact]
+    public async Task DiscordSender_FormatsEachTransactionAsAnEmbedField()
+    {
+        var handler = new CapturingHandler();
+        var factory = new Mock<IHttpClientFactory>();
+        factory
+            .Setup(clientFactory =>
+                clientFactory.CreateClient(NotificationDiscordSender.ClientName)
+            )
+            .Returns(new HttpClient(handler));
+        var sender = new NotificationDiscordSender(
+            factory.Object,
+            Mock.Of<ILogger<NotificationDiscordSender>>(),
+            TestHelper.CreateMockLocalizer<ApiLogStrings>(),
+            TestHelper.CreateMockLocalizer<ApiResponseStrings>(),
+            CreateMessageLocalizer()
+        );
+        var configuration = sender.BuildConfiguration(
+            new NotificationDestinationRequest
+            {
+                Name = "discord",
+                Provider = NotificationDestinationProviders.Discord,
+                DiscordWebhookUrl = "https://discord.com/api/webhooks/123456789012345678/secret",
+                EventTypes = [],
+            },
+            null
+        );
+        var destination = CreateDestination(
+            NotificationDestinationProviders.Discord,
+            configuration
+        );
+        destination.IncludeFinancialDetails = true;
+
+        await sender.SendAsync(
+            destination,
+            CreateTransactionNotification(),
+            CancellationToken.None
+        );
+
+        using var payload = JsonDocument.Parse(handler.Body!);
+        var fields = payload.RootElement.GetProperty("embeds")[0].GetProperty("fields");
+        fields.GetArrayLength().Should().Be(2);
+        fields[0].GetProperty("name").GetString().Should().Be("Market");
+        fields[0]
+            .GetProperty("value")
+            .GetString()
+            .Should()
+            .Be($"12/22/2026 · Food: Groceries{Environment.NewLine}-$42.50");
+        fields[1].GetProperty("value").GetString().Should()
+            .Be("NotificationMoreTransactions [2]");
+    }
+
     [Theory]
     [InlineData("https://discord.com.example/api/webhooks/123456789012345678/secret")]
     [InlineData("http://discord.com/api/webhooks/123456789012345678/secret")]
@@ -275,9 +367,41 @@ public class NotificationNativeProviderTests
             .Setup(item => item[It.IsAny<string>()])
             .Returns((string key) => new LocalizedString(key, key));
         localizer
+            .Setup(item => item[It.IsAny<string>(), It.IsAny<object[]>()])
+            .Returns(
+                (string key, object[] arguments) =>
+                    new LocalizedString(key, $"{key} [{string.Join(", ", arguments)}]")
+            );
+        localizer
             .Setup(item => item["NotificationTitle"])
             .Returns(new LocalizedString("NotificationTitle", "Budget Board"));
         return localizer.Object;
+    }
+
+    private static NotificationEvent CreateTransactionNotification()
+    {
+        var summary = new NotificationTransactionSummary(
+            "USD",
+            2,
+            [
+                new NotificationTransactionItem(
+                    new DateOnly(2026, 12, 22),
+                    "Market",
+                    "Food: Groceries",
+                    -42.5m,
+                    "12/22/2026",
+                    "-$42.50"
+                ),
+            ],
+            2
+        );
+        return new NotificationEvent(
+            Guid.NewGuid(),
+            NotificationEventTypes.TransactionsAdded,
+            "1 new transaction was added.",
+            "12/22/2026 — Market — Food: Groceries — -$42.50",
+            summary
+        );
     }
 
     private sealed class CapturingHandler : HttpMessageHandler
@@ -286,6 +410,7 @@ public class NotificationNativeProviderTests
         public Uri? RequestUri { get; private set; }
         public string? Authorization { get; private set; }
         public string? Title { get; private set; }
+        public string? Markdown { get; private set; }
         public string? ContentType { get; private set; }
         public string? Body { get; private set; }
 
@@ -299,6 +424,9 @@ public class NotificationNativeProviderTests
             Authorization = request.Headers.Authorization?.ToString();
             Title = request.Headers.TryGetValues("Title", out var titleValues)
                 ? string.Join(", ", titleValues)
+                : null;
+            Markdown = request.Headers.TryGetValues("Markdown", out var markdownValues)
+                ? string.Join(", ", markdownValues)
                 : null;
             ContentType = request.Content?.Headers.ContentType?.ToString();
             Body = await request.Content!.ReadAsStringAsync(cancellationToken);

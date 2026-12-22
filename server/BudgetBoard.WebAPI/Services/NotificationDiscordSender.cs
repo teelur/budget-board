@@ -97,14 +97,11 @@ public sealed class NotificationDiscordSender(
                                 notification.Message,
                                 MaxDescriptionLength
                             ),
-                            financialDetails is null
-                                ? []
-                                : [new DiscordEmbedField("Details", financialDetails)]
+                            BuildDetailFields(notification, financialDetails, messageLocalizer)
                         ),
                     ],
                     new DiscordAllowedMentions([])
                 );
-
                 request.Method = HttpMethod.Post;
                 request.RequestUri = new UriBuilder(configuration.WebhookUrl)
                 {
@@ -120,6 +117,46 @@ public sealed class NotificationDiscordSender(
             logLocalizer,
             cancellationToken
         );
+
+    private static DiscordEmbedField[] BuildDetailFields(
+        NotificationEvent notification,
+        string? financialDetails,
+        IStringLocalizer<ResponseStrings> localizer
+    )
+    {
+        if (financialDetails is null)
+        {
+            return [];
+        }
+
+        if (notification.TransactionSummary is not { } summary)
+        {
+            return [new DiscordEmbedField("Details", financialDetails)];
+        }
+
+        var fields = summary
+            .Items.Select(item =>
+                new DiscordEmbedField(
+                    NotificationMessageFormatter.Truncate(item.Merchant, 256),
+                    NotificationMessageFormatter.Truncate(
+                        $"{item.DisplayDate} · {item.Category}{Environment.NewLine}{item.DisplayAmount}",
+                        1024
+                    )
+                )
+            )
+            .ToList();
+        if (summary.OmittedCount > 0)
+        {
+            fields.Add(
+                new DiscordEmbedField(
+                    "…",
+                    localizer["NotificationMoreTransactions", summary.OmittedCount].Value
+                )
+            );
+        }
+
+        return [.. fields];
+    }
 
     private static bool IsValidWebhookUrl(string? value)
     {

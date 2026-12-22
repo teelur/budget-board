@@ -112,7 +112,11 @@ public sealed class NotificationNtfySender(
                 request.RequestUri = endpoint;
                 request.Content = new StringContent(
                     NotificationMessageFormatter.Truncate(
-                        BuildMessage(notification, destination.IncludeFinancialDetails),
+                        BuildMessage(
+                            notification,
+                            destination.IncludeFinancialDetails,
+                            messageLocalizer
+                        ),
                         MaxMessageLength
                     ),
                     Encoding.UTF8,
@@ -122,6 +126,13 @@ public sealed class NotificationNtfySender(
                     "Title",
                     NotificationMessageFormatter.GetTitle(messageLocalizer)
                 );
+                if (
+                    destination.IncludeFinancialDetails
+                    && notification.TransactionSummary is not null
+                )
+                {
+                    request.Headers.TryAddWithoutValidation("Markdown", "yes");
+                }
                 if (!string.IsNullOrEmpty(configuration.AccessToken))
                 {
                     request.Headers.Authorization = new AuthenticationHeaderValue(
@@ -135,8 +146,28 @@ public sealed class NotificationNtfySender(
             cancellationToken
         );
 
-    private static string BuildMessage(NotificationEvent notification, bool includeDetails)
+    private static string BuildMessage(
+        NotificationEvent notification,
+        bool includeDetails,
+        IStringLocalizer<ResponseStrings> localizer
+    )
     {
+        if (includeDetails && notification.TransactionSummary is { } summary)
+        {
+            var lines = summary.Items.Select(item =>
+                $"- **{EscapeMarkdown(item.Merchant)}**{Environment.NewLine}"
+                + $"  {EscapeMarkdown(item.DisplayDate)} · {EscapeMarkdown(item.Category)} — **{EscapeMarkdown(item.DisplayAmount)}**"
+            );
+            var transactionDetails = string.Join(Environment.NewLine, lines);
+            if (summary.OmittedCount > 0)
+            {
+                transactionDetails +=
+                    $"{Environment.NewLine}{Environment.NewLine}{localizer["NotificationMoreTransactions", summary.OmittedCount].Value}";
+            }
+
+            return $"{notification.Message}{Environment.NewLine}{Environment.NewLine}{transactionDetails}";
+        }
+
         var details = NotificationMessageFormatter.GetFinancialDetails(
             notification,
             includeDetails,
@@ -146,4 +177,13 @@ public sealed class NotificationNtfySender(
             ? notification.Message
             : $"{notification.Message}{Environment.NewLine}{Environment.NewLine}{details}";
     }
+
+    private static string EscapeMarkdown(string value) =>
+        value
+            .Replace("\\", "\\\\", StringComparison.Ordinal)
+            .Replace("*", "\\*", StringComparison.Ordinal)
+            .Replace("_", "\\_", StringComparison.Ordinal)
+            .Replace("`", "\\`", StringComparison.Ordinal)
+            .Replace("[", "\\[", StringComparison.Ordinal)
+            .Replace("]", "\\]", StringComparison.Ordinal);
 }

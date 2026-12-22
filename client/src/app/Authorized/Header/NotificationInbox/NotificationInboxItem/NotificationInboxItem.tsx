@@ -5,6 +5,7 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import type { IInboxNotificationResponse } from "~/models/inboxNotification";
 import { usePrivacyMode } from "~/providers/PrivacyModeProvider/PrivacyModeProvider";
+import TransactionNotificationDetails from "./TransactionNotificationDetails/TransactionNotificationDetails";
 import classes from "./NotificationInboxItem.module.css";
 
 interface NotificationInboxItemProps {
@@ -47,11 +48,22 @@ const NotificationInboxItem = ({
                 ? t(`notification_${item.type}`)
                 : item.message}
             </BodyText>
-            {!isPrivacyModeEnabled && item.details && (
-              <BodyText size="sm" tone="secondary" className={classes.details}>
-                {item.details}
-              </BodyText>
-            )}
+            {!isPrivacyModeEnabled &&
+              (item.transactionSummary ? (
+                <TransactionNotificationDetails
+                  summary={item.transactionSummary}
+                />
+              ) : (
+                item.details && (
+                  <BodyText
+                    size="sm"
+                    tone="secondary"
+                    className={classes.details}
+                  >
+                    {item.details}
+                  </BodyText>
+                )
+              ))}
             <BodyText size="xs" tone="muted" fw={500}>
               {new Date(item.createdAt).toLocaleString(i18n.language)}
             </BodyText>

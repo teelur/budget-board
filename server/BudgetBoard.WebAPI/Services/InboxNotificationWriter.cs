@@ -1,3 +1,4 @@
+using System.Text.Json;
 using BudgetBoard.Database.Data;
 using BudgetBoard.Database.Models;
 using BudgetBoard.Service.Models;
@@ -39,6 +40,10 @@ public sealed class InboxNotificationWriter(
                 Type = notification.Type,
                 Message = notification.Message,
                 Details = notification.FinancialDetails,
+                TransactionSummary =
+                    notification.TransactionSummary is null
+                        ? null
+                        : JsonSerializer.Serialize(notification.TransactionSummary),
             }
         );
         await context.SaveChangesAsync(cancellationToken);

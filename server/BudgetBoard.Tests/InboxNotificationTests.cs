@@ -85,8 +85,15 @@ public sealed class InboxNotificationTests
             provider.GetRequiredService<IServiceScopeFactory>(),
             broadcaster
         );
+        var transactionSummary = CreateTransactionSummary();
         await writer.WriteAsync(
-            new NotificationEvent(user.Id, NotificationEventTypes.SyncFailed, "message", "details")
+            new NotificationEvent(
+                user.Id,
+                NotificationEventTypes.SyncFailed,
+                "message",
+                "details",
+                transactionSummary
+            )
         );
         await writer.WriteAsync(
             new NotificationEvent(user.Id, NotificationEventTypes.ImportFailed, "disabled")
@@ -102,11 +109,15 @@ public sealed class InboxNotificationTests
         saved.Type.Should().Be(NotificationEventTypes.SyncFailed);
         saved.Message.Should().Be("message");
         saved.Details.Should().Be("details");
+        saved.TransactionSummary.Should().NotBeNull();
         saved.ReadAt.Should().BeNull();
 
         var verificationContext =
             verification.ServiceProvider.GetRequiredService<UserDataContext>();
         var preferences = new InboxNotificationService(verificationContext, broadcaster);
+        var page = await preferences.ReadAsync(user.Id, null, null, CancellationToken.None);
+        page.Items.Should().ContainSingle();
+        page.Items[0].TransactionSummary.Should().BeEquivalentTo(transactionSummary);
         await preferences.SetPreferencesAsync(
             user.Id,
             [NotificationEventTypes.ImportFailed],
@@ -128,6 +139,23 @@ public sealed class InboxNotificationTests
             .ToArrayAsync();
         messages.Should().BeEquivalentTo(["message", "now enabled"]);
     }
+
+    private static NotificationTransactionSummary CreateTransactionSummary() =>
+        new(
+            "USD",
+            2,
+            [
+                new NotificationTransactionItem(
+                    new DateOnly(2026, 12, 22),
+                    "Market",
+                    "Food: Groceries",
+                    -42.5m,
+                    "12/22/2026",
+                    "-$42.50"
+                ),
+            ],
+            0
+        );
 
     [Fact]
     public async Task Service_ReadAndDeleteActions_AreScopedToOwner()

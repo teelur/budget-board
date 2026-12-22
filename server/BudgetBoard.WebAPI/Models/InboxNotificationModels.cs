@@ -1,3 +1,5 @@
+using BudgetBoard.Service.Models;
+
 namespace BudgetBoard.WebAPI.Models;
 
 /// <summary>One notification belonging to the current user.</summary>
@@ -6,6 +8,7 @@ public sealed record InboxNotificationResponse(
     string Type,
     string Message,
     string? Details,
+    NotificationTransactionSummary? TransactionSummary,
     DateTimeOffset CreatedAt,
     DateTimeOffset? ReadAt
 );

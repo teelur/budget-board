@@ -44,8 +44,11 @@ public sealed partial class NotificationWebhookSender(
                 ),
         };
 
-    [GeneratedRegex(@"\{\{(event_type|message|financial_details)\}\}")]
+    [GeneratedRegex(@"\{\{(event_type|message|financial_details|transaction_details)\}\}")]
     private static partial Regex PlaceholderRegex();
+
+    private const string DefaultBodyTemplate =
+        "{\"content\":\"{{message}}\",\"details\":\"{{financial_details}}\",\"transactions\":{{transaction_details}}}";
 
     public string BuildConfiguration(
         NotificationDestinationRequest request,
@@ -61,8 +64,7 @@ public sealed partial class NotificationWebhookSender(
         var url = request.Url ?? previous?.Url;
         var headers = request.Headers ?? previous?.Headers ?? new Dictionary<string, string>();
         var contentType = request.ContentType ?? previous?.ContentType ?? "application/json";
-        var template =
-            request.BodyTemplate ?? previous?.BodyTemplate ?? "{\"content\":\"{{message}}\"}";
+        var template = request.BodyTemplate ?? previous?.BodyTemplate ?? DefaultBodyTemplate;
         if (!IsValidUrl(url))
         {
             throw new ArgumentException(responseLocalizer["NotificationWebhookUrlInvalid"].Value);
@@ -250,21 +252,35 @@ public sealed partial class NotificationWebhookSender(
             configuration.ContentType == "application/json"
                 ? JsonEncodedText.Encode(value).ToString()
                 : value;
+        var transactionDetails = notification.TransactionSummary?.Items ?? [];
+        string RenderTransactionDetails() =>
+            configuration.ContentType == "application/json"
+                ? JsonSerializer.Serialize(transactionDetails, JsonSerializerOptions.Web)
+                : string.Join(
+                    Environment.NewLine,
+                    transactionDetails.Select(item =>
+                        $"- {item.DisplayDate} — {item.Merchant} — {item.Category} — {item.DisplayAmount}"
+                    )
+                );
 
         return PlaceholderRegex()
             .Replace(
                 configuration.BodyTemplate,
                 match =>
-                    Encode(
-                        match.Groups[1].Value switch
-                        {
-                            "event_type" => notification.Type,
-                            "message" => message,
-                            "financial_details" when includeFinancialDetails =>
-                                notification.FinancialDetails ?? "",
-                            _ => "",
-                        }
-                    )
+                    match.Groups[1].Value == "transaction_details"
+                        ? includeFinancialDetails
+                            ? RenderTransactionDetails()
+                            : configuration.ContentType == "application/json" ? "[]" : ""
+                        : Encode(
+                            match.Groups[1].Value switch
+                            {
+                                "event_type" => notification.Type,
+                                "message" => message,
+                                "financial_details" when includeFinancialDetails =>
+                                    notification.FinancialDetails ?? "",
+                                _ => "",
+                            }
+                        )
             );
     }
 }

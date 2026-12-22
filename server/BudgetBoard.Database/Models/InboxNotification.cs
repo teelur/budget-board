@@ -36,6 +36,11 @@ public class InboxNotification
     public string? Details { get; set; }
 
     /// <summary>
+    /// Optional structured transaction details serialized as JSON.
+    /// </summary>
+    public string? TransactionSummary { get; set; }
+
+    /// <summary>
     /// UTC time when the notification was created.
     /// </summary>
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;

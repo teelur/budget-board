@@ -1,3 +1,4 @@
+using System.Text.Json;
 using BudgetBoard.Database.Data;
 using BudgetBoard.Database.Models;
 using BudgetBoard.Service.Models;
@@ -30,19 +31,26 @@ public sealed class InboxNotificationService(
             );
         }
 
-        var items = await query
+        var storedItems = await query
             .OrderByDescending(item => item.CreatedAt)
             .ThenByDescending(item => item.ID)
             .Take(PageSize + 1)
+            .ToListAsync(cancellationToken);
+        var items = storedItems
             .Select(item => new InboxNotificationResponse(
                 item.ID,
                 item.Type,
                 item.Message,
                 item.Details,
+                item.TransactionSummary is null
+                    ? null
+                    : JsonSerializer.Deserialize<NotificationTransactionSummary>(
+                        item.TransactionSummary
+                    ),
                 item.CreatedAt,
                 item.ReadAt
             ))
-            .ToListAsync(cancellationToken);
+            .ToList();
         return new InboxNotificationPageResponse(
             items.Take(PageSize).ToArray(),
             items.Count > PageSize

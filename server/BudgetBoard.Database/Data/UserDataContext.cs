@@ -232,6 +232,10 @@ public class UserDataContext(DbContextOptions<UserDataContext> options)
         {
             notification.Property(n => n.Type).HasMaxLength(64).IsRequired();
             notification.Property(n => n.Message).IsRequired();
+            if (Database.IsNpgsql())
+            {
+                notification.Property(n => n.TransactionSummary).HasColumnType("jsonb");
+            }
             notification.HasIndex(n => new { n.UserID, n.CreatedAt, n.ID });
             notification.HasIndex(n => new { n.UserID, n.ReadAt });
             notification.HasOne(n => n.User)
