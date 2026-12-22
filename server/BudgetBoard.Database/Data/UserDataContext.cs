@@ -51,6 +51,8 @@ public class UserDataContext(DbContextOptions<UserDataContext> options)
     public DbSet<LunchFlowAccount> LunchFlowAccounts { get; set; }
     public DbSet<TransactionImportJob> TransactionImportJobs { get; set; }
     public DbSet<NotificationDestination> NotificationDestinations { get; set; }
+    public DbSet<InboxNotification> InboxNotifications { get; set; }
+    public DbSet<DisabledInboxEvent> DisabledInboxEvents { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -224,6 +226,30 @@ public class UserDataContext(DbContextOptions<UserDataContext> options)
                 .HasForeignKey(d => d.UserID)
                 .OnDelete(DeleteBehavior.Cascade);
             destination.ToTable("NotificationDestination");
+        });
+
+        modelBuilder.Entity<InboxNotification>(notification =>
+        {
+            notification.Property(n => n.Type).HasMaxLength(64).IsRequired();
+            notification.Property(n => n.Message).IsRequired();
+            notification.HasIndex(n => new { n.UserID, n.CreatedAt, n.ID });
+            notification.HasIndex(n => new { n.UserID, n.ReadAt });
+            notification.HasOne(n => n.User)
+                .WithMany()
+                .HasForeignKey(n => n.UserID)
+                .OnDelete(DeleteBehavior.Cascade);
+            notification.ToTable("InboxNotification");
+        });
+
+        modelBuilder.Entity<DisabledInboxEvent>(preference =>
+        {
+            preference.HasKey(p => new { p.UserID, p.EventType });
+            preference.Property(p => p.EventType).HasMaxLength(64);
+            preference.HasOne(p => p.User)
+                .WithMany()
+                .HasForeignKey(p => p.UserID)
+                .OnDelete(DeleteBehavior.Cascade);
+            preference.ToTable("DisabledInboxEvent");
         });
 
         modelBuilder.Entity<Tag>(t =>
