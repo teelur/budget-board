@@ -209,6 +209,77 @@ public class NotificationNativeProviderTests
             .Be("NotificationMoreTransactions [2]");
     }
 
+    [Fact]
+    public async Task DiscordSender_LimitsTransactionEmbedToDiscordCharacterBudget()
+    {
+        var handler = new CapturingHandler();
+        var factory = new Mock<IHttpClientFactory>();
+        factory
+            .Setup(clientFactory =>
+                clientFactory.CreateClient(NotificationDiscordSender.ClientName)
+            )
+            .Returns(new HttpClient(handler));
+        var sender = new NotificationDiscordSender(
+            factory.Object,
+            Mock.Of<ILogger<NotificationDiscordSender>>(),
+            TestHelper.CreateMockLocalizer<ApiLogStrings>(),
+            TestHelper.CreateMockLocalizer<ApiResponseStrings>(),
+            CreateMessageLocalizer()
+        );
+        var configuration = sender.BuildConfiguration(
+            new NotificationDestinationRequest
+            {
+                Name = "discord",
+                Provider = NotificationDestinationProviders.Discord,
+                DiscordWebhookUrl = "https://discord.com/api/webhooks/123456789012345678/secret",
+                EventTypes = [],
+            },
+            null
+        );
+        var destination = CreateDestination(
+            NotificationDestinationProviders.Discord,
+            configuration
+        );
+        destination.IncludeFinancialDetails = true;
+        var items = Enumerable
+            .Range(0, 10)
+            .Select(_ =>
+                new NotificationTransactionItem(
+                    new DateOnly(2026, 12, 22),
+                    new string('M', 500),
+                    new string('C', 1500),
+                    -42.5m,
+                    "12/22/2026",
+                    new string('A', 1200)
+                )
+            )
+            .ToList();
+        var notification = new NotificationEvent(
+            Guid.NewGuid(),
+            NotificationEventTypes.TransactionsAdded,
+            new string('D', 4000),
+            "transaction details",
+            new NotificationTransactionSummary("USD", 2, items, 0)
+        );
+
+        await sender.SendAsync(destination, notification, CancellationToken.None);
+
+        using var payload = JsonDocument.Parse(handler.Body!);
+        var embed = payload.RootElement.GetProperty("embeds")[0];
+        var fields = embed.GetProperty("fields");
+        var characterCount =
+            embed.GetProperty("title").GetString()!.Length
+            + embed.GetProperty("description").GetString()!.Length
+            + fields.EnumerateArray()
+                .Sum(field =>
+                    field.GetProperty("name").GetString()!.Length
+                    + field.GetProperty("value").GetString()!.Length
+                );
+        characterCount.Should().BeLessThanOrEqualTo(6000);
+        fields.GetArrayLength().Should().BeLessThan(items.Count);
+        fields[1].GetProperty("value").GetString().Should().Be("NotificationMoreTransactions [9]");
+    }
+
     [Theory]
     [InlineData("https://discord.com.example/api/webhooks/123456789012345678/secret")]
     [InlineData("http://discord.com/api/webhooks/123456789012345678/secret")]

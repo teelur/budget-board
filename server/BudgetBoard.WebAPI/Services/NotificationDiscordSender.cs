@@ -19,6 +19,7 @@ public sealed class NotificationDiscordSender(
 ) : INotificationDestinationProvider
 {
     public const string ClientName = "NotificationDiscord";
+    private const int MaxEmbedLength = 6000;
     private const int MaxDescriptionLength = 4000;
     private const int MaxDetailsLength = 1000;
 
@@ -89,18 +90,25 @@ public sealed class NotificationDiscordSender(
                     destination.IncludeFinancialDetails,
                     MaxDetailsLength
                 );
+                var title = NotificationMessageFormatter.Truncate(
+                    NotificationMessageFormatter.GetTitle(messageLocalizer),
+                    256
+                );
+                var description = NotificationMessageFormatter.Truncate(
+                    notification.Message,
+                    MaxDescriptionLength
+                );
                 var payload = new DiscordWebhookPayload(
                     [
                         new DiscordEmbed(
-                            NotificationMessageFormatter.Truncate(
-                                NotificationMessageFormatter.GetTitle(messageLocalizer),
-                                256
-                            ),
-                            NotificationMessageFormatter.Truncate(
-                                notification.Message,
-                                MaxDescriptionLength
-                            ),
-                            BuildDetailFields(notification, financialDetails, messageLocalizer)
+                            title,
+                            description,
+                            BuildDetailFields(
+                                notification,
+                                financialDetails,
+                                messageLocalizer,
+                                MaxEmbedLength - title.Length - description.Length
+                            )
                         ),
                     ],
                     new DiscordAllowedMentions([])
@@ -124,7 +132,8 @@ public sealed class NotificationDiscordSender(
     private static DiscordEmbedField[] BuildDetailFields(
         NotificationEvent notification,
         string? financialDetails,
-        IStringLocalizer<ResponseStrings> localizer
+        IStringLocalizer<ResponseStrings> localizer,
+        int maxCharacters
     )
     {
         if (financialDetails is null)
@@ -134,26 +143,49 @@ public sealed class NotificationDiscordSender(
 
         if (notification.TransactionSummary is not { } summary)
         {
-            return [new DiscordEmbedField("Details", financialDetails)];
+            const string fieldName = "Details";
+            var maxValueLength = Math.Min(MaxDetailsLength, maxCharacters - fieldName.Length);
+            return maxValueLength > 0
+                ? [
+                    new DiscordEmbedField(
+                        fieldName,
+                        NotificationMessageFormatter.Truncate(financialDetails, maxValueLength)
+                    ),
+                ]
+                : [];
         }
 
-        var fields = summary
-            .Items.Select(item =>
-                new DiscordEmbedField(
-                    NotificationMessageFormatter.Truncate(item.Merchant, 256),
-                    NotificationMessageFormatter.Truncate(
-                        $"{item.DisplayDate} · {item.Category}{Environment.NewLine}{item.DisplayAmount}",
-                        1024
-                    )
-                )
-            )
-            .ToList();
-        if (summary.OmittedCount > 0)
+        var fields = new List<DiscordEmbedField>();
+        foreach (var item in summary.Items)
         {
+            var field = new DiscordEmbedField(
+                NotificationMessageFormatter.Truncate(item.Merchant, 256),
+                NotificationMessageFormatter.Truncate(
+                    $"{item.DisplayDate} · {item.Category}{Environment.NewLine}{item.DisplayAmount}",
+                    1024
+                )
+            );
+            var fieldLength = field.Name.Length + field.Value.Length;
+            if (fieldLength > maxCharacters)
+            {
+                break;
+            }
+
+            fields.Add(field);
+            maxCharacters -= fieldLength;
+        }
+
+        var omittedCount = summary.OmittedCount + summary.Items.Count - fields.Count;
+        if (omittedCount > 0 && maxCharacters > 1)
+        {
+            const string fieldName = "…";
             fields.Add(
                 new DiscordEmbedField(
-                    "…",
-                    localizer["NotificationMoreTransactions", summary.OmittedCount].Value
+                    fieldName,
+                    NotificationMessageFormatter.Truncate(
+                        localizer["NotificationMoreTransactions", omittedCount].Value,
+                        Math.Min(1024, maxCharacters - fieldName.Length)
+                    )
                 )
             );
         }
