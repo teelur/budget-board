@@ -53,6 +53,7 @@ public class UserDataContext(DbContextOptions<UserDataContext> options)
     public DbSet<NotificationDestination> NotificationDestinations { get; set; }
     public DbSet<InboxNotification> InboxNotifications { get; set; }
     public DbSet<DisabledInboxEvent> DisabledInboxEvents { get; set; }
+    public DbSet<AppUpdateNotificationState> AppUpdateNotificationStates { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -254,6 +255,19 @@ public class UserDataContext(DbContextOptions<UserDataContext> options)
                 .HasForeignKey(p => p.UserID)
                 .OnDelete(DeleteBehavior.Cascade);
             preference.ToTable("DisabledInboxEvent");
+        });
+
+        modelBuilder.Entity<AppUpdateNotificationState>(state =>
+        {
+            state.HasKey(s => new { s.UserID, s.Channel });
+            state.Property(s => s.Channel).HasMaxLength(16);
+            state.Property(s => s.LatestVersion).HasMaxLength(128);
+            state
+                .HasOne(s => s.User)
+                .WithMany()
+                .HasForeignKey(s => s.UserID)
+                .OnDelete(DeleteBehavior.Cascade);
+            state.ToTable("AppUpdateNotificationState");
         });
 
         modelBuilder.Entity<Tag>(t =>

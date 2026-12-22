@@ -17,6 +17,72 @@ namespace BudgetBoard.IntegrationTests;
 public sealed class InboxNotificationControllerTests
 {
     [Fact]
+    public async Task UpdateCheck_RequiresIdentityAndValidVersion_AndUsesAuthenticatedUser()
+    {
+        var userId = Guid.NewGuid();
+        var service = new Mock<IAppUpdateNotificationService>();
+        var controller = new AppUpdateNotificationController(
+            Mock.Of<ILogger<AppUpdateNotificationController>>(),
+            CreateUserManager(userId.ToString()).Object,
+            service.Object,
+            TestHelper.CreateMockLocalizer<ApiLogStrings>(),
+            TestHelper.CreateMockLocalizer<ApiResponseStrings>()
+        )
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext
+                {
+                    User = new ClaimsPrincipal(new ClaimsIdentity()),
+                },
+            },
+        };
+        (await controller.Check(new AppUpdateNotificationRequest("  "), CancellationToken.None))
+            .Should()
+            .BeOfType<BadRequestResult>();
+        (
+            await controller.Check(
+                new AppUpdateNotificationRequest(new string('x', 129)),
+                CancellationToken.None
+            )
+        )
+            .Should()
+            .BeOfType<BadRequestResult>();
+        (
+            await controller.Check(
+                new AppUpdateNotificationRequest(" v3.0.0 "),
+                CancellationToken.None
+            )
+        )
+            .Should()
+            .BeOfType<NoContentResult>();
+        service.Verify(
+            s => s.CheckAsync(userId, "v3.0.0", It.IsAny<CancellationToken>()),
+            Times.Once
+        );
+
+        var unauthorized = new AppUpdateNotificationController(
+            Mock.Of<ILogger<AppUpdateNotificationController>>(),
+            CreateUserManager(null).Object,
+            service.Object,
+            TestHelper.CreateMockLocalizer<ApiLogStrings>(),
+            TestHelper.CreateMockLocalizer<ApiResponseStrings>()
+        )
+        {
+            ControllerContext = controller.ControllerContext,
+        };
+        (
+            await unauthorized.Check(
+                new AppUpdateNotificationRequest("v3.0.0"),
+                CancellationToken.None
+            )
+        )
+            .Should()
+            .BeOfType<UnauthorizedResult>();
+        service.VerifyNoOtherCalls();
+    }
+
+    [Fact]
     public async Task MarkRead_UsesAuthenticatedUserAndRejectsInvalidBatches()
     {
         var userId = Guid.NewGuid();
@@ -89,20 +155,7 @@ public sealed class InboxNotificationControllerTests
         Mock<IInboxNotificationService> service
     )
     {
-        var userManager = new Mock<UserManager<ApplicationUser>>(
-            Mock.Of<IUserStore<ApplicationUser>>(),
-            Options.Create(new IdentityOptions()),
-            Mock.Of<IPasswordHasher<ApplicationUser>>(),
-            Array.Empty<IUserValidator<ApplicationUser>>(),
-            Array.Empty<IPasswordValidator<ApplicationUser>>(),
-            Mock.Of<ILookupNormalizer>(),
-            new IdentityErrorDescriber(),
-            Mock.Of<IServiceProvider>(),
-            Mock.Of<ILogger<UserManager<ApplicationUser>>>()
-        );
-        userManager
-            .Setup(manager => manager.GetUserId(It.IsAny<ClaimsPrincipal>()))
-            .Returns(userId);
+        var userManager = CreateUserManager(userId);
         return new InboxNotificationController(
             Mock.Of<ILogger<InboxNotificationController>>(),
             userManager.Object,
@@ -121,5 +174,24 @@ public sealed class InboxNotificationControllerTests
                 },
             },
         };
+    }
+
+    private static Mock<UserManager<ApplicationUser>> CreateUserManager(string? userId)
+    {
+        var userManager = new Mock<UserManager<ApplicationUser>>(
+            Mock.Of<IUserStore<ApplicationUser>>(),
+            Options.Create(new IdentityOptions()),
+            Mock.Of<IPasswordHasher<ApplicationUser>>(),
+            Array.Empty<IUserValidator<ApplicationUser>>(),
+            Array.Empty<IPasswordValidator<ApplicationUser>>(),
+            Mock.Of<ILookupNormalizer>(),
+            new IdentityErrorDescriber(),
+            Mock.Of<IServiceProvider>(),
+            Mock.Of<ILogger<UserManager<ApplicationUser>>>()
+        );
+        userManager
+            .Setup(manager => manager.GetUserId(It.IsAny<ClaimsPrincipal>()))
+            .Returns(userId);
+        return userManager;
     }
 }

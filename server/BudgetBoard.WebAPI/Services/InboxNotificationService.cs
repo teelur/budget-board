@@ -44,7 +44,8 @@ public sealed class InboxNotificationService(
                 item.Details,
                 DeserializeTransactionSummary(item.TransactionSummary),
                 item.CreatedAt,
-                item.ReadAt
+                item.ReadAt,
+                item.Link
             ))
             .ToList();
         return new InboxNotificationPageResponse(

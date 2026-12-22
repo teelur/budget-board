@@ -146,7 +146,8 @@ public sealed class InboxNotificationTests
                 NotificationEventTypes.SyncFailed,
                 "message",
                 "details",
-                transactionSummary
+                transactionSummary,
+                "https://github.com/teelur/budget-board/releases/tag/v3.0.0"
             )
         );
         await writer.WriteAsync(
@@ -164,6 +165,7 @@ public sealed class InboxNotificationTests
         saved.Message.Should().Be("message");
         saved.Details.Should().Be("details");
         saved.TransactionSummary.Should().NotBeNull();
+        saved.Link.Should().Be("https://github.com/teelur/budget-board/releases/tag/v3.0.0");
         saved.ReadAt.Should().BeNull();
 
         var verificationContext =
@@ -172,6 +174,7 @@ public sealed class InboxNotificationTests
         var page = await preferences.ReadAsync(user.Id, null, null, CancellationToken.None);
         page.Items.Should().ContainSingle();
         page.Items[0].TransactionSummary.Should().BeEquivalentTo(transactionSummary);
+        page.Items[0].Link.Should().Be(saved.Link);
         await preferences.SetPreferencesAsync(
             user.Id,
             [NotificationEventTypes.ImportFailed],

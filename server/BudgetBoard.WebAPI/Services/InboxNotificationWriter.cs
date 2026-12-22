@@ -39,6 +39,7 @@ public sealed class InboxNotificationWriter(
                 Type = notification.Type,
                 Message = notification.Message,
                 Details = notification.FinancialDetails,
+                Link = notification.Link,
                 TransactionSummary =
                     notification.TransactionSummary is null
                         ? null

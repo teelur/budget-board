@@ -10,7 +10,8 @@ public sealed record InboxNotificationResponse(
     string? Details,
     NotificationTransactionSummary? TransactionSummary,
     DateTimeOffset CreatedAt,
-    DateTimeOffset? ReadAt
+    DateTimeOffset? ReadAt,
+    string? Link = null
 );
 
 /// <summary>A page of notifications and a cursor for older notifications.</summary>

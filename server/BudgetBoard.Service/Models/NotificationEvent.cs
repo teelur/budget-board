@@ -20,6 +20,8 @@ public static class NotificationEventTypes
 
     public const string BackupFailed = "backup_failed";
 
+    public const string AppUpdateAvailable = "app_update_available";
+
     public static readonly IReadOnlySet<string> All = new HashSet<string>
     {
         SyncFailed,
@@ -31,6 +33,7 @@ public static class NotificationEventTypes
         LargeTransactionsAdded,
         RecurringReminder,
         BackupFailed,
+        AppUpdateAvailable,
     };
 }
 
@@ -39,7 +42,8 @@ public sealed record NotificationEvent(
     string Type,
     string Message,
     string? FinancialDetails = null,
-    NotificationTransactionSummary? TransactionSummary = null
+    NotificationTransactionSummary? TransactionSummary = null,
+    string? Link = null
 );
 
 public sealed record NotificationTransactionSummary(

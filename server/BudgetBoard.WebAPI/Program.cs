@@ -373,6 +373,7 @@ builder.Services.AddHttpClient(
     }
 );
 builder.Services.AddSingleton<IAppUpdateService, AppUpdateService>();
+builder.Services.AddScoped<IAppUpdateNotificationService, AppUpdateNotificationService>();
 builder.Services.AddHostedService<TransactionImportWorker>();
 
 builder.Services.AddEndpointsApiExplorer();

@@ -8,6 +8,7 @@ export const notificationEventTypes = [
   "large_transactions_added",
   "recurring_reminder",
   "backup_failed",
+  "app_update_available",
 ] as const;
 
 export type NotificationEventType = (typeof notificationEventTypes)[number];

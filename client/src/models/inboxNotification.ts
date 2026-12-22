@@ -24,6 +24,7 @@ export interface IInboxNotificationResponse {
   transactionSummary: IInboxNotificationTransactionSummary | null;
   createdAt: string;
   readAt: string | null;
+  link: string | null;
 }
 
 export interface IInboxNotificationPageResponse {

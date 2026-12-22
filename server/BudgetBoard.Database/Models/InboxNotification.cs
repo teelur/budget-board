@@ -40,6 +40,9 @@ public class InboxNotification
     /// </summary>
     public string? TransactionSummary { get; set; }
 
+    /// <summary>Optional link associated with the notification.</summary>
+    public string? Link { get; set; }
+
     /// <summary>
     /// UTC time when the notification was created.
     /// </summary>

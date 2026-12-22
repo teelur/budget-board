@@ -709,6 +709,7 @@
   "note": "Note",
   "notes": "Notes",
   "notification_add_destination": "Add destination",
+  "notification_app_update_available": "Application update available",
   "notification_backup_failed": "Database backup or restore failure",
   "notification_body_template": "Body template",
   "notification_budget_warning": "Budget warning threshold reached",

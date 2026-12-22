@@ -57,3 +57,9 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.link {
+  color: var(--bbui-color-primary);
+  font-size: var(--mantine-font-size-sm);
+  padding: 0.25rem 0.4rem;
+}

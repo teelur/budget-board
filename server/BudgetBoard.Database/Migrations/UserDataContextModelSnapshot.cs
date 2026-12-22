@@ -16,7 +16,7 @@ partial class UserDataContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261222201249_AddInboxNotificationTransactionSummary";
+    public override string LastMigrationId => "20261222215714_AddAppUpdateNotifications";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -116,6 +116,25 @@ partial class UserDataContextModelSnapshot : ModelSnapshot
                 b.HasIndex("UserID");
 
                 b.ToTable("AccountType");
+            });
+
+        modelBuilder.Entity("BudgetBoard.Database.Models.AppUpdateNotificationState", b =>
+            {
+                b.Property<Guid>("UserID")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Channel")
+                    .HasMaxLength(16)
+                    .HasColumnType("character varying(16)");
+
+                b.Property<string>("LatestVersion")
+                    .IsRequired()
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)");
+
+                b.HasKey("UserID", "Channel");
+
+                b.ToTable("AppUpdateNotificationState");
             });
 
         modelBuilder.Entity("BudgetBoard.Database.Models.ApplicationUser", b =>
@@ -512,6 +531,9 @@ partial class UserDataContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone");
 
                 b.Property<string>("Details")
+                    .HasColumnType("text");
+
+                b.Property<string>("Link")
                     .HasColumnType("text");
 
                 b.Property<string>("Message")
@@ -1348,6 +1370,17 @@ partial class UserDataContextModelSnapshot : ModelSnapshot
             {
                 b.HasOne("BudgetBoard.Database.Models.ApplicationUser", "User")
                     .WithMany("AccountTypes")
+                    .HasForeignKey("UserID")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("User");
+            });
+
+        modelBuilder.Entity("BudgetBoard.Database.Models.AppUpdateNotificationState", b =>
+            {
+                b.HasOne("BudgetBoard.Database.Models.ApplicationUser", "User")
+                    .WithMany()
                     .HasForeignKey("UserID")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
