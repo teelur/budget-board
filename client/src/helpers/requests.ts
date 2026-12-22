@@ -12,6 +12,8 @@ export const databaseBackupsQueryKey: string = "databaseBackups";
 export const managedUsersQueryKey: string = "managedUsers";
 export const notificationDestinationsQueryKey: string =
   "notificationDestinations";
+export const inboxNotificationsQueryKey: string = "inboxNotifications";
+export const inboxPreferencesQueryKey: string = "inboxPreferences";
 export const assetsQueryKey: string = "assets";
 export const assetTypesQueryKey: string = "assetTypes";
 export const automaticRulesQueryKey: string = "automaticRules";

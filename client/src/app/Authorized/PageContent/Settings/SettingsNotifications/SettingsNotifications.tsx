@@ -17,6 +17,7 @@ import { useUserSettings } from "~/providers/UserSettingsProvider/UserSettingsPr
 import DeleteNotificationDestinationModal from "./DeleteNotificationDestinationModal/DeleteNotificationDestinationModal";
 import NotificationDestinationCard from "./NotificationDestinationCard/NotificationDestinationCard";
 import NotificationDestinationForm from "./NotificationDestinationForm/NotificationDestinationForm";
+import InboxNotificationSettings from "./InboxNotificationSettings/InboxNotificationSettings";
 
 const SettingsNotifications = (): React.ReactNode => {
   const { t } = useTranslation();
@@ -50,10 +51,8 @@ const SettingsNotifications = (): React.ReactNode => {
 
   return (
     <Stack gap="sm">
+      <InboxNotificationSettings />
       <Stack gap="xs">
-        <BodyText tone="secondary" size="sm">
-          {t("notification_preferences")}
-        </BodyText>
         <NumberInput
           label={t("notification_large_transaction_threshold")}
           description={t(

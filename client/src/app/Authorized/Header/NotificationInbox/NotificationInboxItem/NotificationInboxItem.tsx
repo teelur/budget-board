@@ -1,0 +1,77 @@
+import { Box, Group, Stack } from "@mantine/core";
+import { ActionIcon, BodyText } from "@teelur/budget-board-ui";
+import { Trash2Icon } from "lucide-react";
+import React from "react";
+import { useTranslation } from "react-i18next";
+import type { IInboxNotificationResponse } from "~/models/inboxNotification";
+import { usePrivacyMode } from "~/providers/PrivacyModeProvider/PrivacyModeProvider";
+import classes from "./NotificationInboxItem.module.css";
+
+interface NotificationInboxItemProps {
+  item: IInboxNotificationResponse;
+  onMarkRead: (id: string) => void;
+  onDelete: (id: string) => void;
+}
+
+const NotificationInboxItem = ({
+  item,
+  onMarkRead,
+  onDelete,
+}: NotificationInboxItemProps): React.ReactNode => {
+  const { t, i18n } = useTranslation();
+  const { isPrivacyModeEnabled } = usePrivacyMode();
+
+  return (
+    <Box className={classes.item}>
+      <Group justify="space-between" wrap="nowrap">
+        <button
+          type="button"
+          className={classes.notification}
+          onClick={() => {
+            if (!item.readAt) {
+              onMarkRead(item.id);
+            }
+          }}
+        >
+          <Stack gap={4}>
+            <BodyText tone="primary" size="sm" fw={500}>
+              {!item.readAt && (
+                <>
+                  <span className={classes.unreadDot} aria-hidden="true" />
+                  <span className={classes.visuallyHidden}>
+                    {t("notification_inbox_unread")}
+                  </span>
+                </>
+              )}
+              {isPrivacyModeEnabled
+                ? t(`notification_${item.type}`)
+                : item.message}
+            </BodyText>
+            {!isPrivacyModeEnabled && item.details && (
+              <BodyText size="sm" tone="secondary" className={classes.details}>
+                {item.details}
+              </BodyText>
+            )}
+            <BodyText size="xs" tone="muted" fw={500}>
+              {new Date(item.createdAt).toLocaleString(i18n.language)}
+            </BodyText>
+          </Stack>
+        </button>
+        <Group style={{ alignSelf: "stretch" }}>
+          <ActionIcon
+            variant="ghost"
+            color="error"
+            size="compact-sm"
+            h="100%"
+            aria-label={t("notification_inbox_delete_one")}
+            onClick={() => onDelete(item.id)}
+          >
+            <Trash2Icon size={16} />
+          </ActionIcon>
+        </Group>
+      </Group>
+    </Box>
+  );
+};
+
+export default NotificationInboxItem;
