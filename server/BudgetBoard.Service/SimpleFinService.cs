@@ -375,7 +375,8 @@ public class SimpleFinService(
         var response = await QuerySimpleFinAccountDataAsync(
             accessToken,
             startDate,
-            includeTransactions
+            includeTransactions,
+            operation
         );
         var jsonString = await response.Content.ReadAsStringAsync();
 
@@ -417,7 +418,8 @@ public class SimpleFinService(
     private async Task<HttpResponseMessage> QuerySimpleFinAccountDataAsync(
         string accessToken,
         long? startDate,
-        bool includeTransactions
+        bool includeTransactions,
+        string? operation = null
     )
     {
         if (string.IsNullOrEmpty(accessToken))
@@ -444,6 +446,29 @@ public class SimpleFinService(
             var requestUrl = data.BaseUrl + "/accounts" + urlArgs;
 
             using var request = new HttpRequestMessage(HttpMethod.Get, requestUrl);
+            var redirectCount = 0;
+            var syncAttemptId = Activity.Current?.TraceId.ToString()
+                ?? logLocalizer["SyncAttemptIdNotAvailableLog"].Value;
+            if (operation != null)
+            {
+                request.Options.Set(
+                    PublicNetworkRedirectHandler.RedirectObserverKey,
+                    (status, sameOrigin) =>
+                    {
+                        redirectCount++;
+                        logger.LogWarning(
+                            "{LogMessage}",
+                            logLocalizer[
+                                "SimpleFinRedirectLog",
+                                syncAttemptId,
+                                operation,
+                                (int)status,
+                                sameOrigin
+                            ]
+                        );
+                    }
+                );
+            }
             var client = clientFactory.CreateClient(ClientName);
             var byteArray = Encoding.ASCII.GetBytes(data.Auth);
             client.DefaultRequestHeaders.Authorization =
@@ -452,7 +477,23 @@ public class SimpleFinService(
                     Convert.ToBase64String(byteArray)
                 );
 
-            return await client.SendAsync(request);
+            var stopwatch = Stopwatch.StartNew();
+            var response = await client.SendAsync(request);
+            if (operation != null)
+            {
+                logger.LogInformation(
+                    "{LogMessage}",
+                    logLocalizer[
+                        "SimpleFinRequestCompletedLog",
+                        syncAttemptId,
+                        operation,
+                        (int)response.StatusCode,
+                        stopwatch.ElapsedMilliseconds,
+                        redirectCount
+                    ]
+                );
+            }
+            return response;
         }
         catch (BudgetBoardServiceException)
         {
