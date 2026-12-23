@@ -24,8 +24,34 @@ public class SimpleFinServiceTests
     {
         // Arrange
         var helper = new TestHelper();
-
-        using var httpClient = new HttpClient();
+        const string claimUrl = "https://example.com/claim";
+        const string accessUrl = "https://demo:demo@example.com/simplefin";
+        var requests = new List<(HttpMethod Method, string PathAndQuery, string? Authorization)>();
+        var mockHttpMessageHandler = new Mock<HttpMessageHandler>();
+        mockHttpMessageHandler
+            .Protected()
+            .Setup<Task<HttpResponseMessage>>(
+                "SendAsync",
+                ItExpr.IsAny<HttpRequestMessage>(),
+                ItExpr.IsAny<CancellationToken>()
+            )
+            .ReturnsAsync((HttpRequestMessage request, CancellationToken _) =>
+            {
+                requests.Add((
+                    request.Method,
+                    request.RequestUri!.PathAndQuery,
+                    request.Headers.Authorization?.ToString()
+                ));
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        request.Method == HttpMethod.Post
+                            ? accessUrl
+                            : """{"errors":[],"accounts":[]}"""
+                    ),
+                };
+            });
+        using var httpClient = new HttpClient(mockHttpMessageHandler.Object);
         var httpClientFactoryMock = new Mock<IHttpClientFactory>();
         httpClientFactoryMock
             .Setup(_ => _.CreateClient(SimpleFinService.ClientName))
@@ -46,18 +72,21 @@ public class SimpleFinServiceTests
             TestHelper.CreateMockLocalizer<LogStrings>()
         );
 
-        // This is a demo token provided by SimpleFIN for dev.
-        var accessToken =
-            "aHR0cHM6Ly9iZXRhLWJyaWRnZS5zaW1wbGVmaW4ub3JnL3NpbXBsZWZpbi9jbGFpbS9ERU1P";
+        var setupToken = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(claimUrl));
 
         // Act
-        await simpleFinService.ConfigureAccessTokenAsync(helper.demoUser.Id, accessToken);
+        await simpleFinService.ConfigureAccessTokenAsync(helper.demoUser.Id, setupToken);
 
         // Assert
         helper
             .UserDataContext.Users.Single()
             .SimpleFinAccessToken.Should()
-            .Be("https://demo:demo@beta-bridge.simplefin.org/simplefin");
+            .Be(accessUrl);
+        requests.Should().Equal(
+            (HttpMethod.Post, "/claim", null),
+            (HttpMethod.Get, "/simplefin/accounts?", "Basic ZGVtbzpkZW1v"),
+            (HttpMethod.Get, "/simplefin/accounts?balances-only=1", "Basic ZGVtbzpkZW1v")
+        );
     }
 
     [Fact]
