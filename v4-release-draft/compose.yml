@@ -76,7 +76,13 @@ services:
     container_name: postgres-db
     image: postgres:16
     restart: unless-stopped
-    command: ["-c", "timezone=${TZ:-UTC}"]
+    command:
+      [
+        "-c",
+        "timezone=${TZ:-UTC}",
+        "-c",
+        "idle_in_transaction_session_timeout=10min",
+      ]
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER must be set; use --env-file compose.env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set; use --env-file compose.env}

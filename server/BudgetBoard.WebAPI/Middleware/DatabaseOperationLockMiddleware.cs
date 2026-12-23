@@ -23,11 +23,12 @@ public sealed class DatabaseOperationLockMiddleware(
             return;
         }
 
-        using var requestLease = await requestConcurrencyLimiter.AcquireAsync(
+        var requestLease = await requestConcurrencyLimiter.AcquireAsync(
             context,
             1,
             context.RequestAborted
         );
+        await using var admission = new DatabaseRequestAdmission(requestLease);
         if (!requestLease.IsAcquired)
         {
             context.Response.StatusCode = StatusCodes.Status429TooManyRequests;
@@ -64,7 +65,7 @@ public sealed class DatabaseOperationLockMiddleware(
             }
         }
 
-        await using var lease = await operationCoordinator.TryAcquireApplicationRequestLockAsync(
+        var lease = await operationCoordinator.TryAcquireApplicationRequestLockAsync(
             context.RequestAborted
         );
         if (lease is null)
@@ -82,6 +83,8 @@ public sealed class DatabaseOperationLockMiddleware(
             return;
         }
 
+        admission.SetDatabaseLease(lease);
+        context.Features.Set(admission);
         await next(context);
     }
 }

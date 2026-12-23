@@ -250,6 +250,29 @@ public class PublicNetworkHttpHandlerTests
     }
 
     [Theory]
+    [InlineData("", "8.8.8.8", "example.com", true)]
+    [InlineData("", "192.168.1.20", "lan.example", false)]
+    [InlineData("192.168.1.20", "192.168.1.20", "lan.example", true)]
+    [InlineData("192.168.0.0/16", "192.168.1.20", "lan.example", true)]
+    [InlineData("lan.example", "192.168.1.20", "lan.example", true)]
+    [InlineData("*", "192.168.1.20", "lan.example", true)]
+    [InlineData("*", "169.254.169.254", "metadata.example", false)]
+    [InlineData("*", "127.0.0.1", "localhost", false)]
+    [InlineData("*", "192.31.196.1", "special.example", false)]
+    public void OutboundTargetAllowlist_AllowsNotificationDestination_ShouldSecurePrivateAddresses(
+        string configuration,
+        string address,
+        string host,
+        bool expected
+    )
+    {
+        OutboundTargetAllowlist.Parse(configuration, s_localizer)
+            .AllowsNotificationDestination(host, IPAddress.Parse(address))
+            .Should()
+            .Be(expected);
+    }
+
+    [Theory]
     [InlineData("bridge.simplefin.org", "104.26.2.104", true)]
     [InlineData("BETA-BRIDGE.simplefin.org", "2606:4700:20::681a:268", true)]
     [InlineData("bridge.simplefin.org", "127.0.0.1", false)]

@@ -57,7 +57,7 @@ public class RecurringReminderNotificationServiceTests
         var dispatcher = new Mock<INotificationDispatcher>();
         dispatcher
             .Setup(service =>
-                service.HasEnabledDestinationAsync(
+                service.HasEnabledDeliveryAsync(
                     user.Id,
                     NotificationEventTypes.RecurringReminder
                 )
@@ -180,7 +180,7 @@ public class RecurringReminderNotificationServiceTests
         var dispatcher = new Mock<INotificationDispatcher>();
         dispatcher
             .Setup(service =>
-                service.HasEnabledDestinationAsync(
+                service.HasEnabledDeliveryAsync(
                     user.Id,
                     NotificationEventTypes.RecurringReminder
                 )

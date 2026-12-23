@@ -1,5 +1,3 @@
-using System.Diagnostics;
-using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -38,11 +36,11 @@ public sealed class NotificationNtfySender(
                 );
         var serverUrl = request.NtfyServerUrl ?? previous?.ServerUrl ?? "https://ntfy.sh";
         var topic = request.NtfyTopic ?? previous?.Topic;
-        var accessToken = request.NtfyAccessToken is null
-            ? previous?.AccessToken
-            : string.IsNullOrWhiteSpace(request.NtfyAccessToken)
-                ? null
-                : request.NtfyAccessToken.Trim();
+        var accessToken =
+            request.NtfyAccessToken is null ? previous?.AccessToken
+            : request.NtfyAccessToken == NotificationSecretMask.Masked ? previous?.AccessToken
+            : string.IsNullOrWhiteSpace(request.NtfyAccessToken) ? null
+            : request.NtfyAccessToken.Trim();
 
         if (
             !NotificationWebhookSender.IsValidUrl(serverUrl)
@@ -50,7 +48,9 @@ public sealed class NotificationNtfySender(
             || !string.IsNullOrEmpty(serverUri.Query)
         )
         {
-            throw new ArgumentException(responseLocalizer["NotificationNtfyServerUrlInvalid"].Value);
+            throw new ArgumentException(
+                responseLocalizer["NotificationNtfyServerUrlInvalid"].Value
+            );
         }
         if (
             string.IsNullOrWhiteSpace(topic)
@@ -64,10 +64,7 @@ public sealed class NotificationNtfySender(
         {
             throw new ArgumentException(responseLocalizer["NotificationNtfyTopicInvalid"].Value);
         }
-        if (
-            accessToken is { Length: > 2048 }
-            || accessToken?.Any(char.IsControl) is true
-        )
+        if (accessToken is { Length: > 2048 } || accessToken?.Any(char.IsControl) is true)
         {
             throw new ArgumentException(
                 responseLocalizer["NotificationNtfyAccessTokenInvalid"].Value
@@ -81,97 +78,99 @@ public sealed class NotificationNtfySender(
 
     public NotificationProviderConfigurationDetails ReadConfiguration(string configuration)
     {
-        var ntfyConfiguration = JsonSerializer.Deserialize<NtfyConfiguration>(configuration)
+        var ntfyConfiguration =
+            JsonSerializer.Deserialize<NtfyConfiguration>(configuration)
             ?? throw new InvalidOperationException(
                 responseLocalizer["NotificationInvalidConfiguration"].Value
             );
         return new NotificationProviderConfigurationDetails(
             NtfyServerUrl: ntfyConfiguration.ServerUrl,
             NtfyTopic: ntfyConfiguration.Topic,
-            NtfyAccessToken: ntfyConfiguration.AccessToken
+            NtfyAccessToken: ntfyConfiguration.AccessToken is null
+                ? null
+                : NotificationSecretMask.Masked
         );
     }
 
-    public async Task<bool> SendAsync(
+    public Task<bool> SendAsync(
         NotificationDestination destination,
         NotificationEvent notification,
         CancellationToken cancellationToken
-    )
-    {
-        var startedAt = Stopwatch.GetTimestamp();
-        try
-        {
-            var configuration = JsonSerializer.Deserialize<NtfyConfiguration>(
-                destination.Configuration
-            )
-                ?? throw new InvalidOperationException(
-                    responseLocalizer["NotificationInvalidConfiguration"].Value
-                );
-            var endpoint = new Uri(
-                $"{configuration.ServerUrl.TrimEnd('/')}/{Uri.EscapeDataString(configuration.Topic)}"
-            );
-            using var request = new HttpRequestMessage(HttpMethod.Post, endpoint)
+    ) =>
+        NotificationHttpDelivery.SendAsync(
+            httpClientFactory,
+            ClientName,
+            destination.Name,
+            request =>
             {
-                Content = new StringContent(
+                var configuration =
+                    JsonSerializer.Deserialize<NtfyConfiguration>(destination.Configuration)
+                    ?? throw new InvalidOperationException(
+                        responseLocalizer["NotificationInvalidConfiguration"].Value
+                    );
+                var endpoint = new Uri(
+                    $"{configuration.ServerUrl.TrimEnd('/')}/{Uri.EscapeDataString(configuration.Topic)}"
+                );
+                request.Method = HttpMethod.Post;
+                request.RequestUri = endpoint;
+                request.Content = new StringContent(
                     NotificationMessageFormatter.Truncate(
-                        BuildMessage(notification, destination.IncludeFinancialDetails),
+                        BuildMessage(
+                            notification,
+                            destination.IncludeFinancialDetails,
+                            messageLocalizer
+                        ),
                         MaxMessageLength
                     ),
                     Encoding.UTF8,
                     "text/plain"
-                ),
-            };
-            request.Headers.TryAddWithoutValidation(
-                "Title",
-                NotificationMessageFormatter.GetTitle(messageLocalizer)
-            );
-            if (!string.IsNullOrEmpty(configuration.AccessToken))
-            {
-                request.Headers.Authorization = new AuthenticationHeaderValue(
-                    "Bearer",
-                    configuration.AccessToken
                 );
-            }
-
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(
-                cancellationToken
-            );
-            timeout.CancelAfter(TimeSpan.FromSeconds(5));
-            using var response = await httpClientFactory.CreateClient(ClientName).SendAsync(
-                request,
-                HttpCompletionOption.ResponseHeadersRead,
-                timeout.Token
-            );
-            if (!response.IsSuccessStatusCode)
-            {
-                LogHttpFailure(
-                    destination.Name,
-                    response.StatusCode,
-                    (long)Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds
+                request.Headers.TryAddWithoutValidation(
+                    "Title",
+                    NotificationMessageFormatter.GetTitle(messageLocalizer)
                 );
-                return false;
-            }
+                if (
+                    destination.IncludeFinancialDetails
+                    && notification.TransactionSummary is not null
+                )
+                {
+                    request.Headers.TryAddWithoutValidation("Markdown", "yes");
+                }
+                if (!string.IsNullOrEmpty(configuration.AccessToken))
+                {
+                    request.Headers.Authorization = new AuthenticationHeaderValue(
+                        "Bearer",
+                        configuration.AccessToken
+                    );
+                }
+            },
+            logger,
+            logLocalizer,
+            cancellationToken
+        );
 
-            return true;
-        }
-        catch (Exception exception)
-        {
-            logger.LogWarning(
-                "{LogMessage}",
-                logLocalizer[
-                    "NotificationDestinationSendFailedWithElapsedLog",
-                    destination.Name,
-                    exception.GetType().Name,
-                    GetFailureCategory(exception),
-                    (long)Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds
-                ]
-            );
-            return false;
-        }
-    }
-
-    private static string BuildMessage(NotificationEvent notification, bool includeDetails)
+    private static string BuildMessage(
+        NotificationEvent notification,
+        bool includeDetails,
+        IStringLocalizer<ResponseStrings> localizer
+    )
     {
+        if (includeDetails && notification.TransactionSummary is { } summary)
+        {
+            var lines = summary.Items.Select(item =>
+                $"- **{EscapeMarkdown(item.Merchant)}**{Environment.NewLine}"
+                + $"  {EscapeMarkdown(item.DisplayDate)} · {EscapeMarkdown(item.Category)} — **{EscapeMarkdown(item.DisplayAmount)}**"
+            );
+            var transactionDetails = string.Join(Environment.NewLine, lines);
+            if (summary.OmittedCount > 0)
+            {
+                transactionDetails +=
+                    $"{Environment.NewLine}{Environment.NewLine}{localizer["NotificationMoreTransactions", summary.OmittedCount].Value}";
+            }
+
+            return $"{notification.Message}{Environment.NewLine}{Environment.NewLine}{transactionDetails}";
+        }
+
         var details = NotificationMessageFormatter.GetFinancialDetails(
             notification,
             includeDetails,
@@ -182,45 +181,12 @@ public sealed class NotificationNtfySender(
             : $"{notification.Message}{Environment.NewLine}{Environment.NewLine}{details}";
     }
 
-    private void LogHttpFailure(
-        string destinationName,
-        HttpStatusCode statusCode,
-        long elapsedMilliseconds
-    ) =>
-        logger.LogWarning(
-            "{LogMessage}",
-            logLocalizer[
-                "NotificationDestinationHttpFailureWithElapsedLog",
-                destinationName,
-                (int)statusCode,
-                elapsedMilliseconds
-            ]
-        );
-
-    private static SendFailureCategory GetFailureCategory(Exception exception) =>
-        exception switch
-        {
-            OperationCanceledException => SendFailureCategory.TimeoutOrCancellation,
-            HttpRequestException
-            {
-                HttpRequestError: HttpRequestError.NameResolutionError,
-            } => SendFailureCategory.NameResolution,
-            HttpRequestException
-            {
-                HttpRequestError: HttpRequestError.SecureConnectionError,
-            } => SendFailureCategory.SecureConnection,
-            HttpRequestException => SendFailureCategory.Network,
-            JsonException or InvalidOperationException => SendFailureCategory.Configuration,
-            _ => SendFailureCategory.Unexpected,
-        };
-
-    private enum SendFailureCategory
-    {
-        TimeoutOrCancellation,
-        NameResolution,
-        SecureConnection,
-        Network,
-        Configuration,
-        Unexpected,
-    }
+    private static string EscapeMarkdown(string value) =>
+        value
+            .Replace("\\", "\\\\", StringComparison.Ordinal)
+            .Replace("*", "\\*", StringComparison.Ordinal)
+            .Replace("_", "\\_", StringComparison.Ordinal)
+            .Replace("`", "\\`", StringComparison.Ordinal)
+            .Replace("[", "\\[", StringComparison.Ordinal)
+            .Replace("]", "\\]", StringComparison.Ordinal);
 }

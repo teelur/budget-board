@@ -217,6 +217,9 @@
     <data name="NotificationTestMessage" xml:space="preserve">
         <value>Budget Board test notification</value>
     </data>
+    <data name="NotificationAppUpdateAvailable" xml:space="preserve">
+        <value>Budget Board update available: {0}. {1}</value>
+    </data>
     <data name="NotificationSyncFailure" xml:space="preserve">
         <value>Account synchronization failed or completed with errors.</value>
     </data>

@@ -6,7 +6,6 @@ import {
   Modal,
   MultiSelect,
   Select,
-  Textarea,
   TextInput,
 } from "@teelur/budget-board-ui";
 import React from "react";
@@ -18,6 +17,9 @@ import type {
   INotificationDestinationRequest,
   NotificationDestinationProvider,
 } from "~/models/notificationDestination";
+import { notificationSecretMask } from "~/models/notificationDestination";
+import { notificationEventTypes } from "~/models/notificationEvent";
+import NotificationProviderFields from "./NotificationProviderFields/NotificationProviderFields";
 
 interface NotificationDestinationFieldsProps {
   destination?: INotificationDestinationDetailsResponse;
@@ -49,14 +51,25 @@ const NotificationDestinationFields = ({
   });
   const headers = useField<string>({
     initialValue: webhookDestination
-      ? JSON.stringify(webhookDestination.headers, null, 2)
+      ? JSON.stringify(
+          Object.fromEntries(
+            Object.keys(webhookDestination.headers).map((key) => [
+              key,
+              notificationSecretMask,
+            ]),
+          ),
+          null,
+          2,
+        )
       : "",
   });
   const contentType = useField<string>({
     initialValue: webhookDestination?.contentType ?? "application/json",
   });
   const body = useField<string>({
-    initialValue: webhookDestination?.bodyTemplate ?? '{"content":"{{message}}"}',
+    initialValue:
+      webhookDestination?.bodyTemplate ??
+      '{"content":"{{message}}","details":"{{financial_details}}","transactions":{{transaction_details}}}',
   });
   const ntfyServerUrl = useField<string>({
     initialValue: ntfyDestination?.ntfyServerUrl ?? "https://ntfy.sh",
@@ -81,10 +94,7 @@ const NotificationDestinationFields = ({
   });
 
   const saveDestination = (data: INotificationDestinationRequest) => {
-    save.mutate(
-      { id: destination?.id, data },
-      { onSuccess: onClose },
-    );
+    save.mutate({ id: destination?.id, data }, { onSuccess: onClose });
   };
 
   const handleSave = async () => {
@@ -117,7 +127,10 @@ const NotificationDestinationFields = ({
               throw new Error("Invalid headers");
             }
             parsedHeaders = Object.fromEntries(
-              Object.entries(parsed).map(([key, value]) => [key, String(value)]),
+              Object.entries(parsed).map(([key, value]) => [
+                key,
+                String(value),
+              ]),
             );
           } catch {
             showNotification({
@@ -140,10 +153,7 @@ const NotificationDestinationFields = ({
         return;
       }
       case "ntfy":
-        if (
-          (await ntfyServerUrl.validate()) ||
-          (await ntfyTopic.validate())
-        ) {
+        if ((await ntfyServerUrl.validate()) || (await ntfyTopic.validate())) {
           return;
         }
         saveDestination({
@@ -188,84 +198,23 @@ const NotificationDestinationFields = ({
           disabled={Boolean(destination)}
           {...provider.getInputProps()}
         />
-        {provider.getValue() === "webhook" && (
-          <>
-            <TextInput
-              label={t("notification_webhook_url")}
-              {...url.getInputProps()}
-            />
-            <Textarea
-              label={t("notification_headers")}
-              description={t("notification_headers_description")}
-              {...headers.getInputProps()}
-            />
-            <Select
-              label={t("notification_content_type")}
-              data={[
-                { value: "application/json", label: "application/json" },
-                { value: "text/plain", label: "text/plain" },
-              ]}
-              {...contentType.getInputProps()}
-            />
-            <Textarea
-              label={t("notification_body_template")}
-              description={t("notification_template_description")}
-              {...body.getInputProps()}
-            />
-          </>
-        )}
-        {provider.getValue() === "ntfy" && (
-          <>
-            <TextInput
-              label={t("notification_ntfy_server_url")}
-              {...ntfyServerUrl.getInputProps()}
-            />
-            <TextInput
-              label={t("notification_ntfy_topic")}
-              {...ntfyTopic.getInputProps()}
-            />
-            <TextInput
-              type="password"
-              autoComplete="new-password"
-              label={t("notification_ntfy_access_token")}
-              description={t("notification_ntfy_access_token_description")}
-              {...ntfyAccessToken.getInputProps()}
-            />
-          </>
-        )}
-        {provider.getValue() === "discord" && (
-          <TextInput
-            type="password"
-            autoComplete="new-password"
-            label={t("notification_discord_webhook_url")}
-            {...discordWebhookUrl.getInputProps()}
-          />
-        )}
+        <NotificationProviderFields
+          provider={provider.getValue()}
+          url={url}
+          headers={headers}
+          contentType={contentType}
+          body={body}
+          ntfyServerUrl={ntfyServerUrl}
+          ntfyTopic={ntfyTopic}
+          ntfyAccessToken={ntfyAccessToken}
+          discordWebhookUrl={discordWebhookUrl}
+        />
         <MultiSelect
           label={t("notification_events")}
-          data={[
-            { value: "sync_failed", label: t("notification_sync_failed") },
-            { value: "import_failed", label: t("notification_import_failed") },
-            { value: "goal_reached", label: t("notification_goal_reached") },
-            { value: "budget_warning", label: t("notification_budget_warning") },
-            {
-              value: "transactions_added",
-              label: t("notification_transactions_added"),
-            },
-            {
-              value: "transactions_need_categorization",
-              label: t("notification_transactions_need_categorization"),
-            },
-            {
-              value: "large_transactions_added",
-              label: t("notification_large_transactions_added"),
-            },
-            {
-              value: "recurring_reminder",
-              label: t("notification_recurring_reminder"),
-            },
-            { value: "backup_failed", label: t("notification_backup_failed") },
-          ]}
+          data={notificationEventTypes.map((type) => ({
+            value: type,
+            label: t(`notification_${type}`),
+          }))}
           {...events.getInputProps()}
         />
         <Checkbox

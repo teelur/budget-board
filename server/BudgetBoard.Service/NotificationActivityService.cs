@@ -47,7 +47,7 @@ public sealed class NotificationActivityService(
         var hasBudgetWarningDestination = enabledEventTypes.Contains(
             NotificationEventTypes.BudgetWarning
         );
-        var hasTransactionActivityDestination = TransactionActivityEventTypes.Any(
+        var hasTransactionActivityDelivery = TransactionActivityEventTypes.Any(
             enabledEventTypes.Contains
         );
         var budgetSnapshots = new Dictionary<DateOnly, BudgetSnapshot>();
@@ -75,7 +75,7 @@ public sealed class NotificationActivityService(
             budgetSnapshots,
             currentBatch,
             hasBudgetWarningDestination,
-            hasTransactionActivityDestination
+            hasTransactionActivityDelivery
         );
         currentBatch = batch;
         return new ActivityScope(this, batch, isOwner: true);
@@ -112,7 +112,7 @@ public sealed class NotificationActivityService(
     {
         if (currentBatch?.UserId == userId)
         {
-            if (currentBatch.HasTransactionActivityDestination)
+            if (currentBatch.HasTransactionActivityDelivery)
             {
                 currentBatch.Transactions.TryAdd(transaction.ID, transaction);
             }
@@ -164,7 +164,7 @@ public sealed class NotificationActivityService(
                 }
             }
 
-            if (batch.HasTransactionActivityDestination)
+            if (batch.HasTransactionActivityDelivery)
             {
                 try
                 {
@@ -365,13 +365,14 @@ public sealed class NotificationActivityService(
         var settings = await userDataContext.UserSettings
             .AsNoTracking()
             .SingleOrDefaultAsync(userSettings => userSettings.UserID == userId);
-        var transactionDetails = BuildTransactionDetails(eligibleTransactions, settings);
+        var transactionSummary = BuildTransactionSummary(eligibleTransactions, settings);
         await TryDispatchAsync(
             new NotificationEvent(
                 userId,
                 NotificationEventTypes.TransactionsAdded,
                 responseLocalizer["NotificationTransactionsAdded", eligibleTransactions.Count],
-                transactionDetails
+                BuildTransactionDetails(transactionSummary),
+                transactionSummary
             )
         );
 
@@ -380,6 +381,10 @@ public sealed class NotificationActivityService(
             .ToList();
         if (uncategorizedTransactions.Count > 0)
         {
+            var uncategorizedSummary = BuildTransactionSummary(
+                uncategorizedTransactions,
+                settings
+            );
             await TryDispatchAsync(
                 new NotificationEvent(
                     userId,
@@ -388,7 +393,8 @@ public sealed class NotificationActivityService(
                         "NotificationTransactionsNeedCategorization",
                         uncategorizedTransactions.Count
                     ],
-                    BuildTransactionDetails(uncategorizedTransactions, settings)
+                    BuildTransactionDetails(uncategorizedSummary),
+                    uncategorizedSummary
                 )
             );
         }
@@ -409,17 +415,19 @@ public sealed class NotificationActivityService(
             return;
         }
 
+        var largeTransactionSummary = BuildTransactionSummary(largeTransactions, settings);
         await TryDispatchAsync(
             new NotificationEvent(
                 userId,
                 NotificationEventTypes.LargeTransactionsAdded,
                 responseLocalizer["NotificationLargeTransactionsAdded", largeTransactions.Count],
-                BuildTransactionDetails(largeTransactions, settings)
+                BuildTransactionDetails(largeTransactionSummary),
+                largeTransactionSummary
             )
         );
     }
 
-    private string BuildTransactionDetails(
+    private NotificationTransactionSummary BuildTransactionSummary(
         IReadOnlyCollection<Transaction> transactions,
         UserSettings? settings
     )
@@ -435,42 +443,57 @@ public sealed class NotificationActivityService(
         numberFormat.CurrencySymbol = GetCurrencySymbol(currencyCode);
         numberFormat.CurrencyDecimalDigits = decimalPlaces;
 
-        var details = transactions
+        var items = transactions
             .Take(MaxTransactionDetails)
-            .Select(transaction => FormatTransactionDetail(transaction, dateFormat, culture, numberFormat))
+            .Select(transaction =>
+            {
+                var merchant = string.IsNullOrWhiteSpace(transaction.MerchantName)
+                    ? responseLocalizer["NotificationUnknownMerchant"].Value
+                    : transaction.MerchantName.Trim();
+                var category = GetTransactionCategory(transaction);
+                return new NotificationTransactionItem(
+                    transaction.Date,
+                    merchant,
+                    category,
+                    transaction.Amount,
+                    transaction.Date.ToString(dateFormat, culture),
+                    FormatAmount(transaction.Amount, numberFormat)
+                );
+            })
             .ToList();
 
-        if (transactions.Count > MaxTransactionDetails)
+        return new NotificationTransactionSummary(
+            currencyCode,
+            decimalPlaces,
+            items,
+            Math.Max(0, transactions.Count - items.Count)
+        );
+    }
+
+    private string BuildTransactionDetails(NotificationTransactionSummary summary)
+    {
+        var details = summary
+            .Items.Select(item =>
+                responseLocalizer[
+                    "NotificationTransactionDetail",
+                    item.DisplayDate,
+                    item.Merchant,
+                    item.Category,
+                    item.DisplayAmount
+                ].Value
+            )
+            .ToList();
+        if (summary.OmittedCount > 0)
         {
             details.Add(
                 responseLocalizer[
                     "NotificationMoreTransactions",
-                    transactions.Count - MaxTransactionDetails
+                    summary.OmittedCount
                 ].Value
             );
         }
 
         return string.Join(Environment.NewLine, details);
-    }
-
-    private string FormatTransactionDetail(
-        Transaction transaction,
-        string dateFormat,
-        CultureInfo culture,
-        NumberFormatInfo numberFormat
-    )
-    {
-        var merchant = string.IsNullOrWhiteSpace(transaction.MerchantName)
-            ? responseLocalizer["NotificationUnknownMerchant"].Value
-            : transaction.MerchantName.Trim();
-        var category = GetTransactionCategory(transaction);
-        return responseLocalizer[
-            "NotificationTransactionDetail",
-            transaction.Date.ToString(dateFormat, culture),
-            merchant,
-            category,
-            FormatAmount(transaction.Amount, numberFormat)
-        ].Value;
     }
 
     private string GetTransactionCategory(Transaction transaction)
@@ -567,14 +590,14 @@ public sealed class NotificationActivityService(
         Dictionary<DateOnly, BudgetSnapshot> budgetSnapshots,
         ActivityBatch? previous,
         bool hasBudgetWarningDestination,
-        bool hasTransactionActivityDestination
+        bool hasTransactionActivityDelivery
     )
     {
         public Guid UserId { get; } = userId;
         public Dictionary<DateOnly, BudgetSnapshot> BudgetSnapshots { get; } = budgetSnapshots;
         public ActivityBatch? Previous { get; } = previous;
         public bool HasBudgetWarningDestination { get; } = hasBudgetWarningDestination;
-        public bool HasTransactionActivityDestination { get; } = hasTransactionActivityDestination;
+        public bool HasTransactionActivityDelivery { get; } = hasTransactionActivityDelivery;
         public Dictionary<Guid, Transaction> Transactions { get; } = [];
         public bool IsCompleted { get; set; }
     }

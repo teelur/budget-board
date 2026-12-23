@@ -1,0 +1,72 @@
+.item {
+  border-bottom: 1px solid var(--bbui-color-border);
+  padding: 0.6rem 0;
+}
+
+.notification {
+  flex: 1;
+  min-width: 0;
+  padding: 0.25rem 0.4rem;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition: background-color 150ms ease;
+
+  .notificationLabel {
+    display: block;
+    color: var(--bbui-color-text-primary);
+    font-size: var(--mantine-font-size-sm);
+    font-weight: 500;
+  }
+
+  &:hover {
+    background-color: color-mix(
+      in srgb,
+      var(--bbui-color-surface-hover) 85%,
+      var(--bbui-color-text-primary) 15%
+    );
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--bbui-color-primary);
+    outline-offset: 2px;
+  }
+}
+
+.unreadDot {
+  display: inline-block;
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  margin-inline-end: 0.4rem;
+  background-color: var(--bbui-color-primary);
+  vertical-align: middle;
+}
+
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.details {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.link {
+  color: var(--bbui-color-primary);
+  font-size: var(--mantine-font-size-sm);
+  padding: 0.25rem 0.4rem;
+}

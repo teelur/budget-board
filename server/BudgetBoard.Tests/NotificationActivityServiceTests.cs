@@ -175,6 +175,34 @@ public class NotificationActivityServiceTests
                     "NotificationTransactionDetail [2026-11-12, NotificationUnknownMerchant, NotificationUncategorized, +$12.00]"
                 )
             );
+        var transactionNotification = notifications.Single(notification =>
+            notification.Type == NotificationEventTypes.TransactionsAdded
+        );
+        transactionNotification.TransactionSummary.Should().NotBeNull();
+        transactionNotification
+            .TransactionSummary!.Items.Should()
+            .HaveCount(3)
+            .And.SatisfyRespectively(
+                item =>
+                {
+                    item.Merchant.Should().Be("Market");
+                    item.Category.Should().Be("Food: Rule applied");
+                    item.Amount.Should().Be(-45m);
+                },
+                item =>
+                {
+                    item.Merchant.Should().Be("Cafe");
+                    item.Category.Should().Be("Food: Restaurants");
+                    item.Amount.Should().Be(-40m);
+                },
+                item =>
+                {
+                    item.Merchant.Should().Be("NotificationUnknownMerchant");
+                    item.Category.Should().Be("NotificationUncategorized");
+                    item.Amount.Should().Be(12m);
+                }
+            );
+        transactionNotification.TransactionSummary.OmittedCount.Should().Be(0);
         notifications
             .Single(notification =>
                 notification.Type == NotificationEventTypes.TransactionsNeedCategorization
@@ -188,52 +216,52 @@ public class NotificationActivityServiceTests
     [Fact]
     public async Task BeginAsync_WhenNoActivityEventsAreSubscribed_SkipsActivityWork()
     {
-            var helper = new TestHelper();
-            var budgetService = new Mock<IBudgetService>();
-            budgetService
-                .Setup(service => service.ReadBudgetsAsync(helper.demoUser.Id, It.IsAny<DateOnly>()))
-                .ReturnsAsync((IReadOnlyList<IBudgetResponse>)[]);
-            var categoryService = new Mock<ITransactionCategoryService>();
-            categoryService
-                .Setup(service => service.ReadTransactionCategoriesAsync(helper.demoUser.Id))
-                .ReturnsAsync((IReadOnlyList<ITransactionCategoryResponse>)[]);
-            var dispatcher = new Mock<INotificationDispatcher>();
-            SetupActivitySubscriptions(dispatcher, helper.demoUser.Id);
-            var nowProvider = new Mock<INowProvider>();
-            nowProvider.Setup(provider => provider.Today).Returns(new DateOnly(2026, 11, 12));
-            var service = new NotificationActivityService(
-                helper.UserDataContext,
-                budgetService.Object,
-                categoryService.Object,
-                dispatcher.Object,
-                nowProvider.Object,
-                TestHelper.CreateMockLocalizer<ResponseStrings>(),
-                TestHelper.CreateMockLocalizer<LogStrings>(),
-                Mock.Of<ILogger<NotificationActivityService>>()
-            );
+        var helper = new TestHelper();
+        var budgetService = new Mock<IBudgetService>();
+        budgetService
+            .Setup(service => service.ReadBudgetsAsync(helper.demoUser.Id, It.IsAny<DateOnly>()))
+            .ReturnsAsync((IReadOnlyList<IBudgetResponse>)[]);
+        var categoryService = new Mock<ITransactionCategoryService>();
+        categoryService
+            .Setup(service => service.ReadTransactionCategoriesAsync(helper.demoUser.Id))
+            .ReturnsAsync((IReadOnlyList<ITransactionCategoryResponse>)[]);
+        var dispatcher = new Mock<INotificationDispatcher>();
+        SetupActivitySubscriptions(dispatcher, helper.demoUser.Id);
+        var nowProvider = new Mock<INowProvider>();
+        nowProvider.Setup(provider => provider.Today).Returns(new DateOnly(2026, 11, 12));
+        var service = new NotificationActivityService(
+            helper.UserDataContext,
+            budgetService.Object,
+            categoryService.Object,
+            dispatcher.Object,
+            nowProvider.Object,
+            TestHelper.CreateMockLocalizer<ResponseStrings>(),
+            TestHelper.CreateMockLocalizer<LogStrings>(),
+            Mock.Of<ILogger<NotificationActivityService>>()
+        );
 
-            await using var scope = await service.BeginAsync(helper.demoUser.Id);
-            await service.TrackTransactionCreatedAsync(
-                helper.demoUser.Id,
-                new Transaction
-                {
-                    Amount = -25,
-                    Date = new DateOnly(2026, 11, 12),
-                    Source = TransactionSource.Manual,
-                    AccountID = Guid.NewGuid(),
-                }
-            );
-            await scope.CompleteAsync();
+        await using var scope = await service.BeginAsync(helper.demoUser.Id);
+        await service.TrackTransactionCreatedAsync(
+            helper.demoUser.Id,
+            new Transaction
+            {
+                Amount = -25,
+                Date = new DateOnly(2026, 11, 12),
+                Source = TransactionSource.Manual,
+                AccountID = Guid.NewGuid(),
+            }
+        );
+        await scope.CompleteAsync();
 
-            budgetService.Verify(
-                item => item.ReadBudgetsAsync(helper.demoUser.Id, It.IsAny<DateOnly>()),
-                Times.Never
-            );
-            categoryService.Verify(
-                item => item.ReadTransactionCategoriesAsync(helper.demoUser.Id),
-                Times.Never
-            );
-            dispatcher.Verify(item => item.DispatchAsync(It.IsAny<NotificationEvent>()), Times.Never);
+        budgetService.Verify(
+            item => item.ReadBudgetsAsync(helper.demoUser.Id, It.IsAny<DateOnly>()),
+            Times.Never
+        );
+        categoryService.Verify(
+            item => item.ReadTransactionCategoriesAsync(helper.demoUser.Id),
+            Times.Never
+        );
+        dispatcher.Verify(item => item.DispatchAsync(It.IsAny<NotificationEvent>()), Times.Never);
     }
 
     [Fact]

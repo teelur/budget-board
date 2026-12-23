@@ -16,13 +16,13 @@ partial class UserDataContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261130023939_ConsumeExternalProvisioningNonces";
+    public override string LastMigrationId => "20261222215714_AddAppUpdateNotifications";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
 #pragma warning disable 612, 618
         modelBuilder
-            .HasAnnotation("ProductVersion", "11.0.0")
+            .HasAnnotation("ProductVersion", "11.0.1")
             .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -116,6 +116,25 @@ partial class UserDataContextModelSnapshot : ModelSnapshot
                 b.HasIndex("UserID");
 
                 b.ToTable("AccountType");
+            });
+
+        modelBuilder.Entity("BudgetBoard.Database.Models.AppUpdateNotificationState", b =>
+            {
+                b.Property<Guid>("UserID")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Channel")
+                    .HasMaxLength(16)
+                    .HasColumnType("character varying(16)");
+
+                b.Property<string>("LatestVersion")
+                    .IsRequired()
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)");
+
+                b.HasKey("UserID", "Channel");
+
+                b.ToTable("AppUpdateNotificationState");
             });
 
         modelBuilder.Entity("BudgetBoard.Database.Models.ApplicationUser", b =>
@@ -453,6 +472,20 @@ partial class UserDataContextModelSnapshot : ModelSnapshot
                 b.ToTable("ConsumedExternalProvisioningNonce");
             });
 
+        modelBuilder.Entity("BudgetBoard.Database.Models.DisabledInboxEvent", b =>
+            {
+                b.Property<Guid>("UserID")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("EventType")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)");
+
+                b.HasKey("UserID", "EventType");
+
+                b.ToTable("DisabledInboxEvent");
+            });
+
         modelBuilder.Entity("BudgetBoard.Database.Models.Goal", b =>
             {
                 b.Property<Guid>("ID")
@@ -486,6 +519,48 @@ partial class UserDataContextModelSnapshot : ModelSnapshot
                 b.HasIndex("UserID");
 
                 b.ToTable("Goal");
+            });
+
+        modelBuilder.Entity("BudgetBoard.Database.Models.InboxNotification", b =>
+            {
+                b.Property<Guid>("ID")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("Details")
+                    .HasColumnType("text");
+
+                b.Property<string>("Link")
+                    .HasColumnType("text");
+
+                b.Property<string>("Message")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<DateTimeOffset?>("ReadAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("TransactionSummary")
+                    .HasColumnType("jsonb");
+
+                b.Property<string>("Type")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)");
+
+                b.Property<Guid>("UserID")
+                    .HasColumnType("uuid");
+
+                b.HasKey("ID");
+
+                b.HasIndex("UserID", "ReadAt");
+
+                b.HasIndex("UserID", "CreatedAt", "ID");
+
+                b.ToTable("InboxNotification");
             });
 
         modelBuilder.Entity("BudgetBoard.Database.Models.Institution", b =>
@@ -1302,6 +1377,17 @@ partial class UserDataContextModelSnapshot : ModelSnapshot
                 b.Navigation("User");
             });
 
+        modelBuilder.Entity("BudgetBoard.Database.Models.AppUpdateNotificationState", b =>
+            {
+                b.HasOne("BudgetBoard.Database.Models.ApplicationUser", "User")
+                    .WithMany()
+                    .HasForeignKey("UserID")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("User");
+            });
+
         modelBuilder.Entity("BudgetBoard.Database.Models.Asset", b =>
             {
                 b.HasOne("BudgetBoard.Database.Models.ApplicationUser", "User")
@@ -1379,10 +1465,32 @@ partial class UserDataContextModelSnapshot : ModelSnapshot
                 b.Navigation("User");
             });
 
+        modelBuilder.Entity("BudgetBoard.Database.Models.DisabledInboxEvent", b =>
+            {
+                b.HasOne("BudgetBoard.Database.Models.ApplicationUser", "User")
+                    .WithMany()
+                    .HasForeignKey("UserID")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("User");
+            });
+
         modelBuilder.Entity("BudgetBoard.Database.Models.Goal", b =>
             {
                 b.HasOne("BudgetBoard.Database.Models.ApplicationUser", "User")
                     .WithMany("Goals")
+                    .HasForeignKey("UserID")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("User");
+            });
+
+        modelBuilder.Entity("BudgetBoard.Database.Models.InboxNotification", b =>
+            {
+                b.HasOne("BudgetBoard.Database.Models.ApplicationUser", "User")
+                    .WithMany()
                     .HasForeignKey("UserID")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();

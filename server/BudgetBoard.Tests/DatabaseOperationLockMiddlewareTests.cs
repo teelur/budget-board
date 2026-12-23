@@ -17,6 +17,49 @@ namespace BudgetBoard.IntegrationTests;
 public sealed class DatabaseOperationLockMiddlewareTests
 {
     [Fact]
+    public async Task InvokeAsync_ReleasedStreamAdmission_DoesNotHoldRequestOrDatabaseLease()
+    {
+        using var requestLimiter = CreateRequestConcurrencyLimiter(permitLimit: 1);
+        var lease = new CountingAsyncDisposable();
+        var coordinator = new Mock<IDatabaseOperationCoordinator>();
+        coordinator
+            .SetupSequence(item =>
+                item.TryAcquireApplicationRequestLockAsync(It.IsAny<CancellationToken>())
+            )
+            .ReturnsAsync(lease)
+            .ReturnsAsync(new CountingAsyncDisposable());
+        var released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var middleware = new DatabaseOperationLockMiddleware(
+            async context =>
+            {
+                if (context.Request.Path == "/stream")
+                {
+                    await context.Features.Get<DatabaseRequestAdmission>()!.DisposeAsync();
+                    released.SetResult();
+                    await finish.Task;
+                }
+            },
+            coordinator.Object,
+            Mock.Of<IStringLocalizer<ApiResponseStrings>>(),
+            NullLogger<DatabaseOperationLockMiddleware>.Instance,
+            requestLimiter
+        );
+        var stream = CreateRequestContext();
+        stream.Request.Path = "/stream";
+        var first = middleware.InvokeAsync(stream);
+        await released.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        lease.DisposeCount.Should().Be(1);
+        var second = CreateRequestContext();
+        await middleware.InvokeAsync(second);
+        second.Response.StatusCode.Should().Be(StatusCodes.Status200OK);
+        finish.SetResult();
+        await first;
+        lease.DisposeCount.Should().Be(1);
+    }
+
+    [Fact]
     public async Task InvokeAsync_WhenRestoreLockIsUnavailable_ReturnsRetryableServiceUnavailable()
     {
         using var requestLimiter = CreateRequestConcurrencyLimiter();
@@ -355,5 +398,16 @@ public sealed class DatabaseOperationLockMiddlewareTests
     private sealed class NoopAsyncDisposable : IAsyncDisposable
     {
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class CountingAsyncDisposable : IAsyncDisposable
+    {
+        public int DisposeCount { get; private set; }
+
+        public ValueTask DisposeAsync()
+        {
+            DisposeCount++;
+            return ValueTask.CompletedTask;
+        }
     }
 }
