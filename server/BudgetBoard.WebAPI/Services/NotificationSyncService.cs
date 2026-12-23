@@ -13,10 +13,12 @@ public sealed class NotificationSyncService(
     IStringLocalizer<ApiLogStrings> logLocalizer,
     ILogger<NotificationSyncService> logger,
     INotificationActivityService notificationActivityService,
-    INotificationReminderService notificationReminderService
+    INotificationReminderService notificationReminderService,
+    IAppUpdateNotificationService appUpdateNotificationService
 ) : ISyncService
 {
     private const int MaxSyncErrorDetailsLength = 2000;
+    private static readonly TimeSpan AppUpdateCheckTimeout = TimeSpan.FromSeconds(3);
 
     public async Task<IReadOnlyList<SyncError>> SyncAsync(Guid userGuid)
     {
@@ -43,6 +45,7 @@ public sealed class NotificationSyncService(
             );
             await NotifyFailureAsync(userGuid, details: details);
             await CheckRecurringRemindersAsync(userGuid);
+            await CheckAppUpdatesAsync(userGuid);
             throw;
         }
 
@@ -72,7 +75,27 @@ public sealed class NotificationSyncService(
             );
         }
         await CheckRecurringRemindersAsync(userGuid);
+        await CheckAppUpdatesAsync(userGuid);
         return errors;
+    }
+
+    private async Task CheckAppUpdatesAsync(Guid userId)
+    {
+        using var timeout = new CancellationTokenSource(AppUpdateCheckTimeout);
+        try
+        {
+            await appUpdateNotificationService.CheckAsync(userId, timeout.Token);
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(
+                "{LogMessage}",
+                logLocalizer[
+                    "NotificationAppUpdateCheckFailedLog",
+                    exception.GetType().Name
+                ]
+            );
+        }
     }
 
     private async Task CheckRecurringRemindersAsync(Guid userId)

@@ -459,7 +459,8 @@ builder.Services.AddScoped<ISyncService>(services =>
         services.GetRequiredService<IStringLocalizer<ApiLogStrings>>(),
         services.GetRequiredService<ILogger<NotificationSyncService>>(),
         services.GetRequiredService<INotificationActivityService>(),
-        services.GetRequiredService<INotificationReminderService>()
+        services.GetRequiredService<INotificationReminderService>(),
+        services.GetRequiredService<IAppUpdateNotificationService>()
     )
 );
 builder.Services.AddScoped<

@@ -53,12 +53,18 @@ public class PublicNetworkHttpHandlerTests
     {
         var inner = new RecordingHandler(_ => CreateRedirect(HttpStatusCode.Found, "http://example.com/next"));
         using var invoker = new HttpMessageInvoker(new PublicNetworkRedirectHandler(s_localizer) { InnerHandler = inner });
+        var observed = new List<(HttpStatusCode Status, bool SameOrigin)>();
+        var request = new HttpRequestMessage(HttpMethod.Get, "https://example.com/start");
+        request.Options.Set(
+            PublicNetworkRedirectHandler.RedirectObserverKey,
+            (status, sameOrigin) => observed.Add((status, sameOrigin))
+        );
 
-        var act = () =>
-            invoker.SendAsync(new HttpRequestMessage(HttpMethod.Get, "https://example.com/start"), CancellationToken.None);
+        var act = () => invoker.SendAsync(request, CancellationToken.None);
 
         await act.Should().ThrowAsync<HttpRequestException>();
         inner.Requests.Should().HaveCount(1);
+        observed.Should().Equal((HttpStatusCode.Found, false));
     }
 
     [Fact]
@@ -85,14 +91,19 @@ public class PublicNetworkHttpHandlerTests
     {
         var inner = new RecordingHandler(_ => CreateRedirect(HttpStatusCode.Found, "https://example.com/again"));
         using var invoker = new HttpMessageInvoker(new PublicNetworkRedirectHandler(s_localizer) { InnerHandler = inner });
-
-        using var response = await invoker.SendAsync(
-            new HttpRequestMessage(HttpMethod.Get, "https://example.com/start"),
-            CancellationToken.None
+        var observed = new List<(HttpStatusCode Status, bool SameOrigin)>();
+        var request = new HttpRequestMessage(HttpMethod.Get, "https://example.com/start");
+        request.Options.Set(
+            PublicNetworkRedirectHandler.RedirectObserverKey,
+            (status, sameOrigin) => observed.Add((status, sameOrigin))
         );
+
+        using var response = await invoker.SendAsync(request, CancellationToken.None);
 
         response.StatusCode.Should().Be(HttpStatusCode.Found);
         inner.Requests.Should().HaveCount(6);
+        observed.Should().HaveCount(6);
+        observed.Should().OnlyContain(redirect => redirect.Status == HttpStatusCode.Found && redirect.SameOrigin);
     }
 
     [Fact]
