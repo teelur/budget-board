@@ -3,7 +3,6 @@ import i18n from "~/i18n/config";
 
 export const accountsQueryKey: string = "accounts";
 export const accountTypesQueryKey: string = "accountTypes";
-export const appUpdateQueryKey: string = "appUpdate";
 export const applicationUserQueryKey: string = "applicationUser";
 export const applicationUserRecoveryStateQueryKey: string =
   "applicationUserRecoveryState";
