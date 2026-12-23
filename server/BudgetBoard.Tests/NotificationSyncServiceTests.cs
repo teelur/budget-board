@@ -158,6 +158,11 @@ public class NotificationSyncServiceTests
         var userId = Guid.NewGuid();
         var reminderService = new Mock<INotificationReminderService>();
         var appUpdateService = new Mock<IAppUpdateNotificationService>();
+        CancellationToken appUpdateToken = default;
+        appUpdateService
+            .Setup(update => update.CheckAsync(userId, It.IsAny<CancellationToken>()))
+            .Callback<Guid, CancellationToken>((_, token) => appUpdateToken = token)
+            .Returns(Task.CompletedTask);
         var service = CreateService(
             sync.Object,
             dispatcher.Object,
@@ -168,6 +173,7 @@ public class NotificationSyncServiceTests
         await service.SyncAsync(userId);
 
         dispatcher.Verify(d => d.DispatchAsync(It.IsAny<NotificationEvent>()), Times.Never);
+        appUpdateToken.CanBeCanceled.Should().BeTrue();
         appUpdateService.Verify(
             update => update.CheckAsync(userId, It.IsAny<CancellationToken>()),
             Times.Once

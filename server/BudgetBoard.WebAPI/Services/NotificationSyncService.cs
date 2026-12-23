@@ -18,6 +18,7 @@ public sealed class NotificationSyncService(
 ) : ISyncService
 {
     private const int MaxSyncErrorDetailsLength = 2000;
+    private static readonly TimeSpan AppUpdateCheckTimeout = TimeSpan.FromSeconds(3);
 
     public async Task<IReadOnlyList<SyncError>> SyncAsync(Guid userGuid)
     {
@@ -80,9 +81,10 @@ public sealed class NotificationSyncService(
 
     private async Task CheckAppUpdatesAsync(Guid userId)
     {
+        using var timeout = new CancellationTokenSource(AppUpdateCheckTimeout);
         try
         {
-            await appUpdateNotificationService.CheckAsync(userId, CancellationToken.None);
+            await appUpdateNotificationService.CheckAsync(userId, timeout.Token);
         }
         catch (Exception exception)
         {
