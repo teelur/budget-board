@@ -28,11 +28,15 @@ public sealed class AppUpdateNotificationService(
 
     public async Task CheckAsync(
         Guid userId,
-        string currentVersion,
         CancellationToken cancellationToken
     )
     {
-        if (configuration.GetValue<bool>("DISABLE_UPDATE_CHECK") || currentVersion.Length > 128)
+        var currentVersion = configuration.GetValue<string>("APP_VERSION")?.Trim();
+        if (
+            configuration.GetValue<bool>("DISABLE_UPDATE_CHECK")
+            || string.IsNullOrWhiteSpace(currentVersion)
+            || currentVersion.Length > 128
+        )
             return;
 
         var channel =

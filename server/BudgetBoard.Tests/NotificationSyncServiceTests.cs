@@ -98,11 +98,17 @@ public class NotificationSyncServiceTests
         sync.Setup(s => s.SyncAsync(userId)).ThrowsAsync(error);
         var dispatcher = new Mock<INotificationDispatcher>();
         var reminderService = new Mock<INotificationReminderService>();
+        var appUpdateService = new Mock<IAppUpdateNotificationService>();
         NotificationEvent? notification = null;
         dispatcher.Setup(d => d.DispatchAsync(It.IsAny<NotificationEvent>()))
             .Callback<NotificationEvent>(eventData => notification = eventData)
             .ThrowsAsync(new InvalidOperationException("delivery failed"));
-        var service = CreateService(sync.Object, dispatcher.Object, reminderService.Object);
+        var service = CreateService(
+            sync.Object,
+            dispatcher.Object,
+            reminderService.Object,
+            appUpdateNotificationService: appUpdateService.Object
+        );
 
         var action = () => service.SyncAsync(userId);
 
@@ -115,6 +121,10 @@ public class NotificationSyncServiceTests
         dispatcher.Verify(d => d.DispatchAsync(It.IsAny<NotificationEvent>()), Times.Once);
         reminderService.Verify(
             reminder => reminder.CheckAfterSyncAsync(userId),
+            Times.Once
+        );
+        appUpdateService.Verify(
+            update => update.CheckAsync(userId, It.IsAny<CancellationToken>()),
             Times.Once
         );
     }
@@ -147,13 +157,48 @@ public class NotificationSyncServiceTests
         var dispatcher = new Mock<INotificationDispatcher>();
         var userId = Guid.NewGuid();
         var reminderService = new Mock<INotificationReminderService>();
-        var service = CreateService(sync.Object, dispatcher.Object, reminderService.Object);
+        var appUpdateService = new Mock<IAppUpdateNotificationService>();
+        var service = CreateService(
+            sync.Object,
+            dispatcher.Object,
+            reminderService.Object,
+            appUpdateNotificationService: appUpdateService.Object
+        );
 
         await service.SyncAsync(userId);
 
         dispatcher.Verify(d => d.DispatchAsync(It.IsAny<NotificationEvent>()), Times.Never);
+        appUpdateService.Verify(
+            update => update.CheckAsync(userId, It.IsAny<CancellationToken>()),
+            Times.Once
+        );
         reminderService.Verify(
             reminder => reminder.CheckAfterSyncAsync(userId),
+            Times.Once
+        );
+    }
+
+    [Fact]
+    public async Task SyncAsync_WhenUpdateCheckThrows_PreservesSyncResult()
+    {
+        var userId = Guid.NewGuid();
+        var sync = new Mock<ISyncService>();
+        sync.Setup(service => service.SyncAsync(userId)).ReturnsAsync([]);
+        var appUpdateService = new Mock<IAppUpdateNotificationService>();
+        appUpdateService
+            .Setup(service => service.CheckAsync(userId, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("update check failed"));
+        var service = CreateService(
+            sync.Object,
+            Mock.Of<INotificationDispatcher>(),
+            appUpdateNotificationService: appUpdateService.Object
+        );
+
+        var errors = await service.SyncAsync(userId);
+
+        errors.Should().BeEmpty();
+        appUpdateService.Verify(
+            update => update.CheckAsync(userId, It.IsAny<CancellationToken>()),
             Times.Once
         );
     }
@@ -196,7 +241,8 @@ public class NotificationSyncServiceTests
         INotificationDispatcher dispatcher,
         INotificationReminderService? reminderService = null,
         INotificationActivityService? activityService = null,
-        ILogger<NotificationSyncService>? logger = null
+        ILogger<NotificationSyncService>? logger = null,
+        IAppUpdateNotificationService? appUpdateNotificationService = null
     ) => new(
         sync,
         dispatcher,
@@ -204,6 +250,7 @@ public class NotificationSyncServiceTests
         TestHelper.CreateMockLocalizer<ApiLogStrings>(),
         logger ?? Mock.Of<ILogger<NotificationSyncService>>(),
         activityService ?? TestHelper.CreateMockNotificationActivityService(),
-        reminderService ?? Mock.Of<INotificationReminderService>()
+        reminderService ?? Mock.Of<INotificationReminderService>(),
+        appUpdateNotificationService ?? Mock.Of<IAppUpdateNotificationService>()
     );
 }
