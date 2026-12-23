@@ -144,6 +144,8 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: ./server
+          build-args: |
+            APP_VERSION=${{ github.event.release.tag_name }}
           platforms: ${{ matrix.platform }}
           outputs: type=image,name=ghcr.io/teelur/budget-board/server,push-by-digest=true,name-canonical=true,push=true
 

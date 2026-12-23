@@ -15,10 +15,8 @@ import { AccountTypeProvider } from "~/providers/AccountTypeProvider/AccountType
 import { AssetTypeProvider } from "~/providers/AssetTypeProvider/AssetTypeProvider";
 import { TransactionImportJobProvider } from "~/providers/TransactionImportJobProvider/TransactionImportJobProvider";
 import TransactionImportJobPanel from "~/components/TransactionImportJobPanel/TransactionImportJobPanel";
-import { useAppUpdateQuery } from "~/hooks/queries/useAppUpdateQuery";
 
 const Authorized = (): React.ReactNode => {
-  useAppUpdateQuery();
   const [isNavbarOpen, { toggle, close }] = useDisclosure();
   const isMobile = useMediaQuery(
     "(max-width: 29.999em)",

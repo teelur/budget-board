@@ -46,11 +46,11 @@ public sealed class AppUpdateNotificationServiceTests
         var dispatcher = EnabledDispatcher();
         var service = CreateService(context, updates.Object, dispatcher.Object);
 
-        await service.CheckAsync(users[0].Id, "v3.0.0", CancellationToken.None);
-        await service.CheckAsync(users[0].Id, "v3.0.0", CancellationToken.None);
-        await service.CheckAsync(users[1].Id, "v3.0.0", CancellationToken.None);
+        await service.CheckAsync(users[0].Id, CancellationToken.None);
+        await service.CheckAsync(users[0].Id, CancellationToken.None);
+        await service.CheckAsync(users[1].Id, CancellationToken.None);
         version = "v3.2.0";
-        await service.CheckAsync(users[0].Id, "v3.0.0", CancellationToken.None);
+        await service.CheckAsync(users[0].Id, CancellationToken.None);
 
         dispatcher.Verify(
             d =>
@@ -97,10 +97,10 @@ public sealed class AppUpdateNotificationServiceTests
             .ReturnsAsync(() => ++attempts > 1);
         var service = CreateService(context, updates.Object, dispatcher.Object);
 
-        await service.CheckAsync(user.Id, "v3.0.0", CancellationToken.None);
+        await service.CheckAsync(user.Id, CancellationToken.None);
         (await context.AppUpdateNotificationStates.CountAsync()).Should().Be(0);
 
-        await service.CheckAsync(user.Id, "v3.0.0", CancellationToken.None);
+        await service.CheckAsync(user.Id, CancellationToken.None);
 
         attempts.Should().Be(2);
         (await context.AppUpdateNotificationStates.CountAsync()).Should().Be(1);
@@ -130,7 +130,7 @@ public sealed class AppUpdateNotificationServiceTests
             .ReturnsAsync(() => update);
         var disabled = new Mock<INotificationDispatcher>();
         var service = CreateService(context, updates.Object, disabled.Object);
-        await service.CheckAsync(user.Id, "v2.0.0", CancellationToken.None);
+        await service.CheckAsync(user.Id, CancellationToken.None);
         updates.Verify(
             service => service.GetLatestAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
             Times.Never
@@ -143,19 +143,37 @@ public sealed class AppUpdateNotificationServiceTests
             )
             .Build();
         await CreateService(context, updates.Object, dispatcher.Object, globalDisabled)
-            .CheckAsync(user.Id, "v2.0.0", CancellationToken.None);
+            .CheckAsync(user.Id, CancellationToken.None);
+        updates.Verify(
+            service => service.GetLatestAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            Times.Never
+        );
+
+        await CreateService(
+                context,
+                updates.Object,
+                dispatcher.Object,
+                new ConfigurationBuilder().Build()
+            )
+            .CheckAsync(user.Id, CancellationToken.None);
         updates.Verify(
             service => service.GetLatestAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
             Times.Never
         );
 
         service = CreateService(context, updates.Object, dispatcher.Object);
-        await service.CheckAsync(user.Id, "v3.0.0", CancellationToken.None);
+        await service.CheckAsync(user.Id, CancellationToken.None);
         update = update with { LatestVersion = "v2.9.0" };
-        await service.CheckAsync(user.Id, "v3.0.0", CancellationToken.None);
+        await service.CheckAsync(user.Id, CancellationToken.None);
         update = update with { LatestVersion = "v3.1.0", Url = "https://example.com/release" };
-        await service.CheckAsync(user.Id, "v3.0.0", CancellationToken.None);
-        await service.CheckAsync(user.Id, "invalid", CancellationToken.None);
+        await service.CheckAsync(user.Id, CancellationToken.None);
+        await CreateService(
+                context,
+                updates.Object,
+                dispatcher.Object,
+                currentVersion: "invalid"
+            )
+            .CheckAsync(user.Id, CancellationToken.None);
 
         dispatcher.Verify(d => d.TryDispatchAsync(It.IsAny<NotificationEvent>()), Times.Never);
         (await context.AppUpdateNotificationStates.CountAsync()).Should().Be(0);
@@ -184,10 +202,21 @@ public sealed class AppUpdateNotificationServiceTests
                 )
             );
         var dispatcher = EnabledDispatcher();
-        var service = CreateService(context, updates.Object, dispatcher.Object);
+        var service = CreateService(
+            context,
+            updates.Object,
+            dispatcher.Object,
+            currentVersion: "sha-abcdef1"
+        );
 
-        await service.CheckAsync(user.Id, "sha-abcdef1", CancellationToken.None);
-        await service.CheckAsync(user.Id, "sha-1234567", CancellationToken.None);
+        await service.CheckAsync(user.Id, CancellationToken.None);
+        await CreateService(
+                context,
+                updates.Object,
+                dispatcher.Object,
+                currentVersion: "sha-1234567"
+            )
+            .CheckAsync(user.Id, CancellationToken.None);
         dispatcher.Verify(d => d.TryDispatchAsync(It.IsAny<NotificationEvent>()), Times.Once);
     }
 
@@ -258,7 +287,7 @@ public sealed class AppUpdateNotificationServiceTests
                 )
             );
         var service = CreateService(context, updates.Object, dispatcher);
-        await service.CheckAsync(user.Id, "v3.0.0", CancellationToken.None);
+        await service.CheckAsync(user.Id, CancellationToken.None);
         (await context.InboxNotifications.CountAsync()).Should().Be(0);
         external.Verify(
             p =>
@@ -274,7 +303,7 @@ public sealed class AppUpdateNotificationServiceTests
         destination.Enabled = false;
         await context.SaveChangesAsync();
         version = "v3.2.0";
-        await service.CheckAsync(user.Id, "v3.0.0", CancellationToken.None);
+        await service.CheckAsync(user.Id, CancellationToken.None);
         var inboxItem = await context.InboxNotifications.SingleAsync();
         inboxItem.Link.Should().Be("https://github.com/teelur/budget-board/releases/tag/v3.2.0");
         external.Verify(
@@ -309,7 +338,8 @@ public sealed class AppUpdateNotificationServiceTests
         UserDataContext context,
         IAppUpdateService updates,
         INotificationDispatcher dispatcher,
-        IConfiguration? configuration = null
+        IConfiguration? configuration = null,
+        string currentVersion = "v3.0.0"
     )
     {
         var localizer = new Mock<IStringLocalizer<ApiResponseStrings>>();
@@ -323,7 +353,12 @@ public sealed class AppUpdateNotificationServiceTests
             context,
             updates,
             dispatcher,
-            configuration ?? new ConfigurationBuilder().Build(),
+            configuration
+                ?? new ConfigurationBuilder()
+                    .AddInMemoryCollection(
+                        new Dictionary<string, string?> { ["APP_VERSION"] = currentVersion }
+                    )
+                    .Build(),
             localizer.Object
         );
     }

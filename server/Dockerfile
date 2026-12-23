@@ -8,6 +8,8 @@ RUN dotnet publish "BudgetBoard.WebAPI/BudgetBoard.WebAPI.csproj" -c $configurat
 
 FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS final
 WORKDIR /app
+ARG APP_VERSION=unknown
+ENV APP_VERSION=${APP_VERSION}
 RUN for i in 1 2 3; do \
 		apt-get update -o Acquire::ForceIPv4=true -o Acquire::Retries=3 && break; \
 		if [ "$i" -eq 3 ]; then exit 1; fi; \
