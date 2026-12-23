@@ -122,6 +122,8 @@ public static class PublicNetworkHttpHandler
 public sealed class PublicNetworkRedirectHandler(IStringLocalizer<ResponseStrings> responseLocalizer) : DelegatingHandler
 {
     private const int MaxRedirects = 5;
+    public static readonly HttpRequestOptionsKey<Action<HttpStatusCode, bool>> RedirectObserverKey =
+        new("PublicNetworkRedirectObserver");
 
     protected override async Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request,
@@ -149,6 +151,17 @@ public sealed class PublicNetworkRedirectHandler(IStringLocalizer<ResponseString
                 try
                 {
                     next = CreateRedirectRequest(current, response);
+                    if (request.Options.TryGetValue(RedirectObserverKey, out var observer))
+                    {
+                        var source = current.RequestUri!;
+                        var target = next.RequestUri!;
+                        observer(
+                            response.StatusCode,
+                            source.Scheme.Equals(target.Scheme, StringComparison.OrdinalIgnoreCase)
+                                && source.IdnHost.Equals(target.IdnHost, StringComparison.OrdinalIgnoreCase)
+                                && source.Port == target.Port
+                        );
+                    }
                 }
                 finally
                 {

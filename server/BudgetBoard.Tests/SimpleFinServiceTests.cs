@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Net;
 using Bogus;
 using BudgetBoard.Database.Models;
 using BudgetBoard.Service;
@@ -722,6 +724,116 @@ public class SimpleFinServiceTests
         warningMessages.Should().NotContain(message =>
             message != null && message.Contains("demo:demo")
         );
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("https://example.com/redirected?secret=destination-secret", true)]
+    [InlineData("https://other.example/redirected?secret=destination-secret", false)]
+    public async Task RefreshAccountsAsync_LogsSafeRedirectDiagnostics(
+        string? redirectTarget,
+        bool sameOrigin
+    )
+    {
+        var helper = new TestHelper();
+        helper.demoUser.SimpleFinAccessToken = "https://private-user:private-password@example.com/private-path";
+        helper.UserDataContext.SaveChanges();
+
+        var authorizations = new List<string?>();
+        var handler = new Mock<HttpMessageHandler>();
+        handler.Protected()
+            .Setup<Task<HttpResponseMessage>>(
+                "SendAsync",
+                ItExpr.IsAny<HttpRequestMessage>(),
+                ItExpr.IsAny<CancellationToken>()
+            )
+            .ReturnsAsync((HttpRequestMessage request, CancellationToken _) =>
+            {
+                authorizations.Add(request.Headers.Authorization?.ToString());
+                if (redirectTarget != null && authorizations.Count == 1)
+                {
+                    var redirect = new HttpResponseMessage(HttpStatusCode.Found);
+                    redirect.Headers.Location = new Uri(redirectTarget);
+                    return redirect;
+                }
+
+                return new HttpResponseMessage(
+                    redirectTarget == null ? HttpStatusCode.OK : HttpStatusCode.Forbidden
+                )
+                {
+                    Content = new StringContent(
+                        redirectTarget == null
+                            ? """{"errors":[],"accounts":[]}"""
+                            : """{"errors":["No credentials provided"],"accounts":[]}"""
+                    ),
+                };
+            });
+        using var client = new HttpClient(
+            new PublicNetworkRedirectHandler(TestHelper.CreateMockLocalizer<ResponseStrings>())
+            {
+                InnerHandler = handler.Object,
+            }
+        );
+        var factory = new Mock<IHttpClientFactory>();
+        factory.Setup(f => f.CreateClient(SimpleFinService.ClientName)).Returns(client);
+        var logger = new Mock<ILogger<ISimpleFinService>>();
+        var service = new SimpleFinService(
+            factory.Object,
+            helper.UserDataContext,
+            logger.Object,
+            Mock.Of<INowProvider>(),
+            Mock.Of<IAccountService>(),
+            Mock.Of<ITransactionService>(),
+            Mock.Of<IBalanceService>(),
+            Mock.Of<ISimpleFinOrganizationService>(),
+            Mock.Of<ISimpleFinAccountService>(),
+            TestHelper.CreateMockLocalizer<ResponseStrings>(),
+            TestHelper.CreateMockLocalizer<LogStrings>()
+        );
+        using var activity = new Activity("test-sync");
+        activity.SetIdFormat(ActivityIdFormat.W3C);
+        activity.Start();
+
+        var errors = await service.RefreshAccountsAsync(helper.demoUser.Id);
+
+        var messages = logger.Invocations
+            .Where(invocation => invocation.Method.Name == nameof(ILogger.Log))
+            .Select(invocation => invocation.Arguments[2]?.ToString() ?? string.Empty)
+            .ToArray();
+        var expectedStatus = redirectTarget == null ? 200 : 403;
+        var expectedRedirectCount = redirectTarget == null ? 0 : 1;
+        messages.Should().Contain(message =>
+            message.Contains("SimpleFinRequestCompletedLog")
+            && message.Contains(activity.TraceId.ToString())
+            && message.Contains($"SimpleFinAccountRefreshOperation, {expectedStatus},")
+            && message.EndsWith($", {expectedRedirectCount}]")
+        );
+        authorizations[0].Should().StartWith("Basic ");
+        if (redirectTarget == null)
+        {
+            errors.Should().BeEmpty();
+            messages.Should().NotContain(message => message.Contains("SimpleFinRedirectLog"));
+        }
+        else
+        {
+            errors.Should().ContainSingle().Which.Should().Be("No credentials provided");
+            authorizations.Should().HaveCount(2);
+            authorizations[1].Should().BeNull();
+            messages.Should().Contain(message =>
+                message.Contains("SimpleFinRedirectLog")
+                && message.Contains(activity.TraceId.ToString())
+                && message.Contains($"SimpleFinAccountRefreshOperation, 302, {sameOrigin}")
+            );
+        }
+        foreach (var message in messages)
+        {
+            message.Should().NotContain("private-user")
+                .And.NotContain("private-password")
+                .And.NotContain("private-path")
+                .And.NotContain("destination-secret")
+                .And.NotContain("example.com")
+                .And.NotContain(authorizations[0]!);
+        }
     }
 
     [Fact]
