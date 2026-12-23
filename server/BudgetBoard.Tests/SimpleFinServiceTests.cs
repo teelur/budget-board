@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net;
+using System.Text.RegularExpressions;
 using Bogus;
 using BudgetBoard.Database.Models;
 using BudgetBoard.Service;
@@ -727,12 +728,19 @@ public class SimpleFinServiceTests
     }
 
     [Theory]
-    [InlineData(null, false)]
-    [InlineData("https://example.com/redirected?secret=destination-secret", true)]
-    [InlineData("https://other.example/redirected?secret=destination-secret", false)]
-    public async Task RefreshAccountsAsync_LogsSafeRedirectDiagnostics(
+    [InlineData(false, null, false, 0)]
+    [InlineData(false, "https://example.com/redirected?secret=destination-secret", true, 1)]
+    [InlineData(false, "https://other.example/redirected?secret=destination-secret", false, 1)]
+    [InlineData(true, null, false, 0)]
+    [InlineData(true, "https://example.com/redirected?secret=destination-secret", true, 1)]
+    [InlineData(true, "https://other.example/redirected?secret=destination-secret", false, 1)]
+    [InlineData(true, "https://example.com/redirected?secret=destination-secret", true, 6)]
+    [InlineData(true, "http://example.com/redirected?secret=destination-secret", false, 1)]
+    public async Task SimpleFinSyncRequest_LogsSafeRedirectDiagnostics(
+        bool transactionHistory,
         string? redirectTarget,
-        bool sameOrigin
+        bool sameOrigin,
+        int redirectResponses
     )
     {
         var helper = new TestHelper();
@@ -750,9 +758,12 @@ public class SimpleFinServiceTests
             .ReturnsAsync((HttpRequestMessage request, CancellationToken _) =>
             {
                 authorizations.Add(request.Headers.Authorization?.ToString());
-                if (redirectTarget != null && authorizations.Count == 1)
+                if (redirectTarget != null && authorizations.Count <= redirectResponses)
                 {
-                    var redirect = new HttpResponseMessage(HttpStatusCode.Found);
+                    var redirect = new HttpResponseMessage(HttpStatusCode.Found)
+                    {
+                        Content = new StringContent("""{"errors":[],"accounts":[]}"""),
+                    };
                     redirect.Headers.Location = new Uri(redirectTarget);
                     return redirect;
                 }
@@ -777,11 +788,14 @@ public class SimpleFinServiceTests
         var factory = new Mock<IHttpClientFactory>();
         factory.Setup(f => f.CreateClient(SimpleFinService.ClientName)).Returns(client);
         var logger = new Mock<ILogger<ISimpleFinService>>();
+        var nowProvider = new Mock<INowProvider>();
+        nowProvider.SetupGet(provider => provider.UtcNow)
+            .Returns(new DateTime(2026, 12, 23, 12, 0, 0, DateTimeKind.Utc));
         var service = new SimpleFinService(
             factory.Object,
             helper.UserDataContext,
             logger.Object,
-            Mock.Of<INowProvider>(),
+            nowProvider.Object,
             Mock.Of<IAccountService>(),
             Mock.Of<ITransactionService>(),
             Mock.Of<IBalanceService>(),
@@ -794,20 +808,31 @@ public class SimpleFinServiceTests
         activity.SetIdFormat(ActivityIdFormat.W3C);
         activity.Start();
 
-        var errors = await service.RefreshAccountsAsync(helper.demoUser.Id);
+        var errors = transactionHistory
+            ? await service.SyncTransactionHistoryAsync(helper.demoUser.Id)
+            : await service.RefreshAccountsAsync(helper.demoUser.Id);
 
         var messages = logger.Invocations
             .Where(invocation => invocation.Method.Name == nameof(ILogger.Log))
             .Select(invocation => invocation.Arguments[2]?.ToString() ?? string.Empty)
             .ToArray();
-        var expectedStatus = redirectTarget == null ? 200 : 403;
-        var expectedRedirectCount = redirectTarget == null ? 0 : 1;
-        messages.Should().Contain(message =>
-            message.Contains("SimpleFinRequestCompletedLog")
-            && message.Contains(activity.TraceId.ToString())
-            && message.Contains($"SimpleFinAccountRefreshOperation, {expectedStatus},")
-            && message.EndsWith($", {expectedRedirectCount}]")
-        );
+        var expectedStatus = redirectTarget == null ? 200 : redirectResponses == 6 ? 302 : 403;
+        var blocked = redirectTarget?.StartsWith("http://", StringComparison.Ordinal) == true;
+        var operation = transactionHistory
+            ? "SimpleFinTransactionHistoryOperation"
+            : "SimpleFinAccountRefreshOperation";
+        if (blocked)
+        {
+            messages.Should().NotContain(message => message.Contains("SimpleFinRequestCompletedLog"));
+        }
+        else
+        {
+            messages.Should().Contain(message =>
+                message.Contains("SimpleFinRequestCompletedLog")
+                && message.Contains(activity.TraceId.ToString())
+                && Regex.IsMatch(message, $@"{operation}, {expectedStatus}, \d+, {redirectResponses}\]$")
+            );
+        }
         authorizations[0].Should().StartWith("Basic ");
         if (redirectTarget == null)
         {
@@ -816,14 +841,25 @@ public class SimpleFinServiceTests
         }
         else
         {
-            errors.Should().ContainSingle().Which.Should().Be("No credentials provided");
-            authorizations.Should().HaveCount(2);
-            authorizations[1].Should().BeNull();
-            messages.Should().Contain(message =>
+            if (blocked)
+            {
+                errors.Should().ContainSingle().Which.Should().Be("SimpleFinDataRequestError");
+            }
+            else if (redirectResponses == 6)
+            {
+                errors.Should().BeEmpty();
+            }
+            else
+            {
+                errors.Should().ContainSingle().Which.Should().Be("No credentials provided");
+            }
+            authorizations.Should().HaveCount(blocked ? 1 : redirectResponses == 6 ? 6 : 2);
+            authorizations.Skip(1).Should().OnlyContain(authorization => authorization == null);
+            messages.Count(message =>
                 message.Contains("SimpleFinRedirectLog")
                 && message.Contains(activity.TraceId.ToString())
-                && message.Contains($"SimpleFinAccountRefreshOperation, 302, {sameOrigin}")
-            );
+                && message.Contains($"{operation}, 302, {sameOrigin}")
+            ).Should().Be(redirectResponses);
         }
         foreach (var message in messages)
         {

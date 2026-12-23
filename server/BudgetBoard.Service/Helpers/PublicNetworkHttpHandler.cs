@@ -142,7 +142,22 @@ public sealed class PublicNetworkRedirectHandler(IStringLocalizer<ResponseString
             for (var redirectCount = 0; ; redirectCount++)
             {
                 var response = await base.SendAsync(current, cancellationToken);
-                if (!IsRedirect(response) || redirectCount == MaxRedirects)
+                if (!IsRedirect(response))
+                {
+                    return response;
+                }
+
+                if (request.Options.TryGetValue(RedirectObserverKey, out var observer))
+                {
+                    var source = current.RequestUri!;
+                    var sameOrigin = Uri.TryCreate(source, response.Headers.Location, out var target)
+                        && source.Scheme.Equals(target.Scheme, StringComparison.OrdinalIgnoreCase)
+                        && source.IdnHost.Equals(target.IdnHost, StringComparison.OrdinalIgnoreCase)
+                        && source.Port == target.Port;
+                    observer(response.StatusCode, sameOrigin);
+                }
+
+                if (redirectCount == MaxRedirects)
                 {
                     return response;
                 }
@@ -151,17 +166,6 @@ public sealed class PublicNetworkRedirectHandler(IStringLocalizer<ResponseString
                 try
                 {
                     next = CreateRedirectRequest(current, response);
-                    if (request.Options.TryGetValue(RedirectObserverKey, out var observer))
-                    {
-                        var source = current.RequestUri!;
-                        var target = next.RequestUri!;
-                        observer(
-                            response.StatusCode,
-                            source.Scheme.Equals(target.Scheme, StringComparison.OrdinalIgnoreCase)
-                                && source.IdnHost.Equals(target.IdnHost, StringComparison.OrdinalIgnoreCase)
-                                && source.Port == target.Port
-                        );
-                    }
                 }
                 finally
                 {
