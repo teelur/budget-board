@@ -92,8 +92,8 @@ const Welcome = (): React.ReactNode => {
 
   return (
     <AppShell>
-      <AppShellMain>
-        <Group w="100%" h="100vh" justify="center">
+      <AppShellMain h="100dvh" style={{ overflowY: "auto" }}>
+        <Group w="100%" mih="100%" justify="center">
           <Stack w="500px" maw="100%" align="center">
             <Stack align="center" gap="0.25rem">
               <BodyText component="h6">{t("welcome_to")}</BodyText>

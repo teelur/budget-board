@@ -29,8 +29,7 @@ const OidcUsernameSetup = (props: OidcUsernameSetupProps): React.ReactNode => {
   const { t } = useTranslation();
   const { emailRecoveryEnabled, loading: authLoading } = useAuth();
   const provisionMutation = useOidcProvisionMutation();
-  const resendConfirmationEmailMutation =
-    useResendConfirmationEmailMutation();
+  const resendConfirmationEmailMutation = useResendConfirmationEmailMutation();
   const usernameField = useField<string>({
     initialValue: "",
     validate: (value) => {
@@ -75,10 +74,7 @@ const OidcUsernameSetup = (props: OidcUsernameSetupProps): React.ReactNode => {
       });
 
       if (response.data?.success) {
-        if (
-          emailRecoveryEnabled &&
-          response.data.emailConfirmationRequired
-        ) {
+        if (emailRecoveryEnabled && response.data.emailConfirmationRequired) {
           resendConfirmationEmailMutation.mutate(
             usernameField.getValue().trim(),
           );
@@ -92,12 +88,12 @@ const OidcUsernameSetup = (props: OidcUsernameSetupProps): React.ReactNode => {
         detail === "InvalidUsername"
           ? t("invalid_username_message")
           : detail === "UsernameAlreadyTaken"
-          ? t("username_already_taken")
-          : detail === "UsernameTooLong"
-            ? t("username_too_long")
-            : detail === "RecoveryEmailAlreadyInUse"
-              ? t("recovery_email_unavailable_message")
-              : translateAxiosError(axiosError);
+            ? t("username_already_taken")
+            : detail === "UsernameTooLong"
+              ? t("username_too_long")
+              : detail === "RecoveryEmailAlreadyInUse"
+                ? t("recovery_email_unavailable_message")
+                : translateAxiosError(axiosError);
 
       showNotification({
         type: NotificationType.Error,
@@ -108,8 +104,8 @@ const OidcUsernameSetup = (props: OidcUsernameSetupProps): React.ReactNode => {
 
   return (
     <AppShell>
-      <AppShellMain>
-        <Group w="100%" h="100vh" justify="center">
+      <AppShellMain h="100dvh" style={{ overflowY: "auto" }}>
+        <Group w="100%" mih="100%" justify="center">
           <Card w="500px" maw="95%">
             <Stack
               component="form"
