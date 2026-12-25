@@ -39,31 +39,24 @@ const MonthlySpendingChart = (
   );
 
   const average = React.useMemo(() => {
-    if (chartData.length === 0) {
+    // The current month is incomplete, so leave it out. It isn't always in the chart.
+    const currentMonth = new Date().toLocaleString("default", {
+      month: "numeric",
+      year: "2-digit",
+    });
+    const completedMonths = chartData.filter(
+      (data) => data.month !== currentMonth,
+    );
+
+    if (completedMonths.length === 0) {
       return 0;
     }
 
-    // Calculate the average total for the chart data excluding the current month
-    const total = chartData.reduce((acc, data) => {
-      if (
-        data.month ===
-        new Date().toLocaleString("default", {
-          month: "numeric",
-          year: "2-digit",
-        })
-      ) {
-        return acc; // Skip the current month
-      }
-      return acc + (data.total ?? 0);
-    }, 0);
-
-    // Avoid division by zero
-    if (chartData.length <= 1) {
-      return total;
-    }
-
-    // Subtract 1 to exclude the current month from the average
-    return total / (chartData.length - 1);
+    const total = completedMonths.reduce(
+      (acc, data) => acc + (data.total ?? 0),
+      0,
+    );
+    return total / completedMonths.length;
   }, [chartData]);
 
   const chartValueFormatter = React.useCallback(
