@@ -2,12 +2,62 @@
 using BudgetBoard.Service.Interfaces;
 using BudgetBoard.Service.Models;
 using BudgetBoard.Service.Resources;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Localization;
 
 namespace BudgetBoard.Service.Helpers;
 
 internal static class AutomaticRuleConditionHandler
 {
+    // User-supplied merchant regexes run against user-supplied merchant names. The default
+    // backtracking engine can be driven into catastrophic backtracking (ReDoS) by a pattern
+    // such as "^(a+)+$", which keeps a CPU core busy long after the client disconnects and
+    // stalls the shared scheduled sync for every other user. NonBacktracking guarantees linear
+    // match time, and the timeout is a defensive backstop.
+    private static readonly TimeSpan RegexMatchTimeout = TimeSpan.FromMilliseconds(200);
+
+    /// <summary>
+    /// Compiles a user-supplied pattern with a non-backtracking engine so that matching cannot
+    /// be forced into exponential time. Throws <see cref="BudgetBoardServiceException"/> for
+    /// patterns that are syntactically invalid or that use constructs the non-backtracking
+    /// engine does not support (for example lookaround or backreferences).
+    /// </summary>
+    internal static Regex CreateSafeRegex(
+        string pattern,
+        IStringLocalizer<ResponseStrings> responseLocalizer
+    )
+    {
+        try
+        {
+            return new Regex(pattern, RegexOptions.NonBacktracking, RegexMatchTimeout);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException)
+        {
+            throw new BudgetBoardServiceException(
+                responseLocalizer["AutomaticRuleInvalidRegexError", pattern]
+            );
+        }
+    }
+
+    private static bool IsRegexMatchSafe(
+        Regex regex,
+        string input,
+        string pattern,
+        IStringLocalizer<ResponseStrings> responseLocalizer
+    )
+    {
+        try
+        {
+            return regex.IsMatch(input);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            throw new BudgetBoardServiceException(
+                responseLocalizer["AutomaticRuleInvalidRegexError", pattern]
+            );
+        }
+    }
+
     internal static IEnumerable<Transaction> FilterOnCondition(
         IRuleParameterRequest condition,
         IEnumerable<Transaction> transactions,
@@ -168,17 +218,10 @@ internal static class AutomaticRuleConditionHandler
             )
         )
         {
-            try
-            {
-                var regex = new System.Text.RegularExpressions.Regex(condition.Value);
-                return transactions.Where(t => regex.IsMatch(t.MerchantName ?? ""));
-            }
-            catch (ArgumentException)
-            {
-                throw new BudgetBoardServiceException(
-                    responseLocalizer["AutomaticRuleInvalidRegexError", condition.Value]
-                );
-            }
+            var regex = CreateSafeRegex(condition.Value, responseLocalizer);
+            return transactions.Where(t =>
+                IsRegexMatchSafe(regex, t.MerchantName ?? "", condition.Value, responseLocalizer)
+            );
         }
 
         throw new BudgetBoardServiceException(
