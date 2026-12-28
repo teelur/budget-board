@@ -16,6 +16,12 @@ internal static class AutomaticRuleConditionHandler
     // match time, and the timeout is a defensive backstop.
     private static readonly TimeSpan RegexMatchTimeout = TimeSpan.FromMilliseconds(200);
 
+    // Bound the pattern itself: NonBacktracking stops exponential matching, but compiling an
+    // arbitrarily large pattern (parse plus automaton construction) still costs CPU and memory,
+    // and that runs synchronously at save time and on the shared sync thread, outside the match
+    // timeout. Mirrors MaximumExpressionLength in AmountExpressionParser.
+    private const int MaximumPatternLength = 256;
+
     /// <summary>
     /// Compiles a user-supplied pattern with a non-backtracking engine so that matching cannot
     /// be forced into exponential time. Throws <see cref="BudgetBoardServiceException"/> for
@@ -27,6 +33,13 @@ internal static class AutomaticRuleConditionHandler
         IStringLocalizer<ResponseStrings> responseLocalizer
     )
     {
+        if (pattern.Length > MaximumPatternLength)
+        {
+            throw new BudgetBoardServiceException(
+                responseLocalizer["AutomaticRuleInvalidRegexError", pattern]
+            );
+        }
+
         try
         {
             return new Regex(pattern, RegexOptions.NonBacktracking, RegexMatchTimeout);
