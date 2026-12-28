@@ -7,6 +7,7 @@ using BudgetBoard.WebAPI.Models;
 using BudgetBoard.WebAPI.Resources;
 using BudgetBoard.WebAPI.Services;
 using FluentAssertions;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -30,6 +31,7 @@ public sealed class AppUpdateNotificationServiceTests
         await context.Database.EnsureCreatedAsync();
         var users = new ApplicationUserFaker().Generate(2);
         context.Users.AddRange(users);
+        AddSuperuserRole(context, users.ToArray());
         await context.SaveChangesAsync();
 
         var updates = new Mock<IAppUpdateService>();
@@ -78,6 +80,7 @@ public sealed class AppUpdateNotificationServiceTests
         await context.Database.EnsureCreatedAsync();
         var user = new ApplicationUserFaker().Generate();
         context.Users.Add(user);
+        AddSuperuserRole(context, user);
         await context.SaveChangesAsync();
 
         var updates = new Mock<IAppUpdateService>();
@@ -117,6 +120,7 @@ public sealed class AppUpdateNotificationServiceTests
         await context.Database.EnsureCreatedAsync();
         var user = new ApplicationUserFaker().Generate();
         context.Users.Add(user);
+        AddSuperuserRole(context, user);
         await context.SaveChangesAsync();
 
         var updates = new Mock<IAppUpdateService>();
@@ -190,6 +194,7 @@ public sealed class AppUpdateNotificationServiceTests
         await context.Database.EnsureCreatedAsync();
         var user = new ApplicationUserFaker().Generate();
         context.Users.Add(user);
+        AddSuperuserRole(context, user);
         await context.SaveChangesAsync();
         var updates = new Mock<IAppUpdateService>();
         updates
@@ -233,6 +238,7 @@ public sealed class AppUpdateNotificationServiceTests
         await context.Database.EnsureCreatedAsync();
         var user = new ApplicationUserFaker().Generate();
         context.Users.Add(user);
+        AddSuperuserRole(context, user);
         context.DisabledInboxEvents.Add(
             new DisabledInboxEvent
             {
@@ -317,6 +323,138 @@ public sealed class AppUpdateNotificationServiceTests
         );
     }
 
+    [Theory]
+    // Upgraded to the announced version, including with the GitHub check turned off.
+    [InlineData("v3.1.0", "v3.1.0", false, "v3.1.0", false)]
+    [InlineData("v3.1.0", "v3.1.0", true, "v3.1.0", false)]
+    // Upgraded past the announced version.
+    [InlineData("v3.2.0", "v3.2.0", false, "v3.1.0", false)]
+    // A newer release replaced the announced one.
+    [InlineData("v3.0.0", "v3.2.0", false, "v3.1.0", false)]
+    // Still waiting to be installed.
+    [InlineData("v3.0.0", "v3.1.0", false, "v3.1.0", true)]
+    [InlineData("v3.0.0", "v3.2.0", true, "v3.1.0", true)]
+    // Dev builds.
+    [InlineData("sha-abcdef1", "sha-abcdef1", true, "sha-abcdef1", false)]
+    [InlineData("sha-abcdef1", "sha-abcdef1", false, "sha-1234567", false)]
+    [InlineData("sha-7654321", "sha-abcdef1", false, "sha-abcdef1", true)]
+    public async Task Check_RemovesOutdatedInboxEntries(
+        string currentVersion,
+        string latestVersion,
+        bool checkDisabled,
+        string entryVersion,
+        bool kept
+    )
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var context = new UserDataContext(
+            new DbContextOptionsBuilder<UserDataContext>().UseSqlite(connection).Options
+        );
+        await context.Database.EnsureCreatedAsync();
+        var users = new ApplicationUserFaker().Generate(2);
+        context.Users.AddRange(users);
+        AddSuperuserRole(context, users.ToArray());
+        context.InboxNotifications.AddRange(
+            users.Select(user => new InboxNotification
+            {
+                UserID = user.Id,
+                Type = NotificationEventTypes.AppUpdateAvailable,
+                Message = $"Update {entryVersion}. https://github.com/teelur/budget-board/",
+            })
+        );
+        await context.SaveChangesAsync();
+
+        var channel = currentVersion.StartsWith("sha-") ? "dev" : "stable";
+        var updates = new Mock<IAppUpdateService>();
+        updates
+            .Setup(s => s.GetLatestAsync(channel, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+                new AppUpdateResponse(
+                    channel,
+                    latestVersion,
+                    "https://github.com/teelur/budget-board/releases"
+                )
+            );
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["APP_VERSION"] = currentVersion,
+                    ["DISABLE_UPDATE_CHECK"] = checkDisabled.ToString(),
+                }
+            )
+            .Build();
+        var broadcaster = new InboxNotificationBroadcaster();
+        using var subscription = broadcaster.Subscribe(users[0].Id);
+        // Delivery is off, so existing entries are still cleaned up without new ones.
+        var dispatcher = new Mock<INotificationDispatcher>();
+        var service = CreateService(
+            context,
+            updates.Object,
+            dispatcher.Object,
+            configuration,
+            broadcaster: broadcaster
+        );
+
+        await service.CheckAsync(users[0].Id, CancellationToken.None);
+
+        (await context.InboxNotifications.CountAsync(n => n.UserID == users[0].Id))
+            .Should()
+            .Be(kept ? 1 : 0);
+        (await context.InboxNotifications.CountAsync(n => n.UserID == users[1].Id)).Should().Be(1);
+        (await subscription!.WaitAsync(TimeSpan.Zero, CancellationToken.None))
+            .Should()
+            .Be(!kept);
+        dispatcher.Verify(d => d.TryDispatchAsync(It.IsAny<NotificationEvent>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Check_NonSuperuser_IsNotNotified_AndLosesExistingEntries()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var context = new UserDataContext(
+            new DbContextOptionsBuilder<UserDataContext>().UseSqlite(connection).Options
+        );
+        await context.Database.EnsureCreatedAsync();
+        var user = new ApplicationUserFaker().Generate();
+        context.Users.Add(user);
+        context.InboxNotifications.Add(
+            new InboxNotification
+            {
+                UserID = user.Id,
+                Type = NotificationEventTypes.AppUpdateAvailable,
+                Message = "Update v3.1.0.",
+            }
+        );
+        await context.SaveChangesAsync();
+        var updates = new Mock<IAppUpdateService>();
+        var dispatcher = EnabledDispatcher();
+
+        await CreateService(context, updates.Object, dispatcher.Object)
+            .CheckAsync(user.Id, CancellationToken.None);
+
+        (await context.InboxNotifications.CountAsync()).Should().Be(0);
+        updates.Verify(
+            s => s.GetLatestAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            Times.Never
+        );
+        dispatcher.Verify(d => d.TryDispatchAsync(It.IsAny<NotificationEvent>()), Times.Never);
+    }
+
+    private static void AddSuperuserRole(
+        UserDataContext context,
+        params ApplicationUser[] users
+    )
+    {
+        var role = new IdentityRole<Guid>(SuperuserConstants.RoleName) { Id = Guid.NewGuid() };
+        context.Roles.Add(role);
+        context.UserRoles.AddRange(
+            users.Select(user => new IdentityUserRole<Guid> { UserId = user.Id, RoleId = role.Id })
+        );
+    }
+
     private static Mock<INotificationDispatcher> EnabledDispatcher()
     {
         var dispatcher = new Mock<INotificationDispatcher>();
@@ -339,7 +477,8 @@ public sealed class AppUpdateNotificationServiceTests
         IAppUpdateService updates,
         INotificationDispatcher dispatcher,
         IConfiguration? configuration = null,
-        string currentVersion = "v3.0.0"
+        string currentVersion = "v3.0.0",
+        InboxNotificationBroadcaster? broadcaster = null
     )
     {
         var localizer = new Mock<IStringLocalizer<ApiResponseStrings>>();
@@ -359,6 +498,7 @@ public sealed class AppUpdateNotificationServiceTests
                         new Dictionary<string, string?> { ["APP_VERSION"] = currentVersion }
                     )
                     .Build(),
+            broadcaster ?? new InboxNotificationBroadcaster(),
             localizer.Object
         );
     }

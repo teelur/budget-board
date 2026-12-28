@@ -8,7 +8,9 @@ import {
 } from "@teelur/budget-board-ui";
 import React from "react";
 import { useTranslation } from "react-i18next";
+import { getVisibleEventTypes } from "~/helpers/notificationEvents";
 import { useInboxNotificationMutations } from "~/hooks/mutations/useInboxNotificationMutations";
+import { useApplicationUserQuery } from "~/hooks/queries/useApplicationUserQuery";
 import { useInboxPreferencesQuery } from "~/hooks/queries/useInboxPreferencesQuery";
 import {
   notificationEventTypes,
@@ -25,17 +27,35 @@ const InboxNotificationSettingsForm = ({
   const { t } = useTranslation();
   const events = useField<string[]>({ initialValue: enabledEventTypes });
   const { savePreferences } = useInboxNotificationMutations();
+  const applicationUser = useApplicationUserQuery();
+  const visibleEventTypes = getVisibleEventTypes(
+    applicationUser.data?.isSuperuser === true,
+  );
 
   return (
     <Stack gap="xs">
       <MultiSelect
         label={t("notification_inbox_events")}
         description={t("notification_inbox_events_description")}
-        data={notificationEventTypes.map((type) => ({
+        data={visibleEventTypes.map((type) => ({
           value: type,
           label: t(`notification_${type}`),
         }))}
         {...events.getInputProps()}
+        // Hidden event types stay selected so saving does not drop them.
+        value={events
+          .getValue()
+          .filter((value) => visibleEventTypes.some((type) => type === value))}
+        onChange={(values: string[]) =>
+          events.setValue([
+            ...values,
+            ...events
+              .getValue()
+              .filter(
+                (value) => !visibleEventTypes.some((type) => type === value),
+              ),
+          ])
+        }
       />
       <Button
         size="xs"

@@ -10,15 +10,16 @@ import {
 } from "@teelur/budget-board-ui";
 import React from "react";
 import { useTranslation } from "react-i18next";
+import { getVisibleEventTypes } from "~/helpers/notificationEvents";
 import { NotificationType, showNotification } from "~/helpers/notifications";
 import { useNotificationDestinationMutations } from "~/hooks/mutations/useNotificationDestinationMutations";
+import { useApplicationUserQuery } from "~/hooks/queries/useApplicationUserQuery";
 import type {
   INotificationDestinationDetailsResponse,
   INotificationDestinationRequest,
   NotificationDestinationProvider,
 } from "~/models/notificationDestination";
 import { notificationSecretMask } from "~/models/notificationDestination";
-import { notificationEventTypes } from "~/models/notificationEvent";
 import NotificationProviderFields from "./NotificationProviderFields/NotificationProviderFields";
 
 interface NotificationDestinationFieldsProps {
@@ -32,6 +33,10 @@ const NotificationDestinationFields = ({
 }: NotificationDestinationFieldsProps): React.ReactNode => {
   const { t } = useTranslation();
   const { save } = useNotificationDestinationMutations();
+  const applicationUser = useApplicationUserQuery();
+  const visibleEventTypes = getVisibleEventTypes(
+    applicationUser.data?.isSuperuser === true,
+  );
   const provider = useField<NotificationDestinationProvider>({
     initialValue: destination?.provider ?? "webhook",
   });
@@ -211,11 +216,27 @@ const NotificationDestinationFields = ({
         />
         <MultiSelect
           label={t("notification_events")}
-          data={notificationEventTypes.map((type) => ({
+          data={visibleEventTypes.map((type) => ({
             value: type,
             label: t(`notification_${type}`),
           }))}
           {...events.getInputProps()}
+          // Hidden event types stay selected so saving does not drop them.
+          value={events
+            .getValue()
+            .filter((value) =>
+              visibleEventTypes.some((type) => type === value),
+            )}
+          onChange={(values: string[]) =>
+            events.setValue([
+              ...values,
+              ...events
+                .getValue()
+                .filter(
+                  (value) => !visibleEventTypes.some((type) => type === value),
+                ),
+            ])
+          }
         />
         <Checkbox
           label={t("notification_include_financial_details")}
