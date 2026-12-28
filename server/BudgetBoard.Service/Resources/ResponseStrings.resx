@@ -145,6 +145,9 @@
     <data name="AutomaticRuleInvalidRegexError" xml:space="preserve">
         <value>The regex pattern '{0}' is invalid.</value>
     </data>
+    <data name="AutomaticRuleRegexTimeoutError" xml:space="preserve">
+        <value>The regex pattern '{0}' took too long to evaluate and was stopped.</value>
+    </data>
     <data name="AutomaticRuleNotFoundError" xml:space="preserve">
         <value>The automatic rule you are trying to access does not exist.</value>
     </data>

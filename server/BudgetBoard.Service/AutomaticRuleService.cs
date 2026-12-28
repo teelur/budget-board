@@ -144,7 +144,9 @@ public class AutomaticRuleService(
         var allCategories = TransactionCategoriesHelpers.GetAllTransactionCategories(userData);
 
         AutomaticRuleActionValidator.Validate(request.Actions, responseLocalizer);
-        ValidateConditions(request.Conditions);
+        // Conditions are not pre-validated here: RunAutomaticRule compiles and validates each
+        // regex as it filters (throwing before any action is applied), so a separate pass would
+        // only compile the same pattern twice.
 
         int updatedCount = await RunAutomaticRule(userData, request, allCategories);
         logger.LogInformation("{LogMessage}", logLocalizer["RuleAppliedActionsLog", updatedCount]);

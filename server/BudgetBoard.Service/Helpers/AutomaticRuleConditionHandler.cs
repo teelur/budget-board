@@ -65,8 +65,10 @@ internal static class AutomaticRuleConditionHandler
         }
         catch (RegexMatchTimeoutException)
         {
+            // The pattern is valid but too slow on this input; report that distinctly rather
+            // than claiming the pattern is malformed.
             throw new BudgetBoardServiceException(
-                responseLocalizer["AutomaticRuleInvalidRegexError", pattern]
+                responseLocalizer["AutomaticRuleRegexTimeoutError", pattern]
             );
         }
     }
