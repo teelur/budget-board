@@ -870,5 +870,80 @@ public class AutomaticRuleTests
             Times.AtLeastOnce
         );
     }
+
+    [Fact]
+    public async Task RunSavedAutomaticRulesAsync_WhenARuleFails_ShouldRunRemainingRules()
+    {
+        // Arrange
+        var helper = new TestHelper();
+
+        var transactionServiceMock = new Mock<ITransactionService>();
+        var automaticRuleService = new AutomaticRuleService(
+            Mock.Of<ILogger<IAutomaticRuleService>>(),
+            helper.UserDataContext,
+            transactionServiceMock.Object,
+            TestHelper.CreateMockLocalizer<ResponseStrings>(),
+            TestHelper.CreateMockLocalizer<LogStrings>()
+        );
+
+        var account = new AccountFaker(helper.demoUser.Id).Generate();
+        var transaction = new TransactionFaker([account.ID]).Generate();
+        transaction.MerchantName = "This is a test merchant";
+
+        helper.UserDataContext.Accounts.Add(account);
+        helper.UserDataContext.Transactions.Add(transaction);
+
+        AutomaticRule CreateRule(string conditionOperator, string value) =>
+            new()
+            {
+                ID = Guid.NewGuid(),
+                UserID = helper.demoUser.Id,
+                Conditions =
+                [
+                    new RuleCondition
+                    {
+                        RuleID = Guid.NewGuid(),
+                        Field = AutomaticRuleConstants.TransactionFields.Merchant,
+                        Operator = conditionOperator,
+                        Value = value,
+                    },
+                ],
+                Actions =
+                [
+                    new RuleAction
+                    {
+                        RuleID = Guid.NewGuid(),
+                        Field = AutomaticRuleConstants.TransactionFields.Category,
+                        Operator = AutomaticRuleConstants.ActionOperators.Set,
+                        Value = TransactionCategoriesConstants
+                            .DefaultTransactionCategories.First()
+                            .Value,
+                    },
+                ],
+            };
+
+        // A lookahead is not supported by the non-backtracking engine, but rules saved
+        // before that restriction may still contain one.
+        helper.UserDataContext.AutomaticRules.Add(
+            CreateRule(AutomaticRuleConstants.ConditionalOperators.MatchesRegex, "(?!AMZN).*")
+        );
+        helper.UserDataContext.AutomaticRules.Add(
+            CreateRule(AutomaticRuleConstants.ConditionalOperators.Contains, "test")
+        );
+        helper.UserDataContext.SaveChanges();
+
+        // Act
+        await automaticRuleService.RunSavedAutomaticRulesAsync(helper.demoUser.Id);
+
+        // Assert
+        transactionServiceMock.Verify(
+            ts =>
+                ts.UpdateTransactionsAsync(
+                    It.IsAny<Guid>(),
+                    It.IsAny<IEnumerable<ITransactionUpdateRequest>>()
+                ),
+            Times.Once
+        );
+    }
     #endregion
 }
