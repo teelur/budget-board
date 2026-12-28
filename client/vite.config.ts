@@ -61,6 +61,10 @@ export default defineConfig({
     babel({ presets: [reactCompilerPreset()] }),
   ],
   build: {
+    // Keep all CSS in the entry stylesheet. WebKit holds back the AppShell's
+    // inline styles while a lazy page's stylesheet is loading, which flashes
+    // the closed mobile sidebar on screen.
+    cssCodeSplit: false,
     rollupOptions: {
       output: {
         format: "es",
