@@ -154,6 +154,12 @@
     <data name="DatabaseMigrationInvalidCredentialsLog" xml:space="preserve">
         <value>Database migration failed because PostgreSQL rejected the configured credentials. Verify POSTGRES_HOST, POSTGRES_PORT, POSTGRES_DATABASE, POSTGRES_USER, and POSTGRES_PASSWORD.</value>
     </data>
+    <data name="DatabaseMigrationLockHolderLog" xml:space="preserve">
+        <value>The migration timed out while another database session held table locks that may be blocking it. PID: {0}; application: {1}; client address: {2}; state: {3}; transaction started: {4}.</value>
+    </data>
+    <data name="DatabaseMigrationLockLookupFailedLog" xml:space="preserve">
+        <value>Unable to check which database sessions may be blocking the migration.</value>
+    </data>
     <data name="DatabaseMigrationStartingLog" xml:space="preserve">
         <value>Updating database with the latest migrations.</value>
     </data>
