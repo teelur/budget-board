@@ -36,6 +36,7 @@ public class AutomaticRuleService(
         }
 
         AutomaticRuleActionValidator.Validate(request.Actions, responseLocalizer);
+        ValidateConditions(request.Conditions);
 
         var newRuleId = Guid.NewGuid();
         var newRule = new AutomaticRule
@@ -88,6 +89,7 @@ public class AutomaticRuleService(
 
         if (request.Conditions.Count > 0)
         {
+            ValidateConditions(request.Conditions);
             userDataContext.RuleConditions.RemoveRange(existingRule.Conditions);
             foreach (var condition in request.Conditions)
             {
@@ -142,6 +144,9 @@ public class AutomaticRuleService(
         var allCategories = TransactionCategoriesHelpers.GetAllTransactionCategories(userData);
 
         AutomaticRuleActionValidator.Validate(request.Actions, responseLocalizer);
+        // Conditions are not pre-validated here: RunAutomaticRule compiles and validates each
+        // regex as it filters (throwing before any action is applied), so a separate pass would
+        // only compile the same pattern twice.
 
         int updatedCount = await RunAutomaticRule(userData, request, allCategories);
         logger.LogInformation("{LogMessage}", logLocalizer["RuleAppliedActionsLog", updatedCount]);
@@ -223,6 +228,31 @@ public class AutomaticRuleService(
             allCategories,
             userData.Id
         );
+    }
+
+    /// <summary>
+    /// Validates user-supplied regex conditions before they are saved or run so that a pattern
+    /// which is invalid, unsupported by the non-backtracking engine, or capable of catastrophic
+    /// backtracking is rejected up front rather than tying up a CPU core at match time.
+    /// </summary>
+    private void ValidateConditions(IEnumerable<IRuleParameterRequest> conditions)
+    {
+        foreach (var condition in conditions)
+        {
+            if (
+                condition.Field.Equals(
+                    AutomaticRuleConstants.TransactionFields.Merchant,
+                    StringComparison.CurrentCultureIgnoreCase
+                )
+                && condition.Operator.Equals(
+                    AutomaticRuleConstants.ConditionalOperators.MatchesRegex,
+                    StringComparison.CurrentCultureIgnoreCase
+                )
+            )
+            {
+                AutomaticRuleConditionHandler.CreateSafeRegex(condition.Value, responseLocalizer);
+            }
+        }
     }
 
     private List<Transaction> GetMatchingTransactions(

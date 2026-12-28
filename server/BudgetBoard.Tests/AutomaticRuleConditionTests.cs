@@ -138,6 +138,139 @@ public class AutomaticRuleConditionTests
     }
 
     [Fact]
+    public async Task CreateAutomaticRuleAsync_MerchantCondition_InvalidRegex_ThrowsAutomaticRuleInvalidRegexError()
+    {
+        var helper = new TestHelper();
+        var service = AutomaticRuleTestHelpers.BuildService(helper);
+
+        var rule = new AutomaticRuleCreateRequest
+        {
+            Conditions =
+            [
+                new RuleParameterCreateRequest
+                {
+                    Field = AutomaticRuleConstants.TransactionFields.Merchant,
+                    Operator = AutomaticRuleConstants.ConditionalOperators.MatchesRegex,
+                    Value = "[invalid regex",
+                },
+            ],
+            Actions = [AutomaticRuleTestHelpers.MerchantSetAction()],
+        };
+
+        Func<Task> act = async () =>
+            await service.CreateAutomaticRuleAsync(helper.demoUser.Id, rule);
+
+        // The pattern is rejected when the rule is saved, not just when it is run, so a bad
+        // rule never reaches the shared scheduled sync.
+        await act.Should()
+            .ThrowAsync<BudgetBoardServiceException>()
+            .WithMessage("AutomaticRuleInvalidRegexError*");
+    }
+
+    [Theory]
+    [InlineData("(?=amazon)")] // lookahead
+    [InlineData("(?<!amazon)")] // lookbehind
+    [InlineData(@"(a)\1")] // backreference
+    public async Task RunOneOffAutomaticRuleAsync_MerchantCondition_UnsupportedRegexConstruct_ThrowsAutomaticRuleInvalidRegexError(
+        string pattern
+    )
+    {
+        var helper = new TestHelper();
+        var service = AutomaticRuleTestHelpers.BuildService(helper);
+
+        var rule = new AutomaticRuleCreateRequest
+        {
+            Conditions =
+            [
+                new RuleParameterCreateRequest
+                {
+                    Field = AutomaticRuleConstants.TransactionFields.Merchant,
+                    Operator = AutomaticRuleConstants.ConditionalOperators.MatchesRegex,
+                    Value = pattern,
+                },
+            ],
+            Actions = [AutomaticRuleTestHelpers.MerchantSetAction()],
+        };
+
+        Func<Task> act = async () =>
+            await service.RunOneOffAutomaticRuleAsync(helper.demoUser.Id, rule);
+
+        // The non-backtracking engine does not support lookaround or backreferences, so such a
+        // pattern is rejected rather than silently falling back to the vulnerable engine.
+        await act.Should()
+            .ThrowAsync<BudgetBoardServiceException>()
+            .WithMessage("AutomaticRuleInvalidRegexError*");
+    }
+
+    [Fact]
+    public async Task CreateAutomaticRuleAsync_MerchantCondition_OverlongRegex_ThrowsAutomaticRuleInvalidRegexError()
+    {
+        var helper = new TestHelper();
+        var service = AutomaticRuleTestHelpers.BuildService(helper);
+
+        var rule = new AutomaticRuleCreateRequest
+        {
+            Conditions =
+            [
+                new RuleParameterCreateRequest
+                {
+                    Field = AutomaticRuleConstants.TransactionFields.Merchant,
+                    Operator = AutomaticRuleConstants.ConditionalOperators.MatchesRegex,
+                    // Over the 256-character cap; compiling an arbitrarily large pattern is a
+                    // resource-exhaustion vector even with the non-backtracking engine.
+                    Value = new string('a', 257),
+                },
+            ],
+            Actions = [AutomaticRuleTestHelpers.MerchantSetAction()],
+        };
+
+        Func<Task> act = async () =>
+            await service.CreateAutomaticRuleAsync(helper.demoUser.Id, rule);
+
+        await act.Should()
+            .ThrowAsync<BudgetBoardServiceException>()
+            .WithMessage("AutomaticRuleInvalidRegexError*");
+    }
+
+    [Fact]
+    public async Task RunOneOffAutomaticRuleAsync_MerchantCondition_CatastrophicRegex_CompletesQuickly()
+    {
+        var helper = new TestHelper();
+        var service = AutomaticRuleTestHelpers.BuildService(helper);
+
+        var account = new AccountFaker(helper.demoUser.Id).Generate();
+        var transaction = new TransactionFaker([account.ID]).Generate();
+        // An input that drives "^(a+)+$" into catastrophic backtracking on the default engine:
+        // many 'a's followed by a character that prevents a full match.
+        transaction.MerchantName = new string('a', 48) + "!";
+
+        helper.UserDataContext.Accounts.Add(account);
+        helper.UserDataContext.Transactions.Add(transaction);
+        helper.UserDataContext.SaveChanges();
+
+        var rule = new AutomaticRuleCreateRequest
+        {
+            Conditions =
+            [
+                new RuleParameterCreateRequest
+                {
+                    Field = AutomaticRuleConstants.TransactionFields.Merchant,
+                    Operator = AutomaticRuleConstants.ConditionalOperators.MatchesRegex,
+                    Value = "^(a+)+$",
+                },
+            ],
+            Actions = [AutomaticRuleTestHelpers.MerchantSetAction()],
+        };
+
+        Func<Task> act = async () =>
+            await service.RunOneOffAutomaticRuleAsync(helper.demoUser.Id, rule);
+
+        // Before the fix this pattern runs for minutes on the default backtracking engine. With
+        // the non-backtracking engine it is linear, so a generous five-second budget is ample.
+        await act.Should().CompleteWithinAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
     public async Task RunOneOffAutomaticRuleAsync_MerchantCondition_UnsupportedOperator_ThrowsAutomaticRuleUnsupportedOperatorForMerchantError()
     {
         var helper = new TestHelper();
