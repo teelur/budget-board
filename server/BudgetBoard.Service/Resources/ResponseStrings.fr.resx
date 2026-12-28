@@ -622,4 +622,7 @@
   <data name="TransactionLinkDateError" xml:space="preserve">
     <value>Transactions must be within the selected number of days.</value>
   </data>
+  <data name="AutomaticRuleRegexTimeoutError" xml:space="preserve">
+    <value>The regex pattern '{0}' took too long to evaluate and was stopped.</value>
+  </data>
 </root>
