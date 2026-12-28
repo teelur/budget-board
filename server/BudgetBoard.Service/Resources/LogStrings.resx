@@ -199,6 +199,9 @@
     <data name="ErrorApplyingConditionLog" xml:space="preserve">
         <value>Error applying condition.</value>
     </data>
+    <data name="ErrorRunningSavedRuleLog" xml:space="preserve">
+        <value>Skipping automatic rule {0} because it could not be run: {1}</value>
+    </data>
     <data name="GoalBothDateAndContributionLog" xml:space="preserve">
         <value>Goal cannot have both a target date and a monthly contribution.</value>
     </data>

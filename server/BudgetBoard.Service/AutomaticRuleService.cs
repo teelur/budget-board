@@ -161,15 +161,30 @@ public class AutomaticRuleService(
         var allCategories = TransactionCategoriesHelpers.GetAllTransactionCategories(userData);
 
         var rules = await ReadAutomaticRulesAsync(userGuid);
-        var ruleRequests = rules.Select(r => new AutomaticRuleCreateRequest(r));
 
-        foreach (var rule in ruleRequests)
+        foreach (var rule in rules)
         {
-            int updatedCount = await RunAutomaticRule(userData, rule, allCategories);
-            logger.LogInformation(
-                "{LogMessage}",
-                logLocalizer["RuleAppliedActionsLog", updatedCount]
-            );
+            try
+            {
+                int updatedCount = await RunAutomaticRule(
+                    userData,
+                    new AutomaticRuleCreateRequest(rule),
+                    allCategories
+                );
+                logger.LogInformation(
+                    "{LogMessage}",
+                    logLocalizer["RuleAppliedActionsLog", updatedCount]
+                );
+            }
+            catch (BudgetBoardServiceException bbex)
+            {
+                // One saved rule that can no longer run must not block the others or the sync.
+                logger.LogError(
+                    bbex,
+                    "{LogMessage}",
+                    logLocalizer["ErrorRunningSavedRuleLog", rule.ID, bbex.Message]
+                );
+            }
         }
     }
 
