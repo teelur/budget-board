@@ -142,6 +142,12 @@ public class RecurringRuleService(
         var userData = await GetCurrentUserAsync(userGuid);
         var rule = GetRecurringRuleById(userData, recurringRuleID);
 
+        // The database only clears the rule itself, which would leave the link source behind.
+        foreach (var transaction in rule.Transactions.ToList())
+        {
+            ClearRule(transaction);
+        }
+
         userDataContext.RecurringRules.Remove(rule);
         await userDataContext.SaveChangesAsync();
     }
@@ -342,6 +348,12 @@ public class RecurringRuleService(
             .Distinct()
             .Select(transactionID => GetTransactionById(userData, transactionID))
             .ToList();
+        if (transactions.Any(transaction => transaction.AccountID != rule.AccountID))
+        {
+            throw new BudgetBoardServiceException(
+                responseLocalizer["RecurringRuleAccountMismatchError"]
+            );
+        }
         if (transactions.Any(transaction => transaction.RecurringRuleID == rule.ID))
         {
             throw new BudgetBoardServiceException(

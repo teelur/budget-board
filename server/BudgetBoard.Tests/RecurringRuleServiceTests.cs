@@ -1257,8 +1257,14 @@ public class RecurringRuleServiceTests
         var rule = AddRule(helper, account);
         var service = CreateService(helper, new DateOnly(2026, 8, 1));
 
+        var transaction = AddTransaction(helper, account, new DateOnly(2026, 8, 1), 100);
+        await service.AssignTransactionsAsync(helper.demoUser.Id, rule.ID, [transaction.ID]);
+
         await service.DeleteRecurringRuleAsync(helper.demoUser.Id, rule.ID);
 
+        transaction.Deleted.Should().BeNull();
+        transaction.RecurringRuleID.Should().BeNull();
+        transaction.RecurringLinkSource.Should().BeNull();
         (await service.ReadRecurringRulesAsync(helper.demoUser.Id)).Should().BeEmpty();
         await AssertServiceException(
             () => service.DeleteRecurringRuleAsync(helper.demoUser.Id, rule.ID),
@@ -1829,6 +1835,24 @@ public class RecurringRuleServiceTests
             () => service.ExcludeTransactionsAsync(helper.demoUser.Id, rule.ID, [clear.ID]),
             "TransactionAlreadyRecurringError"
         );
+
+        var otherAccountTransaction = AddTransaction(
+            helper,
+            AddAccount(helper, "Savings"),
+            new DateOnly(2026, 8, 1),
+            100
+        );
+        await AssertServiceException(
+            () =>
+                service.ExcludeTransactionsAsync(
+                    helper.demoUser.Id,
+                    rule.ID,
+                    [otherAccountTransaction.ID]
+                ),
+            "RecurringRuleAccountMismatchError"
+        );
+        rule.Exclusions.Should()
+            .NotContain(exclusion => exclusion.TransactionID == otherAccountTransaction.ID);
 
         Transaction AddNamed(DateOnly date, decimal amount, string merchantName)
         {
