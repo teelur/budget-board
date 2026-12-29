@@ -66,6 +66,31 @@ public interface IRecurringRuleResponse
     decimal Amount { get; }
     int MatchedTransactionCount { get; }
     DateOnly? NextOccurrenceDate { get; }
+
+    /// <summary>
+    /// What the next payment is expected to be.
+    /// </summary>
+    decimal EstimatedAmount { get; }
+
+    /// <summary>
+    /// The end of the likely range closest to zero.
+    /// </summary>
+    decimal SmallestAmount { get; }
+
+    /// <summary>
+    /// The end of the likely range furthest from zero.
+    /// </summary>
+    decimal LargestAmount { get; }
+
+    /// <summary>
+    /// Whether the range comes from linked payments, not a rough guess.
+    /// </summary>
+    bool IsRangeFromHistory { get; }
+
+    /// <summary>
+    /// The latest payment, if it differs from a fixed amount.
+    /// </summary>
+    decimal? ChangedAmount { get; }
 }
 
 public class RecurringRuleResponse : IRecurringRuleResponse
@@ -84,6 +109,11 @@ public class RecurringRuleResponse : IRecurringRuleResponse
     public decimal Amount { get; set; }
     public int MatchedTransactionCount { get; set; }
     public DateOnly? NextOccurrenceDate { get; set; }
+    public decimal EstimatedAmount { get; set; }
+    public decimal SmallestAmount { get; set; }
+    public decimal LargestAmount { get; set; }
+    public bool IsRangeFromHistory { get; set; }
+    public decimal? ChangedAmount { get; set; }
 
     public RecurringRuleResponse(
         RecurringRule rule,
@@ -110,6 +140,17 @@ public class RecurringRuleResponse : IRecurringRuleResponse
                 .Select(date => (DateOnly?)date)
                 .FirstOrDefault()
             : null;
+
+        var estimate = RecurringAmountEstimator.Estimate(
+            rule,
+            NextOccurrenceDate ?? today,
+            RecurringRuleOccurrenceCalculator.GetGapDays(Cadence)
+        );
+        EstimatedAmount = estimate.Amount;
+        SmallestAmount = estimate.Smallest;
+        LargestAmount = estimate.Largest;
+        IsRangeFromHistory = estimate.IsRangeFromHistory;
+        ChangedAmount = RecurringAmountEstimator.GetChangedAmount(rule);
     }
 }
 
@@ -129,6 +170,9 @@ public class RecurringForecastOccurrenceResponse
     public Guid RuleID { get; set; }
     public DateOnly Date { get; set; }
     public decimal Amount { get; set; }
+    public decimal SmallestAmount { get; set; }
+    public decimal LargestAmount { get; set; }
+    public bool IsRangeFromHistory { get; set; }
     public string? MerchantName { get; set; }
     public Guid AccountID { get; set; }
     public string AccountName { get; set; } = string.Empty;

@@ -2077,6 +2077,196 @@ public class RecurringRuleServiceTests
         );
 
     #endregion
+    #region AmountEstimates
+
+    private static readonly DateOnly EstimateDate = new(2026, 8, 1);
+
+    [Theory]
+    [InlineData(new double[] { }, 100, 50, 150, false)]
+    [InlineData(new double[] { 80 }, 100, 50, 150, false)]
+    [InlineData(new double[] { 80, 90 }, 85, 42.5, 127.5, false)]
+    [InlineData(new double[] { 80, 90, 130 }, 90, 80, 130, true)]
+    [InlineData(new double[] { 10, 20, 60, 70, 80, 90, 100, 110 }, 85, 60, 110, true)]
+    public async Task Estimate_ShouldUseRecentPaymentsWhenAmountVaries(
+        double[] amounts,
+        double expected,
+        double smallest,
+        double largest,
+        bool isRangeFromHistory
+    )
+    {
+        var response = await ReadEstimateAsync(
+            amounts.Select(
+                (amount, index) => (EstimateDate.AddMonths(index - amounts.Length), (decimal)amount)
+            )
+        );
+
+        response.EstimatedAmount.Should().Be((decimal)expected);
+        response.SmallestAmount.Should().Be((decimal)smallest);
+        response.LargestAmount.Should().Be((decimal)largest);
+        response.IsRangeFromHistory.Should().Be(isRangeFromHistory);
+        response.ChangedAmount.Should().BeNull();
+        response.Amount.Should().Be(100, "the saved amount is never rewritten");
+    }
+
+    [Fact]
+    public async Task Estimate_ShouldOrderExpenseRangeByMagnitudeAndIgnoreRefunds()
+    {
+        var response = await ReadEstimateAsync(
+            [
+                (new DateOnly(2026, 4, 1), -90),
+                (new DateOnly(2026, 5, 1), -210),
+                (new DateOnly(2026, 6, 1), -140),
+                (new DateOnly(2026, 6, 20), 140),
+            ]
+        );
+
+        response.EstimatedAmount.Should().Be(-140);
+        response.SmallestAmount.Should().Be(-90);
+        response.LargestAmount.Should().Be(-210);
+    }
+
+    [Fact]
+    public async Task Estimate_ShouldFollowTheSeasonBetterThanTheMedian()
+    {
+        // Two years of a power bill that peaks in summer, 10% higher in the second year.
+        decimal[] monthly = [130, 120, 100, 80, 90, 150, 200, 210, 160, 100, 90, 120];
+        decimal GetBill(DateOnly date) => monthly[date.Month - 1] * (date.Year == 2024 ? 1 : 1.1m);
+        var payments = Enumerable
+            .Range(0, 24)
+            .Select(index => new DateOnly(2024, 1, 1).AddMonths(index))
+            .Select(date => (date, GetBill(date)))
+            .ToList();
+        var sorted = payments.Select(payment => payment.Item2).Order().ToList();
+        var median = (sorted[11] + sorted[12]) / 2;
+
+        decimal estimateError = 0;
+        decimal medianError = 0;
+        for (var month = 1; month <= 12; month++)
+        {
+            var today = new DateOnly(2026, month, 1);
+            var actual = monthly[month - 1] * 1.21m;
+            var response = await ReadEstimateAsync(payments, today: today);
+            estimateError += Math.Abs(response.EstimatedAmount - actual);
+            medianError += Math.Abs(median - actual);
+        }
+
+        estimateError.Should().BeLessThan(medianError / 2);
+    }
+
+    [Theory]
+    [InlineData(1.2, 120)]
+    [InlineData(5, 200)]
+    [InlineData(0.1, 50)]
+    public async Task Estimate_ShouldLimitTheChangeSinceLastYear(double change, double expected)
+    {
+        var payments = Enumerable
+            .Range(1, 14)
+            .Select(monthsAgo =>
+                (EstimateDate.AddMonths(-monthsAgo), monthsAgo <= 3 ? 100 * (decimal)change : 100)
+            );
+
+        var response = await ReadEstimateAsync([.. payments, (EstimateDate.AddMonths(-15), 100)]);
+
+        response.EstimatedAmount.Should().Be((decimal)expected);
+    }
+
+    [Fact]
+    public async Task Estimate_ShouldNotFollowOneOddRecentBill()
+    {
+        var payments = Enumerable
+            .Range(1, 15)
+            .Select(monthsAgo =>
+                (EstimateDate.AddMonths(-monthsAgo), monthsAgo == 1 ? 900m : 100m)
+            );
+
+        var response = await ReadEstimateAsync(payments);
+
+        response.EstimatedAmount.Should().Be(100);
+    }
+
+    [Fact]
+    public async Task Estimate_ShouldUseLastThreePaymentsForInfrequentRules()
+    {
+        var response = await ReadEstimateAsync(
+            [
+                (new DateOnly(2022, 8, 1), 50),
+                (new DateOnly(2023, 8, 1), 100),
+                (new DateOnly(2024, 8, 1), 110),
+                (new DateOnly(2025, 8, 1), 125),
+            ],
+            unit: RecurringCadenceUnitValues.Year
+        );
+
+        response.EstimatedAmount.Should().Be(110);
+        response.SmallestAmount.Should().Be(100);
+        response.LargestAmount.Should().Be(125);
+    }
+
+    [Theory]
+    [InlineData(100, null)]
+    [InlineData(115, 115.0)]
+    public async Task Estimate_ShouldKeepFixedAmountAndReportChange(double latest, double? changed)
+    {
+        var response = await ReadEstimateAsync(
+            [(new DateOnly(2026, 6, 1), 90), (new DateOnly(2026, 7, 1), (decimal)latest)],
+            RecurringAmountMode.Fixed
+        );
+
+        response.EstimatedAmount.Should().Be(100);
+        response.SmallestAmount.Should().Be(100);
+        response.LargestAmount.Should().Be(100);
+        response.ChangedAmount.Should().Be((decimal?)changed);
+    }
+
+    [Fact]
+    public async Task Estimate_ShouldBeTheSameInTheRuleListAndForecast()
+    {
+        var helper = new TestHelper();
+        var account = AddAccount(helper);
+        var rule = AddRule(helper, account);
+        rule.AmountMode = RecurringAmountMode.Automatic;
+        rule.StartDate = new DateOnly(2026, 5, 1);
+        AddTransaction(helper, account, new DateOnly(2026, 5, 1), 80, rule.ID);
+        AddTransaction(helper, account, new DateOnly(2026, 6, 1), 130, rule.ID);
+        AddTransaction(helper, account, new DateOnly(2026, 7, 1), 90, rule.ID);
+        var service = CreateService(helper, EstimateDate);
+
+        var response = (await service.ReadRecurringRulesAsync(helper.demoUser.Id)).Single();
+        var occurrence = (
+            await service.ReadForecastAsync(helper.demoUser.Id, EstimateDate)
+        ).Single();
+
+        occurrence.Date.Should().Be(response.NextOccurrenceDate);
+        occurrence.Amount.Should().Be(90).And.Be(response.EstimatedAmount);
+        occurrence.SmallestAmount.Should().Be(80).And.Be(response.SmallestAmount);
+        occurrence.LargestAmount.Should().Be(130).And.Be(response.LargestAmount);
+        occurrence.IsRangeFromHistory.Should().BeTrue();
+    }
+
+    private static async Task<IRecurringRuleResponse> ReadEstimateAsync(
+        IEnumerable<(DateOnly Date, decimal Amount)> payments,
+        RecurringAmountMode amountMode = RecurringAmountMode.Automatic,
+        string unit = RecurringCadenceUnitValues.Month,
+        DateOnly? today = null
+    )
+    {
+        var helper = new TestHelper();
+        var account = AddAccount(helper);
+        var rule = AddRule(helper, account);
+        rule.StartDate = new DateOnly(2022, 8, 1);
+        rule.AmountMode = amountMode;
+        rule.Cadence = SerializeCadence(unit);
+        foreach (var (date, amount) in payments)
+        {
+            AddTransaction(helper, account, date, amount, rule.ID);
+        }
+
+        var service = CreateService(helper, today ?? EstimateDate);
+        return (await service.ReadRecurringRulesAsync(helper.demoUser.Id)).Single();
+    }
+
+    #endregion
 
     private static RecurringRuleService CreateService(TestHelper helper, DateOnly today)
     {

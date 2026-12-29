@@ -26,7 +26,7 @@ public class RecurringRuleService(
     private const int EditedTransactionMatchDays = 45;
 
     private readonly RecurringTransactionMatcher matcher = new(
-        GetForecastAmount,
+        GetMatchingAmount,
         responseLocalizer
     );
 
@@ -191,7 +191,9 @@ public class RecurringRuleService(
                 monthEnd,
                 responseLocalizer
             );
-            var amount = GetForecastAmount(rule);
+            var gapDays = RecurringRuleOccurrenceCalculator.GetGapDays(
+                RecurringCadenceSerializer.Deserialize(rule.Cadence, responseLocalizer)
+            );
 
             var paidDates = GetPaidDates(rule, rangeStart, monthEnd);
             foreach (var date in dates)
@@ -201,12 +203,16 @@ public class RecurringRuleService(
                     continue;
                 }
 
+                var estimate = RecurringAmountEstimator.Estimate(rule, date, gapDays);
                 forecast.Add(
                     new RecurringForecastOccurrenceResponse
                     {
                         RuleID = rule.ID,
                         Date = date,
-                        Amount = amount,
+                        Amount = estimate.Amount,
+                        SmallestAmount = estimate.Smallest,
+                        LargestAmount = estimate.Largest,
+                        IsRangeFromHistory = estimate.IsRangeFromHistory,
                         MerchantName = rule.MerchantName,
                         AccountID = rule.AccountID,
                         AccountName = rule.Account!.Name ?? string.Empty,
@@ -712,7 +718,7 @@ public class RecurringRuleService(
             !AreEqual(rule.MerchantName, transaction.MerchantName)
             || !AreEqual(rule.Category, transaction.Category)
             || !AreEqual(rule.Subcategory, transaction.Subcategory)
-            || !IsAmountWithinTolerance(GetForecastAmount(rule), transaction.Amount)
+            || !IsAmountWithinTolerance(GetMatchingAmount(rule), transaction.Amount)
         )
         {
             return false;
@@ -837,7 +843,11 @@ public class RecurringRuleService(
             && date.DayNumber <= rangeEnd.Value.DayNumber + MatchDateWindowDays;
     }
 
-    private static decimal GetForecastAmount(RecurringRule rule)
+    /// <summary>
+    /// Gets the amount used to match transactions. This stays separate from the estimates shown to
+    /// the user so that better estimates never change which transactions match.
+    /// </summary>
+    private static decimal GetMatchingAmount(RecurringRule rule)
     {
         if (rule.AmountMode == RecurringAmountMode.Fixed || rule.Transactions.Count < 2)
         {

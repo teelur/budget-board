@@ -9,6 +9,7 @@ import {
 } from "@teelur/budget-board-ui";
 import React from "react";
 import { useUserSettings } from "~/providers/UserSettingsProvider/UserSettingsProvider";
+import RecurringAmountRange from "~/components/RecurringAmountRange/RecurringAmountRange";
 import MonthlySpendingChart from "~/components/Charts/MonthlySpendingChart/MonthlySpendingChart";
 import { getCategoryIcon, getIsParentCategory } from "~/helpers/category";
 import { getDateFromMonthsAgo } from "~/helpers/datetime";
@@ -224,14 +225,17 @@ const BudgetDetails = (props: BudgetDetailsProps): React.ReactNode => {
                     <BodyText tone="primary" size="sm" fw={500}>
                       {dayjs(occurrence.date).format("LL")}
                     </BodyText>
-                    <AmountText
-                      size="sm"
-                      amount={occurrence.amount}
-                      isSensitive={isPrivacyModeEnabled}
-                      locale={intlLocale}
-                      currency={preferredCurrency}
-                      decimalPlaces={decimalPlaces}
-                    />
+                    <Group gap="0.5rem">
+                      <RecurringAmountRange range={occurrence} />
+                      <AmountText
+                        size="sm"
+                        amount={occurrence.amount}
+                        isSensitive={isPrivacyModeEnabled}
+                        locale={intlLocale}
+                        currency={preferredCurrency}
+                        decimalPlaces={decimalPlaces}
+                      />
+                    </Group>
                   </Group>
                 ))}
               </Stack>
