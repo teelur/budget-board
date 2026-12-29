@@ -302,9 +302,14 @@ public class RecurringRuleService(
         ];
 
         // A payment from last month that is still unpaid, or was only paid this month.
+        // A match that is not linked yet counts as paying it.
         bool IsCarriedOver(Payment payment) =>
-            payment.Status is RecurringPaymentStatus.Due or RecurringPaymentStatus.Late
-            || payment.PaidBy?.Date >= monthStart;
+            (payment.PaidBy ?? payment.UnlinkedMatch) is Transaction transaction
+                ? transaction.Date >= monthStart
+                : payment.Status
+                    is RecurringPaymentStatus.Due
+                        or RecurringPaymentStatus.Late
+                        or RecurringPaymentStatus.Missed;
     }
 
     private static RecurringMonthPaymentResponse CreateMonthPaymentResponse(
@@ -647,14 +652,17 @@ public class RecurringRuleService(
         await userDataContext.SaveChangesAsync();
     }
 
-    /// <param name="HasUnlinkedMatch">Whether an unpaid payment has a clear match that is not linked yet.</param>
+    /// <param name="UnlinkedMatch">The clear match of an unpaid payment that is not linked yet, if any.</param>
     /// <param name="PaidBy">The transaction that paid it, if any.</param>
     private sealed record Payment(
         DateOnly DueDate,
         RecurringPaymentStatus Status,
-        bool HasUnlinkedMatch,
+        Transaction? UnlinkedMatch,
         Transaction? PaidBy
-    );
+    )
+    {
+        public bool HasUnlinkedMatch => UnlinkedMatch is not null;
+    }
 
     /// <summary>
     /// Gets the payments of a rule that are due between two dates.
@@ -697,19 +705,19 @@ public class RecurringRuleService(
             )
             .Select(payment => payment.DueDate)
             .ToList();
-        var matchedDates =
+        var unlinkedMatches =
             unpaidDates.Count == 0
                 ? []
                 : FindMatches(userData, rule, unpaidDates)
-                    .Where(match => match.IsClear)
-                    .Select(match => match.DueDate)
-                    .ToHashSet();
+                    .Where(match => match.IsClear && unpaidDates.Contains(match.DueDate))
+                    .DistinctBy(match => match.DueDate)
+                    .ToDictionary(match => match.DueDate, match => match.Transaction);
         return
         [
             .. payments.Select(payment => new Payment(
                 payment.DueDate,
                 payment.Status,
-                unpaidDates.Contains(payment.DueDate) && matchedDates.Contains(payment.DueDate),
+                unlinkedMatches.GetValueOrDefault(payment.DueDate),
                 paidTransactions.GetValueOrDefault(payment.DueDate)
             )),
         ];

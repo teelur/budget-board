@@ -2734,13 +2734,19 @@ public class RecurringRuleServiceTests
     }
 
     [Theory]
-    // Still unpaid, so it counts this month.
-    [InlineData(null, true)]
-    // Paid this month, so it stays in the list once it is linked.
-    [InlineData("2026-09-02", true)]
-    [InlineData("2026-08-30", false)]
+    [InlineData("2026-09-05", null, false, true)]
+    // The next payment is due, which makes this one missed.
+    [InlineData("2026-09-28", null, false, true)]
+    // Linking the transaction does not change which month the payment belongs to.
+    [InlineData("2026-09-05", "2026-09-02", true, true)]
+    [InlineData("2026-09-05", "2026-09-02", false, true)]
+    [InlineData("2026-09-05", "2026-08-30", true, false)]
+    [InlineData("2026-09-05", "2026-08-30", false, false)]
+    [InlineData("2026-09-28", "2026-08-30", false, false)]
     public async Task ReadMonthPaymentsAsync_ShouldCarryOverPaymentsFromLastMonth(
+        string today,
         string? paidDate,
+        bool isLinked,
         bool expected
     )
     {
@@ -2750,10 +2756,16 @@ public class RecurringRuleServiceTests
         rule.StartDate = new DateOnly(2026, 7, 28);
         if (paidDate is not null)
         {
-            AddTransaction(helper, account, DateOnly.Parse(paidDate), 100, rule.ID);
+            AddTransaction(
+                helper,
+                account,
+                DateOnly.Parse(paidDate),
+                100,
+                isLinked ? rule.ID : null
+            );
         }
         await helper.UserDataContext.SaveChangesAsync();
-        var service = CreateService(helper, new DateOnly(2026, 9, 5));
+        var service = CreateService(helper, DateOnly.Parse(today));
 
         var payments = await service.ReadMonthPaymentsAsync(helper.demoUser.Id);
 
