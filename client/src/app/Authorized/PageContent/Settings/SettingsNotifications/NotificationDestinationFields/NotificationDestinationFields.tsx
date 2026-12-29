@@ -1,259 +1,179 @@
 import { Stack } from "@mantine/core";
-import { isNotEmpty, useField } from "@mantine/form";
+import { useForm } from "@mantine/form";
 import {
-  Button,
+  BodyText,
   Checkbox,
   Modal,
-  MultiSelect,
   Select,
   TextInput,
 } from "@teelur/budget-board-ui";
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { getVisibleEventTypes } from "~/helpers/notificationEvents";
-import { NotificationType, showNotification } from "~/helpers/notifications";
+import { ModalActions } from "~/components/ModalActions/ModalActions";
+import {
+  buildDestinationRequest,
+  getInitialDestinationFormValues,
+  type INotificationDestinationFormValues,
+  parseWebhookHeaders,
+} from "~/helpers/notificationDestinationForm";
+import { countVisibleEvents } from "~/helpers/notificationEvents";
 import { useNotificationDestinationMutations } from "~/hooks/mutations/useNotificationDestinationMutations";
-import { useApplicationUserQuery } from "~/hooks/queries/useApplicationUserQuery";
-import type {
-  INotificationDestinationDetailsResponse,
-  INotificationDestinationRequest,
-  NotificationDestinationProvider,
-} from "~/models/notificationDestination";
-import { notificationSecretMask } from "~/models/notificationDestination";
+import type { INotificationDestinationDetailsResponse } from "~/models/notificationDestination";
+import { useUserSettings } from "~/providers/UserSettingsProvider/UserSettingsProvider";
+import NotificationEventChecklist from "../NotificationEventChecklist/NotificationEventChecklist";
 import NotificationProviderFields from "./NotificationProviderFields/NotificationProviderFields";
 
 interface NotificationDestinationFieldsProps {
   destination?: INotificationDestinationDetailsResponse;
+  isSuperuser: boolean;
   onClose: () => void;
 }
 
 const NotificationDestinationFields = ({
   destination,
+  isSuperuser,
   onClose,
 }: NotificationDestinationFieldsProps): React.ReactNode => {
   const { t } = useTranslation();
   const { save } = useNotificationDestinationMutations();
-  const applicationUser = useApplicationUserQuery();
-  const visibleEventTypes = getVisibleEventTypes(
-    applicationUser.data?.isSuperuser === true,
-  );
-  const provider = useField<NotificationDestinationProvider>({
-    initialValue: destination?.provider ?? "webhook",
-  });
-  const name = useField<string>({
-    initialValue: destination?.name ?? "",
-    validate: isNotEmpty(t("notification_name_required")),
-  });
-  const webhookDestination =
-    destination?.provider === "webhook" ? destination : undefined;
-  const ntfyDestination =
-    destination?.provider === "ntfy" ? destination : undefined;
-  const discordDestination =
-    destination?.provider === "discord" ? destination : undefined;
-  const url = useField<string>({
-    initialValue: webhookDestination?.url ?? "",
-    validate: isNotEmpty(t("notification_url_required")),
-  });
-  const headers = useField<string>({
-    initialValue: webhookDestination
-      ? JSON.stringify(
-          Object.fromEntries(
-            Object.keys(webhookDestination.headers).map((key) => [
-              key,
-              notificationSecretMask,
-            ]),
-          ),
-          null,
-          2,
-        )
-      : "",
-  });
-  const contentType = useField<string>({
-    initialValue: webhookDestination?.contentType ?? "application/json",
-  });
-  const body = useField<string>({
-    initialValue:
-      webhookDestination?.bodyTemplate ??
-      '{"content":"{{message}}","details":"{{financial_details}}","transactions":{{transaction_details}}}',
-  });
-  const ntfyServerUrl = useField<string>({
-    initialValue: ntfyDestination?.ntfyServerUrl ?? "https://ntfy.sh",
-    validate: isNotEmpty(t("notification_ntfy_server_url_required")),
-  });
-  const ntfyTopic = useField<string>({
-    initialValue: ntfyDestination?.ntfyTopic ?? "",
-    validate: isNotEmpty(t("notification_ntfy_topic_required")),
-  });
-  const ntfyAccessToken = useField<string>({
-    initialValue: ntfyDestination?.ntfyAccessToken ?? "",
-  });
-  const discordWebhookUrl = useField<string>({
-    initialValue: discordDestination?.discordWebhookUrl ?? "",
-    validate: isNotEmpty(t("notification_discord_webhook_url_required")),
-  });
-  const events = useField<string[]>({
-    initialValue: destination?.eventTypes ?? [],
-  });
-  const includeDetails = useField<boolean>({
-    initialValue: destination?.includeFinancialDetails ?? false,
-  });
+  const { largeTransactionThreshold } = useUserSettings();
+  const [advancedExpanded, setAdvancedExpanded] = React.useState(false);
+  const isNew = destination === undefined;
 
-  const saveDestination = (data: INotificationDestinationRequest) => {
-    save.mutate({ id: destination?.id, data }, { onSuccess: onClose });
-  };
+  const required = (value: string, message: string) =>
+    value.trim() ? null : message;
 
-  const handleSave = async () => {
-    if (await name.validate()) {
-      return;
-    }
+  const form = useForm<INotificationDestinationFormValues>({
+    initialValues: getInitialDestinationFormValues(destination),
+    validate: {
+      name: (value) => required(value, t("notification_name_required")),
+      eventTypes: (value) =>
+        countVisibleEvents(value, isSuperuser) === 0
+          ? t("notification_events_required")
+          : null,
+      webhookUrl: (value, values) =>
+        isNew && values.provider === "webhook"
+          ? required(value, t("notification_url_required"))
+          : null,
+      headers: (value, values) =>
+        values.provider === "webhook" && parseWebhookHeaders(value) === null
+          ? t("notification_headers_invalid")
+          : null,
+      ntfyServerUrl: (value, values) =>
+        values.provider === "ntfy"
+          ? required(value, t("notification_ntfy_server_url_required"))
+          : null,
+      ntfyTopic: (value, values) =>
+        values.provider === "ntfy"
+          ? required(value, t("notification_ntfy_topic_required"))
+          : null,
+      discordWebhookUrl: (value, values) =>
+        isNew && values.provider === "discord"
+          ? required(value, t("notification_discord_webhook_url_required"))
+          : null,
+    },
+  });
+  const { provider, eventTypes } = form.values;
 
-    const common = {
-      name: name.getValue().trim(),
-      eventTypes: events.getValue(),
-      includeFinancialDetails: includeDetails.getValue(),
-    };
-
-    switch (provider.getValue()) {
-      case "webhook": {
-        if (await url.validate()) {
-          return;
-        }
-
-        let parsedHeaders: Record<string, string> | undefined;
-        if (headers.getValue().trim()) {
-          try {
-            const parsed: unknown = JSON.parse(headers.getValue());
-            if (
-              !parsed ||
-              typeof parsed !== "object" ||
-              Array.isArray(parsed) ||
-              Object.values(parsed).some((value) => typeof value !== "string")
-            ) {
-              throw new Error("Invalid headers");
-            }
-            parsedHeaders = Object.fromEntries(
-              Object.entries(parsed).map(([key, value]) => [
-                key,
-                String(value),
-              ]),
-            );
-          } catch {
-            showNotification({
-              type: NotificationType.Error,
-              message: t("notification_headers_invalid"),
-            });
-            return;
-          }
-        }
-
-        const bodyTemplate = body.getValue().trim();
-        saveDestination({
-          ...common,
-          provider: "webhook",
-          url: url.getValue().trim(),
-          headers: parsedHeaders,
-          contentType: contentType.getValue(),
-          ...(bodyTemplate ? { bodyTemplate } : {}),
-        });
-        return;
+  const handleSave = form.onSubmit(
+    (values) => {
+      const data = buildDestinationRequest(values);
+      if (data) {
+        save.mutate({ id: destination?.id, data }, { onSuccess: onClose });
       }
-      case "ntfy":
-        if ((await ntfyServerUrl.validate()) || (await ntfyTopic.validate())) {
-          return;
-        }
-        saveDestination({
-          ...common,
-          provider: "ntfy",
-          ntfyServerUrl: ntfyServerUrl.getValue().trim(),
-          ntfyTopic: ntfyTopic.getValue().trim(),
-          ntfyAccessToken: ntfyAccessToken.getValue(),
-        });
-        return;
-      case "discord":
-        if (await discordWebhookUrl.validate()) {
-          return;
-        }
-        saveDestination({
-          ...common,
-          provider: "discord",
-          discordWebhookUrl: discordWebhookUrl.getValue().trim(),
-        });
-    }
-  };
+    },
+    (errors) => {
+      if (errors.headers) {
+        setAdvancedExpanded(true);
+      }
+    },
+  );
 
   return (
     <Modal
       opened
       onClose={onClose}
       title={t(
-        destination
-          ? "notification_edit_destination"
-          : "notification_add_destination",
+        isNew
+          ? "notification_add_destination"
+          : "notification_edit_destination",
       )}
     >
-      <Stack gap="0.5rem">
-        <TextInput label={t("name")} {...name.getInputProps()} />
+      <Stack gap="0.75rem">
         <Select
           label={t("notification_provider")}
+          placeholder={t("notification_provider_placeholder")}
           data={[
-            { value: "webhook", label: t("notification_provider_webhook") },
-            { value: "ntfy", label: t("notification_provider_ntfy") },
             { value: "discord", label: t("notification_provider_discord") },
+            { value: "ntfy", label: t("notification_provider_ntfy") },
+            { value: "webhook", label: t("notification_provider_webhook") },
           ]}
-          disabled={Boolean(destination)}
-          {...provider.getInputProps()}
+          allowDeselect={false}
+          disabled={!isNew}
+          {...form.getInputProps("provider")}
         />
-        <NotificationProviderFields
-          provider={provider.getValue()}
-          url={url}
-          headers={headers}
-          contentType={contentType}
-          body={body}
-          ntfyServerUrl={ntfyServerUrl}
-          ntfyTopic={ntfyTopic}
-          ntfyAccessToken={ntfyAccessToken}
-          discordWebhookUrl={discordWebhookUrl}
-        />
-        <MultiSelect
-          label={t("notification_events")}
-          data={visibleEventTypes.map((type) => ({
-            value: type,
-            label: t(`notification_${type}`),
-          }))}
-          {...events.getInputProps()}
-          // Hidden event types stay selected so saving does not drop them.
-          value={events
-            .getValue()
-            .filter((value) =>
-              visibleEventTypes.some((type) => type === value),
-            )}
-          onChange={(values: string[]) =>
-            events.setValue([
-              ...values,
-              ...events
-                .getValue()
-                .filter(
-                  (value) => !visibleEventTypes.some((type) => type === value),
-                ),
-            ])
-          }
-        />
-        <Checkbox
-          label={t("notification_include_financial_details")}
-          checked={includeDetails.getValue()}
-          onChange={(event) =>
-            includeDetails.setValue(event.currentTarget.checked)
-          }
-        />
-        <Button
-          variant="filled"
-          color="primary"
-          size="compact-sm"
-          onClick={handleSave}
-          loading={save.isPending}
-        >
-          {t("save")}
-        </Button>
+        {provider && (
+          <>
+            <TextInput label={t("name")} {...form.getInputProps("name")} />
+            <NotificationProviderFields
+              provider={provider}
+              form={form}
+              isNew={isNew}
+              hasStoredToken={
+                destination?.provider === "ntfy" &&
+                Boolean(destination.ntfyAccessToken)
+              }
+              advancedExpanded={advancedExpanded}
+              onAdvancedExpandedChange={setAdvancedExpanded}
+            />
+            <Stack gap="0.5rem">
+              <BodyText tone="primary" size="sm">
+                {t("notification_destination_events")}
+              </BodyText>
+              <NotificationEventChecklist
+                value={eventTypes}
+                isSuperuser={isSuperuser}
+                onToggle={(eventType, checked) =>
+                  form.setFieldValue(
+                    "eventTypes",
+                    checked
+                      ? [...eventTypes, eventType]
+                      : eventTypes.filter((type) => type !== eventType),
+                  )
+                }
+                renderDetails={(eventType) =>
+                  eventType === "large_transactions_added" &&
+                  largeTransactionThreshold === null &&
+                  eventTypes.includes(eventType) ? (
+                    <BodyText c="var(--bbui-color-warning)" size="sm">
+                      {t("notification_large_transaction_threshold_missing")}
+                    </BodyText>
+                  ) : null
+                }
+              />
+              {form.errors.eventTypes && (
+                <div role="alert">
+                  <BodyText c="var(--bbui-color-error)" size="sm">
+                    {form.errors.eventTypes}
+                  </BodyText>
+                </div>
+              )}
+            </Stack>
+            <Checkbox
+              label={t("notification_financial_details")}
+              description={t("notification_financial_details_description")}
+              {...form.getInputProps("includeFinancialDetails", {
+                type: "checkbox",
+              })}
+            />
+            <ModalActions
+              actionLabel={t("save")}
+              isPending={save.isPending}
+              onAction={() => handleSave()}
+              onCancel={onClose}
+            />
+          </>
+        )}
       </Stack>
     </Modal>
   );

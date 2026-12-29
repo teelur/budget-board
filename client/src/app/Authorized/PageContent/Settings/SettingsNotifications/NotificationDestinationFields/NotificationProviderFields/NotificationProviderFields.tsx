@@ -1,60 +1,78 @@
-import type { UseFieldReturnType } from "@mantine/form";
-import { Select, Textarea, TextInput } from "@teelur/budget-board-ui";
+import { Stack } from "@mantine/core";
+import type { UseFormReturnType } from "@mantine/form";
+import {
+  Checkbox,
+  CollapsibleCard,
+  PasswordInput,
+  Select,
+  Textarea,
+  TextInput,
+} from "@teelur/budget-board-ui";
 import React from "react";
 import { useTranslation } from "react-i18next";
+import type { INotificationDestinationFormValues } from "~/helpers/notificationDestinationForm";
 import type { NotificationDestinationProvider } from "~/models/notificationDestination";
 
 interface NotificationProviderFieldsProps {
   provider: NotificationDestinationProvider;
-  url: UseFieldReturnType<string>;
-  headers: UseFieldReturnType<string>;
-  contentType: UseFieldReturnType<string>;
-  body: UseFieldReturnType<string>;
-  ntfyServerUrl: UseFieldReturnType<string>;
-  ntfyTopic: UseFieldReturnType<string>;
-  ntfyAccessToken: UseFieldReturnType<string>;
-  discordWebhookUrl: UseFieldReturnType<string>;
+  form: UseFormReturnType<INotificationDestinationFormValues>;
+  isNew: boolean;
+  hasStoredToken: boolean;
+  advancedExpanded: boolean;
+  onAdvancedExpandedChange: (expanded: boolean) => void;
 }
 
 const NotificationProviderFields = ({
   provider,
-  url,
-  headers,
-  contentType,
-  body,
-  ntfyServerUrl,
-  ntfyTopic,
-  ntfyAccessToken,
-  discordWebhookUrl,
+  form,
+  isNew,
+  hasStoredToken,
+  advancedExpanded,
+  onAdvancedExpandedChange,
 }: NotificationProviderFieldsProps): React.ReactNode => {
   const { t } = useTranslation();
+  const keepCurrentDescription = isNew
+    ? undefined
+    : t("notification_leave_unchanged");
 
   switch (provider) {
     case "webhook":
       return (
         <>
-          <TextInput
+          <PasswordInput
+            autoComplete="new-password"
             label={t("notification_webhook_url")}
-            {...url.getInputProps()}
+            description={keepCurrentDescription}
+            {...form.getInputProps("webhookUrl")}
           />
-          <Textarea
-            label={t("notification_headers")}
-            description={t("notification_headers_description")}
-            {...headers.getInputProps()}
-          />
-          <Select
-            label={t("notification_content_type")}
-            data={[
-              { value: "application/json", label: "application/json" },
-              { value: "text/plain", label: "text/plain" },
-            ]}
-            {...contentType.getInputProps()}
-          />
-          <Textarea
-            label={t("notification_body_template")}
-            description={t("notification_template_description")}
-            {...body.getInputProps()}
-          />
+          <CollapsibleCard
+            title={t("notification_advanced")}
+            expanded={advancedExpanded}
+            onExpandedChange={onAdvancedExpandedChange}
+          >
+            <Stack gap="0.5rem">
+              <Textarea
+                label={t("notification_headers")}
+                description={t("notification_headers_help")}
+                autosize
+                minRows={2}
+                {...form.getInputProps("headers")}
+              />
+              <Select
+                label={t("notification_content_type")}
+                data={["application/json", "text/plain"]}
+                allowDeselect={false}
+                {...form.getInputProps("contentType")}
+              />
+              <Textarea
+                label={t("notification_body_template")}
+                description={t("notification_body_template_help")}
+                autosize
+                minRows={3}
+                {...form.getInputProps("bodyTemplate")}
+              />
+            </Stack>
+          </CollapsibleCard>
         </>
       );
     case "ntfy":
@@ -62,28 +80,38 @@ const NotificationProviderFields = ({
         <>
           <TextInput
             label={t("notification_ntfy_server_url")}
-            {...ntfyServerUrl.getInputProps()}
+            {...form.getInputProps("ntfyServerUrl")}
           />
           <TextInput
             label={t("notification_ntfy_topic")}
-            {...ntfyTopic.getInputProps()}
+            {...form.getInputProps("ntfyTopic")}
           />
-          <TextInput
-            type="password"
+          <PasswordInput
             autoComplete="new-password"
             label={t("notification_ntfy_access_token")}
-            description={t("notification_ntfy_access_token_description")}
-            {...ntfyAccessToken.getInputProps()}
+            description={
+              hasStoredToken ? t("notification_leave_unchanged") : undefined
+            }
+            disabled={form.values.removeNtfyAccessToken}
+            {...form.getInputProps("ntfyAccessToken")}
           />
+          {hasStoredToken && (
+            <Checkbox
+              label={t("notification_ntfy_remove_access_token")}
+              {...form.getInputProps("removeNtfyAccessToken", {
+                type: "checkbox",
+              })}
+            />
+          )}
         </>
       );
     case "discord":
       return (
-        <TextInput
-          type="password"
+        <PasswordInput
           autoComplete="new-password"
           label={t("notification_discord_webhook_url")}
-          {...discordWebhookUrl.getInputProps()}
+          description={keepCurrentDescription}
+          {...form.getInputProps("discordWebhookUrl")}
         />
       );
   }
