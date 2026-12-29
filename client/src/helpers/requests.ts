@@ -21,6 +21,11 @@ export const recurringRulesQueryKey: string = "recurringRules";
 export const recurringForecastQueryKey: string = "recurringForecast";
 export const recurringRuleMatchesQueryKey: string = "recurringRuleMatches";
 export const recurringRulePreviewQueryKey: string = "recurringRulePreview";
+export const recurringRuleTransactionsQueryKey: string =
+  "recurringRuleTransactions";
+export const recurringMonthPaymentsQueryKey: string = "recurringMonthPayments";
+export const recurringPaymentCandidatesQueryKey: string =
+  "recurringPaymentCandidates";
 export const balancesQueryKey: string = "balances";
 export const budgetsQueryKey: string = "budgets";
 export const goalsQueryKey: string = "goals";
@@ -49,6 +54,9 @@ export const invalidateRecurringQueries = async (
       recurringForecastQueryKey,
       recurringRuleMatchesQueryKey,
       recurringRulePreviewQueryKey,
+      recurringRuleTransactionsQueryKey,
+      recurringMonthPaymentsQueryKey,
+      recurringPaymentCandidatesQueryKey,
     ].map((queryKey) =>
       queryClient.invalidateQueries({ queryKey: [queryKey] }),
     ),

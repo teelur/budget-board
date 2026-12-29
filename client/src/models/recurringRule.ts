@@ -92,6 +92,27 @@ export interface IRecurringPayment {
   hasUnlinkedMatch: boolean;
 }
 
+/** A payment expected this month, or still open from last month. */
+export interface IRecurringMonthPayment
+  extends IRecurringPayment, IRecurringAmountRange {
+  ruleID: string;
+  /** When the payment was made, or null while it is unpaid. */
+  paidDate: string | null;
+  /** The amount paid, or an estimate while the payment is unpaid. */
+  amount: number;
+  merchantName: string | null;
+  accountName: string;
+  /** Whether this is a transfer, or is otherwise left out of budgets. */
+  isOutsideBudgets: boolean;
+}
+
+export interface IRecurringRuleTransaction {
+  id: string;
+  date: string;
+  amount: number;
+  merchantName: string | null;
+}
+
 export interface IRecurringRuleResponse
   extends IRecurringRuleCreateRequest, IRecurringAmountRange {
   id: string;

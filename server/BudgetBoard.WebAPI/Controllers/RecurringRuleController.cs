@@ -117,6 +117,65 @@ public class RecurringRuleController(
         });
     }
 
+    [HttpGet("payments")]
+    [Authorize]
+    public async Task<IActionResult> MonthPayments()
+    {
+        return await HandleRequestAsync(async () =>
+        {
+            var userId = userManager.GetUserId(User);
+
+            if (string.IsNullOrWhiteSpace(userId) || !Guid.TryParse(userId, out var parsedUserId))
+            {
+                return Unauthorized();
+            }
+
+            return Ok(await recurringRuleService.ReadMonthPaymentsAsync(parsedUserId));
+        });
+    }
+
+    [HttpGet("{recurringRuleID:guid}/payments/{dueDate}/candidates")]
+    [Authorize]
+    public async Task<IActionResult> ReadPaymentCandidates(Guid recurringRuleID, DateOnly dueDate)
+    {
+        return await HandleRequestAsync(async () =>
+        {
+            var userId = userManager.GetUserId(User);
+
+            if (string.IsNullOrWhiteSpace(userId) || !Guid.TryParse(userId, out var parsedUserId))
+            {
+                return Unauthorized();
+            }
+
+            return Ok(
+                await recurringRuleService.ReadPaymentCandidatesAsync(
+                    parsedUserId,
+                    recurringRuleID,
+                    dueDate
+                )
+            );
+        });
+    }
+
+    [HttpGet("{recurringRuleID:guid}/transactions")]
+    [Authorize]
+    public async Task<IActionResult> ReadTransactions(Guid recurringRuleID)
+    {
+        return await HandleRequestAsync(async () =>
+        {
+            var userId = userManager.GetUserId(User);
+
+            if (string.IsNullOrWhiteSpace(userId) || !Guid.TryParse(userId, out var parsedUserId))
+            {
+                return Unauthorized();
+            }
+
+            return Ok(
+                await recurringRuleService.ReadTransactionsAsync(parsedUserId, recurringRuleID)
+            );
+        });
+    }
+
     [HttpPut]
     [Authorize]
     public async Task<IActionResult> Update([FromBody] RecurringRuleUpdateRequest request)

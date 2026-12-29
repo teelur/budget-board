@@ -153,7 +153,9 @@ public class RecurringRuleResponse : IRecurringRuleResponse
         IsActive = rule.IsActive;
         AmountMode = rule.AmountMode.ToString();
         Amount = rule.Amount;
-        MatchedTransactionCount = rule.Transactions.Count;
+        MatchedTransactionCount = rule.Transactions.Count(transaction =>
+            transaction.Deleted is null
+        );
         NextOccurrenceDate = nextOccurrenceDate;
         Payments = payments;
 
@@ -179,6 +181,39 @@ public class RecurringPaymentResponse
     /// Whether an unpaid payment has a clear match that is not linked to the rule yet.
     /// </summary>
     public bool HasUnlinkedMatch { get; set; }
+}
+
+public class RecurringMonthPaymentResponse : RecurringPaymentResponse
+{
+    public Guid RuleID { get; set; }
+
+    /// <summary>
+    /// When the payment was made, or null while it is unpaid.
+    /// </summary>
+    public DateOnly? PaidDate { get; set; }
+
+    /// <summary>
+    /// The amount paid, or an estimate while the payment is unpaid.
+    /// </summary>
+    public decimal Amount { get; set; }
+    public decimal SmallestAmount { get; set; }
+    public decimal LargestAmount { get; set; }
+    public bool IsRangeFromHistory { get; set; }
+    public string? MerchantName { get; set; }
+    public string AccountName { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Whether this is a transfer, or is otherwise left out of budgets.
+    /// </summary>
+    public bool IsOutsideBudgets { get; set; }
+}
+
+public class RecurringRuleTransactionResponse(Transaction transaction)
+{
+    public Guid ID { get; set; } = transaction.ID;
+    public DateOnly Date { get; set; } = transaction.Date;
+    public decimal Amount { get; set; } = transaction.Amount;
+    public string? MerchantName { get; set; } = transaction.MerchantName;
 }
 
 public class RecurringRuleMatchResponse

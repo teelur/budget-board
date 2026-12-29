@@ -2689,6 +2689,171 @@ public class RecurringRuleServiceTests
 
     #endregion
 
+    #region RecurringPage
+
+    [Fact]
+    public async Task ReadMonthPaymentsAsync_ShouldReturnEveryStatusWithActualAmounts()
+    {
+        const string transfer = TransactionCategoriesConstants.TransferCategory;
+        var helper = new TestHelper();
+        var account = AddAccount(helper);
+        var paidRule = AddRule(helper, account, "Paid", amount: -100);
+        AddTransaction(helper, account, new DateOnly(2026, 8, 3), -120, paidRule.ID);
+        var lateRule = AddRule(helper, account, "Late", amount: -50);
+        var upcomingRule = AddRule(helper, account, "Upcoming", transfer, "", -75);
+        upcomingRule.StartDate = new DateOnly(2026, 8, 25);
+        AddRule(helper, account, "Inactive").IsActive = false;
+        AddRule(helper, AddAccount(helper, "Hidden", true), "Hidden");
+        await helper.UserDataContext.SaveChangesAsync();
+        var service = CreateService(helper, new DateOnly(2026, 8, 20));
+
+        var payments = await service.ReadMonthPaymentsAsync(helper.demoUser.Id);
+
+        payments
+            .Select(payment =>
+                (
+                    payment.RuleID,
+                    payment.Status,
+                    payment.Amount,
+                    payment.PaidDate,
+                    payment.IsOutsideBudgets
+                )
+            )
+            .Should()
+            .Equal(
+                (lateRule.ID, nameof(RecurringPaymentStatus.Late), -50, null, false),
+                (
+                    paidRule.ID,
+                    nameof(RecurringPaymentStatus.Paid),
+                    -120,
+                    new DateOnly(2026, 8, 3),
+                    false
+                ),
+                (upcomingRule.ID, nameof(RecurringPaymentStatus.Upcoming), -75, null, true)
+            );
+    }
+
+    [Theory]
+    [InlineData("2026-09-05", null, false, true)]
+    // The next payment is due, which makes this one missed.
+    [InlineData("2026-09-28", null, false, true)]
+    // Linking the transaction does not change which month the payment belongs to.
+    [InlineData("2026-09-05", "2026-09-02", true, true)]
+    [InlineData("2026-09-05", "2026-09-02", false, true)]
+    [InlineData("2026-09-05", "2026-08-30", true, false)]
+    [InlineData("2026-09-05", "2026-08-30", false, false)]
+    [InlineData("2026-09-28", "2026-08-30", false, false)]
+    public async Task ReadMonthPaymentsAsync_ShouldCarryOverPaymentsFromLastMonth(
+        string today,
+        string? paidDate,
+        bool isLinked,
+        bool expected
+    )
+    {
+        var helper = new TestHelper();
+        var account = AddAccount(helper);
+        var rule = AddRule(helper, account);
+        rule.StartDate = new DateOnly(2026, 7, 28);
+        if (paidDate is not null)
+        {
+            AddTransaction(
+                helper,
+                account,
+                DateOnly.Parse(paidDate),
+                100,
+                isLinked ? rule.ID : null
+            );
+        }
+        await helper.UserDataContext.SaveChangesAsync();
+        var service = CreateService(helper, DateOnly.Parse(today));
+
+        var payments = await service.ReadMonthPaymentsAsync(helper.demoUser.Id);
+
+        var thisMonth = new DateOnly(2026, 9, 28);
+        payments
+            .Select(payment => payment.DueDate)
+            .Should()
+            .Equal(expected ? [new DateOnly(2026, 8, 28), thisMonth] : [thisMonth]);
+    }
+
+    [Fact]
+    public async Task ReadPaymentCandidatesAsync_ShouldOnlyOfferTransactionsThatPayTheDueDate()
+    {
+        var helper = new TestHelper();
+        var account = AddAccount(helper);
+        var rule = AddRule(helper, account, "Power Co", amount: -100);
+        var otherRule = AddRule(helper, account, "Other", amount: -100);
+        var dueDate = new DateOnly(2026, 9, 1);
+        var service = CreateService(helper, new DateOnly(2026, 9, 28));
+        var unrelated = AddTransaction(helper, account, new DateOnly(2026, 9, 2), -300);
+        var renamed = AddTransaction(helper, account, new DateOnly(2026, 9, 14), -90);
+        renamed.MerchantName = "POWER CO 123";
+        AddTransaction(helper, account, new DateOnly(2026, 9, 27), -100);
+        AddTransaction(helper, account, new DateOnly(2026, 8, 3), -100);
+        AddTransaction(helper, account, dueDate, 100);
+        AddTransaction(helper, account, dueDate, -100, otherRule.ID);
+        AddTransaction(helper, account, dueDate, -100, deleted: DateTime.UtcNow);
+        AddTransaction(helper, AddAccount(helper, "Savings"), dueDate, -100);
+        await helper.UserDataContext.SaveChangesAsync();
+
+        var candidates = await ReadCandidatesAsync(dueDate);
+
+        candidates
+            .Select(candidate => candidate.ID)
+            .Should()
+            .Equal(renamed.ID, unrelated.ID);
+        foreach (var candidate in candidates)
+        {
+            await service.AssignTransactionsAsync(helper.demoUser.Id, rule.ID, [candidate.ID]);
+            var payments = await service.ReadMonthPaymentsAsync(helper.demoUser.Id);
+            payments
+                .Single(payment => payment.RuleID == rule.ID && payment.DueDate == dueDate)
+                .Amount.Should()
+                .Be(candidate.Amount);
+            await service.UnassignTransactionAsync(helper.demoUser.Id, candidate.ID);
+        }
+
+        await AssertServiceException(
+            () => ReadCandidatesAsync(dueDate.AddDays(1)),
+            "RecurringPaymentNotScheduledError"
+        );
+
+        Task<IReadOnlyList<RecurringRuleTransactionResponse>> ReadCandidatesAsync(DateOnly date) =>
+            service.ReadPaymentCandidatesAsync(helper.demoUser.Id, rule.ID, date);
+    }
+
+    [Fact]
+    public async Task ReadTransactionsAsync_ShouldReturnLinkedTransactionsNewestFirst()
+    {
+        var helper = new TestHelper();
+        var account = AddAccount(helper);
+        var rule = AddRule(helper, account);
+        var older = AddTransaction(helper, account, new DateOnly(2026, 8, 1), 90, rule.ID);
+        var newer = AddTransaction(helper, account, new DateOnly(2026, 9, 1), 110, rule.ID);
+        AddTransaction(helper, account, new DateOnly(2026, 9, 1), 100);
+        AddTransaction(
+            helper,
+            account,
+            new DateOnly(2026, 9, 2),
+            100,
+            rule.ID,
+            deleted: DateTime.UtcNow
+        );
+        var service = CreateService(helper, new DateOnly(2026, 9, 5));
+
+        var transactions = await service.ReadTransactionsAsync(helper.demoUser.Id, rule.ID);
+        var response = (await service.ReadRecurringRulesAsync(helper.demoUser.Id)).Single();
+
+        transactions.Select(transaction => transaction.ID).Should().Equal(newer.ID, older.ID);
+        response.MatchedTransactionCount.Should().Be(transactions.Count);
+        await AssertServiceException(
+            () => service.ReadTransactionsAsync(helper.demoUser.Id, Guid.NewGuid()),
+            "RecurringRuleNotFoundError"
+        );
+    }
+
+    #endregion
+
     private static RecurringRuleService CreateService(TestHelper helper, DateOnly today)
     {
         var nowProvider = new Mock<INowProvider>();
