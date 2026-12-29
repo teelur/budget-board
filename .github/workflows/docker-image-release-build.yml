@@ -280,7 +280,7 @@ jobs:
           git push --force origin "$branch"
 
           if [[ -z "$(gh pr list --head "$branch" --json number --jq '.[].number')" ]]; then
-            gh pr create --base main --head "$branch" \
+            gh pr create --base main --head "$branch" --label release \
               --title "Update the root Compose files for $TAG" \
               --body "Copies the Compose files of $TAG to the repository root."
           fi
