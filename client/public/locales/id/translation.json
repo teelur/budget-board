@@ -498,7 +498,6 @@
   "recurring_cadence_week": "Setiap pekan",
   "recurring_cadence_year": "Setiap tahun",
   "recurring_interval": "Interval",
-  "recurring_next_occurrence": "Selanjutnya: {{date}}",
   "recurring_occurrences": "Kemunculan per satuan",
   "recurring_rule_active": "Aturan aktif",
   "recurring_transactions": "Transaksi Berulang",

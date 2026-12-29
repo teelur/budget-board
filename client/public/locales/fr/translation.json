@@ -745,7 +745,6 @@
   "recurring_interval": "Intervalle",
   "recurring_interval_required": "L'intervalle doit être un nombre entier positif.",
   "recurring_matched_transactions": "{{count}} transactions filtrées",
-  "recurring_next_occurrence": "Prochaine fois le {{date}}",
   "recurring_occurrences": "Fréquence par unité",
   "recurring_rule_active": "La règle est active",
   "recurring_rule_mode": "Mode de règle récurrente",
