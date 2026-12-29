@@ -64,6 +64,23 @@ public static class RecurringRuleOccurrenceCalculator
         return occurrences.Distinct().OrderBy(date => date).ToList();
     }
 
+    /// <summary>
+    /// Gets roughly how many days there are between due dates.
+    /// </summary>
+    internal static double GetGapDays(RecurringCadence cadence)
+    {
+        var unitDays = cadence.Unit switch
+        {
+            RecurringCadenceUnitValues.Day => 1.0,
+            RecurringCadenceUnitValues.Week => 7.0,
+            RecurringCadenceUnitValues.Month => 30.0,
+            _ => 365.0,
+        };
+        return cadence.Mode == RecurringCadenceModeValues.PerUnit
+            ? unitDays / cadence.Interval
+            : unitDays * cadence.Interval;
+    }
+
     private static IReadOnlyList<DateOnly> GetWeeklyPerUnitOccurrences(
         DateOnly anchor,
         DateOnly start,

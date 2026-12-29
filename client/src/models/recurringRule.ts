@@ -58,11 +58,25 @@ export interface IRecurringRuleUpdateRequest extends IRecurringRuleCreateRequest
   id: string;
 }
 
-export interface IRecurringRuleResponse extends IRecurringRuleCreateRequest {
+/** Both ends keep the sign of the payments. */
+export interface IRecurringAmountRange {
+  /** The end closest to zero. */
+  smallestAmount: number;
+  /** The end furthest from zero. */
+  largestAmount: number;
+  /** Whether the range comes from linked payments, not a rough guess. */
+  isRangeFromHistory: boolean;
+}
+
+export interface IRecurringRuleResponse
+  extends IRecurringRuleCreateRequest, IRecurringAmountRange {
   id: string;
   accountName: string;
   matchedTransactionCount: number;
   nextOccurrenceDate: string | null;
+  estimatedAmount: number;
+  /** The latest payment, if it differs from a fixed amount. */
+  changedAmount: number | null;
 }
 
 export const RecurringMatchReasons = {
@@ -87,7 +101,7 @@ export interface IRecurringRuleMatch {
   reason: RecurringMatchReason;
 }
 
-export interface IRecurringForecastOccurrence {
+export interface IRecurringForecastOccurrence extends IRecurringAmountRange {
   ruleID: string;
   date: string;
   amount: number;

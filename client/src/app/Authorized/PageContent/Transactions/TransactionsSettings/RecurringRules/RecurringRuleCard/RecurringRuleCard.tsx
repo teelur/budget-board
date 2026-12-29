@@ -11,6 +11,7 @@ import { useDisclosure } from "@mantine/hooks";
 import { PencilIcon, SearchIcon, TrashIcon } from "lucide-react";
 import React from "react";
 import { useTranslation } from "react-i18next";
+import RecurringAmountRange from "~/components/RecurringAmountRange/RecurringAmountRange";
 import { getRecurringCadenceLabel } from "~/helpers/recurringRules";
 import {
   IRecurringRuleResponse,
@@ -20,6 +21,7 @@ import { useLocale } from "~/providers/LocaleProvider/LocaleProvider";
 import { usePrivacyMode } from "~/providers/PrivacyModeProvider/PrivacyModeProvider";
 import { useUserSettings } from "~/providers/UserSettingsProvider/UserSettingsProvider";
 import DeleteRecurringRuleModal from "../DeleteRecurringRuleModal/DeleteRecurringRuleModal";
+import RecurringRuleAmountUpdate from "../RecurringRuleAmountUpdate/RecurringRuleAmountUpdate";
 import RecurringRuleMatchesModal from "../RecurringRuleMatchesModal/RecurringRuleMatchesModal";
 
 interface RecurringRuleCardProps {
@@ -60,15 +62,14 @@ const RecurringRuleCard = (props: RecurringRuleCardProps): React.ReactNode => {
           <BodyText tone="secondary" size="sm">
             {props.rule.accountName} · {category}
           </BodyText>
-          <Group gap="0.75rem">
+          <Group gap="0.25rem 0.75rem">
             <BodyText tone="secondary" size="sm">
               {props.rule.amountMode === RecurringAmountModes.Automatic
-                ? t("automatic_amount")
-                : t("fixed_amount")}
-              :
+                ? t("recurring_estimate")
+                : t("recurring_amount")}
             </BodyText>
             <AmountText
-              amount={props.rule.amount}
+              amount={props.rule.estimatedAmount}
               size="sm"
               disableStatusColor
               isSensitive={isPrivacyModeEnabled}
@@ -76,12 +77,19 @@ const RecurringRuleCard = (props: RecurringRuleCardProps): React.ReactNode => {
               currency={preferredCurrency}
               decimalPlaces={decimalPlaces}
             />
+            <RecurringAmountRange range={props.rule} />
             <BodyText tone="secondary" size="sm">
               {t("recurring_matched_transactions", {
                 count: props.rule.matchedTransactionCount,
               })}
             </BodyText>
           </Group>
+          {props.rule.changedAmount !== null && !hasUnsupportedCadence && (
+            <RecurringRuleAmountUpdate
+              rule={props.rule}
+              changedAmount={props.rule.changedAmount}
+            />
+          )}
           {props.rule.nextOccurrenceDate && (
             <BodyText tone="secondary" size="sm">
               {t("recurring_next_occurrence", {
