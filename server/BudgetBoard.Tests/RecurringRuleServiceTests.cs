@@ -2563,6 +2563,132 @@ public class RecurringRuleServiceTests
 
     #endregion
 
+    #region Preview
+
+    [Fact]
+    public async Task PreviewRecurringRuleAsync_ShouldAgreeWithTheCreatedRuleAndSaveNothing()
+    {
+        var helper = new TestHelper();
+        var account = AddAccount(helper);
+        var source = AddTransaction(helper, account, new DateOnly(2026, 8, 1), 100);
+        AddTransaction(helper, account, new DateOnly(2026, 9, 2), 110);
+        AddTransaction(helper, account, new DateOnly(2026, 10, 1), 130);
+        // Too far from a due date to link without asking.
+        var review = AddTransaction(helper, account, new DateOnly(2026, 11, 10), 105);
+        var service = CreateService(helper, new DateOnly(2026, 11, 20));
+        var request = new RecurringRulePreviewRequest
+        {
+            AccountID = account.ID,
+            TransactionIDs = [source.ID],
+            MerchantName = "Merchant",
+            Cadence = RecurringCadenceSerializer.CreateDefault(),
+            StartDate = source.Date,
+            AmountMode = RecurringAmountModeValues.Automatic,
+            Amount = 100,
+        };
+
+        var preview = await service.PreviewRecurringRuleAsync(helper.demoUser.Id, request);
+
+        helper.UserDataContext.ChangeTracker.HasChanges().Should().BeFalse();
+        helper.UserDataContext.RecurringRules.Should().BeEmpty();
+        helper
+            .UserDataContext.Transactions.Should()
+            .OnlyContain(transaction => transaction.RecurringRuleID == null);
+        preview.Matches.Where(match => match.IsClearMatch).Should().HaveCount(2);
+        preview
+            .Matches.Where(match => !match.IsClearMatch)
+            .Should()
+            .ContainSingle()
+            .Which.TransactionID.Should()
+            .Be(review.ID);
+
+        await service.CreateRecurringRuleAsync(
+            helper.demoUser.Id,
+            request,
+            request.TransactionIDs
+        );
+        var created = (await service.ReadRecurringRulesAsync(helper.demoUser.Id)).Single();
+
+        created.MatchedTransactionCount.Should().Be(3);
+        preview.EstimatedAmount.Should().Be(created.EstimatedAmount).And.Be(110);
+        preview.SmallestAmount.Should().Be(created.SmallestAmount);
+        preview.LargestAmount.Should().Be(created.LargestAmount);
+        preview.IsRangeFromHistory.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task PreviewRecurringRuleAsync_ShouldNotChangeAnExistingRule()
+    {
+        var helper = new TestHelper();
+        var account = AddAccount(helper);
+        var rule = AddRule(helper, account);
+        var transaction = AddTransaction(helper, account, new DateOnly(2026, 8, 1), 100);
+        var service = CreateService(helper, new DateOnly(2026, 8, 20));
+        var request = new RecurringRulePreviewRequest
+        {
+            ID = rule.ID,
+            AccountID = account.ID,
+            MerchantName = "Somebody Else",
+            Cadence = RecurringCadenceSerializer.CreateDefault(),
+            StartDate = rule.StartDate,
+            Amount = 250,
+        };
+
+        var renamed = await service.PreviewRecurringRuleAsync(helper.demoUser.Id, request);
+        request.MerchantName = "Merchant";
+        request.Amount = 100;
+        var unchanged = await service.PreviewRecurringRuleAsync(helper.demoUser.Id, request);
+
+        renamed.Matches.Should().BeEmpty();
+        renamed.EstimatedAmount.Should().Be(250);
+        unchanged
+            .Matches.Should()
+            .ContainSingle()
+            .Which.TransactionID.Should()
+            .Be(transaction.ID);
+        var saved = helper.UserDataContext.RecurringRules.Single();
+        saved.MerchantName.Should().Be("Merchant");
+        saved.Amount.Should().Be(100);
+        helper.UserDataContext.Transactions.Single().RecurringRuleID.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task PreviewRecurringRuleAsync_ShouldRejectInvalidRules()
+    {
+        var helper = new TestHelper();
+        var account = AddAccount(helper);
+        var service = CreateService(helper, new DateOnly(2026, 8, 20));
+
+        await AssertServiceException(
+            () => PreviewAsync(new() { AccountID = account.ID, Amount = 0 }),
+            "RecurringRuleZeroAmountError"
+        );
+        await AssertServiceException(
+            () => PreviewAsync(new() { AccountID = Guid.NewGuid(), Amount = 1 }),
+            "RecurringRuleAccountNotFoundError"
+        );
+        await AssertServiceException(
+            () =>
+                PreviewAsync(
+                    new()
+                    {
+                        ID = Guid.NewGuid(),
+                        AccountID = account.ID,
+                        Amount = 1,
+                    }
+                ),
+            "RecurringRuleNotFoundError"
+        );
+
+        Task PreviewAsync(RecurringRulePreviewRequest request)
+        {
+            request.StartDate = new DateOnly(2026, 8, 1);
+            return service.PreviewRecurringRuleAsync(helper.demoUser.Id, request);
+        }
+    }
+
+    #endregion
+
     private static RecurringRuleService CreateService(TestHelper helper, DateOnly today)
     {
         var nowProvider = new Mock<INowProvider>();

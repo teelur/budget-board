@@ -38,6 +38,70 @@ public class RecurringRuleService(
     {
         ValidateRequest(request);
         var userData = await GetCurrentUserAsync(userGuid);
+        var rule = AddRule(userData, request, transactionIDs);
+        LinkClearMatches(FindMatches(userData, rule));
+
+        await userDataContext.SaveChangesAsync();
+    }
+
+    public async Task<RecurringRulePreviewResponse> PreviewRecurringRuleAsync(
+        Guid userGuid,
+        RecurringRulePreviewRequest request
+    )
+    {
+        ValidateRequest(request);
+        var userData = await GetCurrentUserAsync(userGuid);
+
+        // This makes the same changes as saving would, so the preview cannot disagree with the
+        // result, and then forgets them.
+        try
+        {
+            RecurringRule rule;
+            if (request.ID is Guid ruleID)
+            {
+                rule = GetRecurringRuleById(userData, ruleID);
+                ApplyRequest(userData, rule, request);
+            }
+            else
+            {
+                rule = AddRule(userData, request, request.TransactionIDs);
+            }
+
+            var matches = FindMatches(userData, rule);
+            var response = new RecurringRulePreviewResponse
+            {
+                Matches = [.. matches.Select(CreateMatchResponse)],
+            };
+            if (request.ID is null)
+            {
+                LinkClearMatches(matches);
+                // Adds the matches to the rule's transactions, which saving would otherwise do.
+                userDataContext.ChangeTracker.DetectChanges();
+            }
+
+            var estimate = RecurringAmountEstimator.Estimate(
+                rule,
+                GetNextOpenDate(rule) ?? nowProvider.Today,
+                RecurringRuleOccurrenceCalculator.GetGapDays(request.Cadence)
+            );
+            response.EstimatedAmount = estimate.Amount;
+            response.SmallestAmount = estimate.Smallest;
+            response.LargestAmount = estimate.Largest;
+            response.IsRangeFromHistory = estimate.IsRangeFromHistory;
+            return response;
+        }
+        finally
+        {
+            userDataContext.ChangeTracker.Clear();
+        }
+    }
+
+    private RecurringRule AddRule(
+        ApplicationUser userData,
+        IRecurringRuleRequest request,
+        IEnumerable<Guid>? transactionIDs
+    )
+    {
         var foundAccount =
             userData.Accounts.FirstOrDefault(a => a.ID == request.AccountID)
             ?? throw new BudgetBoardServiceException(
@@ -66,7 +130,7 @@ public class RecurringRuleService(
 
         var rule = new RecurringRule
         {
-            UserID = userGuid,
+            UserID = userData.Id,
             AccountID = request.AccountID,
             Account = foundAccount,
             MerchantName = request.MerchantName,
@@ -88,15 +152,15 @@ public class RecurringRuleService(
         }
 
         userDataContext.RecurringRules.Add(rule);
-        foreach (var match in FindMatches(userData, rule))
-        {
-            if (match.IsClear)
-            {
-                ApplyMatch(match);
-            }
-        }
+        return rule;
+    }
 
-        await userDataContext.SaveChangesAsync();
+    private static void LinkClearMatches(IEnumerable<RecurringMatch> matches)
+    {
+        foreach (var match in matches.Where(match => match.IsClear))
+        {
+            ApplyMatch(match);
+        }
     }
 
     public async Task<IReadOnlyList<IRecurringRuleResponse>> ReadRecurringRulesAsync(Guid userGuid)
@@ -115,10 +179,20 @@ public class RecurringRuleService(
     {
         var userData = await GetCurrentUserAsync(userGuid);
         var rule = GetRecurringRuleById(userData, request.ID);
-        var account = GetAccountById(userData, request.AccountID);
 
         ValidateRequest(request);
+        ApplyRequest(userData, rule, request);
 
+        await userDataContext.SaveChangesAsync();
+    }
+
+    private void ApplyRequest(
+        ApplicationUser userData,
+        RecurringRule rule,
+        IRecurringRuleRequest request
+    )
+    {
+        var account = GetAccountById(userData, request.AccountID);
         rule.AccountID = request.AccountID;
         rule.Account = account;
         rule.MerchantName = request.MerchantName;
@@ -130,8 +204,6 @@ public class RecurringRuleService(
         rule.IsActive = request.IsActive;
         rule.AmountMode = ParseAmountMode(request.AmountMode);
         rule.Amount = request.Amount;
-
-        await userDataContext.SaveChangesAsync();
     }
 
     public async Task DeleteRecurringRuleAsync(Guid userGuid, Guid recurringRuleID)
@@ -319,21 +391,20 @@ public class RecurringRuleService(
         var userData = await GetCurrentUserAsync(userGuid);
         var rule = GetRecurringRuleById(userData, recurringRuleID);
 
-        return
-        [
-            .. FindMatches(userData, rule)
-                .Select(match => new RecurringRuleMatchResponse
-                {
-                    TransactionID = match.Transaction.ID,
-                    Date = match.Transaction.Date,
-                    DueDate = match.DueDate,
-                    Amount = match.Transaction.Amount,
-                    MerchantName = match.Transaction.MerchantName,
-                    IsClearMatch = match.IsClear,
-                    Reason = match.Reason.ToString(),
-                }),
-        ];
+        return [.. FindMatches(userData, rule).Select(CreateMatchResponse)];
     }
+
+    private static RecurringRuleMatchResponse CreateMatchResponse(RecurringMatch match) =>
+        new()
+        {
+            TransactionID = match.Transaction.ID,
+            Date = match.Transaction.Date,
+            DueDate = match.DueDate,
+            Amount = match.Transaction.Amount,
+            MerchantName = match.Transaction.MerchantName,
+            IsClearMatch = match.IsClear,
+            Reason = match.Reason.ToString(),
+        };
 
     public async Task ExcludeTransactionsAsync(
         Guid userGuid,
