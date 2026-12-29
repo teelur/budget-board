@@ -235,11 +235,15 @@ internal sealed class RecurringTransactionMatcher(
 
     /// <summary>
     /// Whether a rule may track a transaction at all. Transfers and other transactions left out of
-    /// budgets only belong to rules that are left out as well.
+    /// budgets only belong to rules that are left out as well, and the other way around.
+    /// Uncategorized transactions can belong to either.
     /// </summary>
     public static bool CanTrack(RecurringRule rule, Transaction transaction) =>
         transaction.Deleted is null
-        && (!IsOutsideBudgets(transaction.Category) || IsOutsideBudgets(rule.Category));
+        && (
+            string.IsNullOrWhiteSpace(transaction.Category)
+            || IsOutsideBudgets(transaction.Category) == IsOutsideBudgets(rule.Category)
+        );
 
     /// <summary>
     /// Whether a category, such as transfers, is left out of budget and trend totals.

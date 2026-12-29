@@ -623,7 +623,7 @@
         <value>And {0} more.</value>
     </data>
     <data name="NotificationRecurringReminder" xml:space="preserve">
-        <value>{0} recurring transaction(s) are due soon.</value>
+        <value>{0} recurring transaction(s) are due soon or overdue.</value>
     </data>
     <data name="NotificationRecurringReminderDetail" xml:space="preserve">
         <value>{0} — {1}: {2}</value>

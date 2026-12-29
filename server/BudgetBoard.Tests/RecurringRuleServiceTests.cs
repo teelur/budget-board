@@ -2537,12 +2537,19 @@ public class RecurringRuleServiceTests
             .BeEquivalentTo([transferRule.ID, billRule.ID]);
         forecast.Should().ContainSingle().Which.RuleID.Should().Be(billRule.ID);
 
+        (await MatchAsync("Card Payment", "Groceries"))
+            .Should()
+            .BeNull("ordinary spending never pays a transfer");
         (await MatchAsync("Card Payment", transfer)).Should().Be(transferRule.ID);
         (await MatchAsync("Power Co", transfer))
             .Should()
             .BeNull("a transfer never pays an ordinary bill");
+        // Imported transactions often have no category yet.
+        transferRule.Transactions.Clear();
+        await helper.UserDataContext.SaveChangesAsync();
+        (await MatchAsync("Card Payment", null)).Should().Be(transferRule.ID);
 
-        async Task<Guid?> MatchAsync(string merchantName, string category)
+        async Task<Guid?> MatchAsync(string merchantName, string? category)
         {
             var transaction = AddTransaction(helper, account, new DateOnly(2026, 8, 2), 100);
             transaction.MerchantName = merchantName;
