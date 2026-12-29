@@ -1,9 +1,10 @@
+# UNRELEASED: this is the setup for the next release, and it will not run as written.
+# UNRELEASED: to run Budget Board, use the compose.yml in the repository root.
 services:
   budget-board-server:
     container_name: budget-board-server
     restart: unless-stopped
-    image: ghcr.io/teelur/budget-board/server:v3
-    build: ./server
+    image: ghcr.io/teelur/budget-board/server:UNRELEASED
     environment:
       Logging__LogLevel__Default: ${LOG_LEVEL:-Information}
       CLIENT_ADDRESS: budget-board-client
@@ -55,8 +56,7 @@ services:
   budget-board-client:
     container_name: budget-board-client
     restart: unless-stopped
-    image: ghcr.io/teelur/budget-board/client:v3
-    build: ./client
+    image: ghcr.io/teelur/budget-board/client:UNRELEASED
     environment:
       PORT: 6253
       VITE_SERVER_ADDRESS: budget-board-server

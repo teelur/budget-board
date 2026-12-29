@@ -3,7 +3,6 @@ services:
     container_name: budget-board-server
     restart: unless-stopped
     image: ghcr.io/teelur/budget-board/server:v3
-    build: ./server
     environment:
       Logging__LogLevel__Default: ${LOG_LEVEL:-Information}
       CLIENT_ADDRESS: budget-board-client
@@ -54,7 +53,6 @@ services:
     container_name: budget-board-client
     restart: unless-stopped
     image: ghcr.io/teelur/budget-board/client:v3
-    build: ./client
     environment:
       PORT: 6253
       VITE_SERVER_ADDRESS: budget-board-server
