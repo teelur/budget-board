@@ -1704,9 +1704,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@teelur/budget-board-ui@npm:^2.0.0-canary.120.39b8c4e":
-  version: 2.0.0-canary.120.39b8c4e
-  resolution: "@teelur/budget-board-ui@npm:2.0.0-canary.120.39b8c4e"
+"@teelur/budget-board-ui@npm:^2.0.0-canary.123.96d9536":
+  version: 2.0.0-canary.123.96d9536
+  resolution: "@teelur/budget-board-ui@npm:2.0.0-canary.123.96d9536"
   dependencies:
     "@fontsource-variable/ibm-plex-sans": "npm:^5.3.1"
     "@fontsource-variable/plus-jakarta-sans": "npm:^5.3.1"
@@ -1720,7 +1720,7 @@ __metadata:
     react-dom: ^19.3.0
     react-is: ^19.0.0
     recharts: ^3.10.1
-  checksum: 10c0/2c606c8270bdd23e8a75c9ee3193eafca58aa8af0404f5168c9a3989efced731d4de7c51aadeb3025819a39ca327a4d1d4cf2c8cf6ff7a8fbd5bb1a3ecc62ac2
+  checksum: 10c0/34b440c050522d4bfb46735bed97ead982c0148100030b8f9c901d2cc74673146c12598a7fac5ea9d0499964d095350386dbdd19c76df1ae39c005e2ca8e79e7
   languageName: node
   linkType: hard
 
@@ -2597,7 +2597,7 @@ __metadata:
     "@tanstack/react-query": "npm:^5.108.9"
     "@tanstack/react-query-devtools": "npm:^5.108.9"
     "@tanstack/react-virtual": "npm:^3.15.4"
-    "@teelur/budget-board-ui": "npm:^2.0.0-canary.120.39b8c4e"
+    "@teelur/budget-board-ui": "npm:^2.0.0-canary.123.96d9536"
     "@types/babel__core": "npm:^7.20.5"
     "@types/node": "npm:^26.6.12"
     "@types/papaparse": "npm:^5.5.3"
