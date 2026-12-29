@@ -6,6 +6,7 @@ import {
   inboxPreferencesQueryKey,
   translateAxiosError,
 } from "~/helpers/requests";
+import type { IInboxPreferencesResponse } from "~/models/inboxNotification";
 import type { NotificationEventType } from "~/models/notificationEvent";
 import { useAuth } from "~/providers/AuthProvider/AuthProvider";
 
@@ -51,16 +52,23 @@ export const useInboxNotificationMutations = () => {
     onError,
   });
   const savePreferences = useMutation({
+    // Each request replaces the whole list, so rapid changes must save in order.
+    scope: { id: inboxPreferencesQueryKey },
     mutationFn: async (enabledEventTypes: NotificationEventType[]) =>
       await request({
         url: "/api/InboxNotification/preferences",
         method: "PUT",
         data: { enabledEventTypes },
       }),
-    onSuccess: async () =>
-      await queryClient.invalidateQueries({
+    onSuccess: (_response, enabledEventTypes) => {
+      queryClient.setQueryData<IInboxPreferencesResponse>(
+        [inboxPreferencesQueryKey],
+        { enabledEventTypes },
+      );
+      void queryClient.invalidateQueries({
         queryKey: [inboxPreferencesQueryKey],
-      }),
+      });
+    },
     onError,
   });
   return { markRead, markAllRead, remove, removeAll, savePreferences };
