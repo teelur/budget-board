@@ -119,7 +119,7 @@ public class RecurringRuleController(
 
     [HttpGet("payments")]
     [Authorize]
-    public async Task<IActionResult> MonthPayments()
+    public async Task<IActionResult> MonthPayments([FromQuery] DateOnly? month)
     {
         return await HandleRequestAsync(async () =>
         {
@@ -130,7 +130,7 @@ public class RecurringRuleController(
                 return Unauthorized();
             }
 
-            return Ok(await recurringRuleService.ReadMonthPaymentsAsync(parsedUserId));
+            return Ok(await recurringRuleService.ReadMonthPaymentsAsync(parsedUserId, month));
         });
     }
 

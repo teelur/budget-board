@@ -9,6 +9,7 @@ import {
   RecurringCadenceModes,
   RecurringCadenceUnit,
   RecurringCadenceUnits,
+  RecurringPaymentStatus,
   RecurringPaymentStatuses,
 } from "~/models/recurringRule";
 import {
@@ -19,6 +20,16 @@ import {
 import { getCategoryValuesWithDescendants } from "./category";
 import { areStringsEqual } from "./utils";
 import { uncategorizedTransactionCategory } from "~/models/transaction";
+
+/** Translation keys that name each payment status in lists and labels. */
+export const recurringStatusLabels: Record<RecurringPaymentStatus, string> = {
+  [RecurringPaymentStatuses.Late]: "recurring_status_late",
+  [RecurringPaymentStatuses.Due]: "recurring_status_due",
+  [RecurringPaymentStatuses.Missed]: "recurring_status_missed",
+  [RecurringPaymentStatuses.Upcoming]: "recurring_upcoming",
+  [RecurringPaymentStatuses.Paid]: "recurring_status_paid",
+  [RecurringPaymentStatuses.Skipped]: "recurring_status_skipped",
+};
 
 const PREVIEW_OCCURRENCE_COUNT = 4;
 const LATEST_DATE = "9999-12-31";
