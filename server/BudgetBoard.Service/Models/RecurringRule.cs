@@ -50,6 +50,14 @@ public class RecurringRuleUpdateRequest : RecurringRuleCreateRequest, IRecurring
     public Guid ID { get; set; }
 }
 
+public class RecurringRulePreviewRequest : RecurringRuleCreateRequest
+{
+    /// <summary>
+    /// The rule being edited, or null for a new rule.
+    /// </summary>
+    public Guid? ID { get; set; }
+}
+
 public interface IRecurringRuleResponse
 {
     Guid ID { get; }
@@ -182,6 +190,19 @@ public class RecurringRuleMatchResponse
     public string? MerchantName { get; set; }
     public bool IsClearMatch { get; set; }
     public string Reason { get; set; } = string.Empty;
+}
+
+public class RecurringRulePreviewResponse
+{
+    /// <summary>
+    /// Unlinked past transactions that match, or might match, newest first. Saving a new rule links
+    /// the clear ones.
+    /// </summary>
+    public IReadOnlyList<RecurringRuleMatchResponse> Matches { get; set; } = [];
+    public decimal EstimatedAmount { get; set; }
+    public decimal SmallestAmount { get; set; }
+    public decimal LargestAmount { get; set; }
+    public bool IsRangeFromHistory { get; set; }
 }
 
 public class RecurringForecastOccurrenceResponse

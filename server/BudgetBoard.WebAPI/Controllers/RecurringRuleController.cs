@@ -66,6 +66,23 @@ public class RecurringRuleController(
         });
     }
 
+    [HttpPost("preview")]
+    [Authorize]
+    public async Task<IActionResult> Preview([FromBody] RecurringRulePreviewRequest request)
+    {
+        return await HandleRequestAsync(async () =>
+        {
+            var userId = userManager.GetUserId(User);
+
+            if (string.IsNullOrWhiteSpace(userId) || !Guid.TryParse(userId, out var parsedUserId))
+            {
+                return Unauthorized();
+            }
+
+            return Ok(await recurringRuleService.PreviewRecurringRuleAsync(parsedUserId, request));
+        });
+    }
+
     [HttpGet]
     [Authorize]
     public async Task<IActionResult> Read()

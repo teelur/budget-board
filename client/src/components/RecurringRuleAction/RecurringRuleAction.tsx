@@ -118,7 +118,7 @@ const RecurringRuleAction = (
           )}
           {mode === "new" ? (
             <RecurringRuleForm
-              transaction={props.transaction}
+              transactions={[props.transaction]}
               onSuccess={closeModal}
               onCancel={closeModal}
             />

@@ -58,6 +58,11 @@ export interface IRecurringRuleUpdateRequest extends IRecurringRuleCreateRequest
   id: string;
 }
 
+export interface IRecurringRulePreviewRequest extends IRecurringRuleCreateRequest {
+  /** The rule being edited, or null for a new rule. */
+  id: string | null;
+}
+
 /** Both ends keep the sign of the payments. */
 export interface IRecurringAmountRange {
   /** The end closest to zero. */
@@ -120,6 +125,12 @@ export interface IRecurringRuleMatch {
   merchantName: string | null;
   isClearMatch: boolean;
   reason: RecurringMatchReason;
+}
+
+export interface IRecurringRulePreviewResponse extends IRecurringAmountRange {
+  /** Unlinked past transactions, newest first. Saving a new rule links the clear ones. */
+  matches: IRecurringRuleMatch[];
+  estimatedAmount: number;
 }
 
 export interface IRecurringForecastOccurrence extends IRecurringAmountRange {
