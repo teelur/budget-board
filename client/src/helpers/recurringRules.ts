@@ -4,10 +4,12 @@ import {
   defaultRecurringCadence,
   IRecurringCadence,
   IRecurringForecastOccurrence,
+  IRecurringMonthPayment,
   RecurringCadenceMode,
   RecurringCadenceModes,
   RecurringCadenceUnit,
   RecurringCadenceUnits,
+  RecurringPaymentStatuses,
 } from "~/models/recurringRule";
 import {
   CategoryTypes,
@@ -329,6 +331,35 @@ const getRecurringOccurrence = (
       return candidate.date(Math.min(start.date(), candidate.daysInMonth()));
     }
   }
+};
+
+interface RecurringMonthTotal {
+  /** Everything paid, or still expected to be paid. */
+  expected: number;
+  paid: number;
+}
+
+/** Adds up payments. Skipped payments never happen, and neither do missed ones without a match. */
+export const getRecurringMonthTotal = (
+  payments: IRecurringMonthPayment[],
+): RecurringMonthTotal => {
+  const total: RecurringMonthTotal = { expected: 0, paid: 0 };
+  payments.forEach((payment) => {
+    if (
+      payment.status === RecurringPaymentStatuses.Skipped ||
+      (payment.status === RecurringPaymentStatuses.Missed &&
+        !payment.hasUnlinkedMatch)
+    ) {
+      return;
+    }
+
+    total.expected += payment.amount;
+    if (payment.status === RecurringPaymentStatuses.Paid) {
+      total.paid += payment.amount;
+    }
+  });
+
+  return total;
 };
 
 export const buildCategoryToRecurringForecastTotalMap = (

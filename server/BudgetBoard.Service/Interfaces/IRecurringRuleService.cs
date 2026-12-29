@@ -79,6 +79,39 @@ public interface IRecurringRuleService
     );
 
     /// <summary>
+    /// Retrieves the payments of the current month in every status, transfers included. Payments
+    /// from the previous month are included if they are still unpaid, or were paid this month.
+    /// </summary>
+    /// <param name="userGuid">The unique identifier of the user.</param>
+    /// <returns>The payments, ordered by due date.</returns>
+    Task<IReadOnlyList<RecurringMonthPaymentResponse>> ReadMonthPaymentsAsync(Guid userGuid);
+
+    /// <summary>
+    /// Retrieves the transactions that would pay a recurring rule's payment if they were assigned
+    /// to the rule, the most likely first.
+    /// </summary>
+    /// <param name="userGuid">The unique identifier of the user.</param>
+    /// <param name="recurringRuleID">The unique identifier of the recurring rule.</param>
+    /// <param name="dueDate">The due date of the payment.</param>
+    /// <returns>The unassigned transactions.</returns>
+    Task<IReadOnlyList<RecurringRuleTransactionResponse>> ReadPaymentCandidatesAsync(
+        Guid userGuid,
+        Guid recurringRuleID,
+        DateOnly dueDate
+    );
+
+    /// <summary>
+    /// Retrieves the transactions assigned to a recurring rule.
+    /// </summary>
+    /// <param name="userGuid">The unique identifier of the user.</param>
+    /// <param name="recurringRuleID">The unique identifier of the recurring rule.</param>
+    /// <returns>The transactions, newest first.</returns>
+    Task<IReadOnlyList<RecurringRuleTransactionResponse>> ReadTransactionsAsync(
+        Guid userGuid,
+        Guid recurringRuleID
+    );
+
+    /// <summary>
     /// Records that a recurring rule's payment on one due date will not happen.
     /// </summary>
     /// <param name="userGuid">The unique identifier of the user.</param>

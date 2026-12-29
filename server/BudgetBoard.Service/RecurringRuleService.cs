@@ -263,6 +263,150 @@ public class RecurringRuleService(
         return ReadExpectedPayments(userData, userData.RecurringRules, _ => start, end);
     }
 
+    public async Task<IReadOnlyList<RecurringMonthPaymentResponse>> ReadMonthPaymentsAsync(
+        Guid userGuid
+    )
+    {
+        var today = nowProvider.Today;
+        var monthStart = new DateOnly(today.Year, today.Month, 1);
+        var monthEnd = monthStart.AddMonths(1).AddDays(-1);
+        var userData = await GetCurrentUserAsync(userGuid);
+
+        var responses = new List<RecurringMonthPaymentResponse>();
+        foreach (
+            var rule in userData.RecurringRules.Where(rule =>
+                rule.IsActive && !rule.Account!.HideTransactions
+            )
+        )
+        {
+            var previousDate = RecurringRuleOccurrenceCalculator.GetLatestOccurrence(
+                rule,
+                monthStart.AddDays(-1),
+                responseLocalizer
+            );
+            var gapDays = RecurringRuleOccurrenceCalculator.GetGapDays(
+                RecurringCadenceSerializer.Deserialize(rule.Cadence, responseLocalizer)
+            );
+            responses.AddRange(
+                GetPayments(userData, rule, previousDate ?? monthStart, monthEnd)
+                    .Where(payment => payment.DueDate >= monthStart || IsCarriedOver(payment))
+                    .Select(payment => CreateMonthPaymentResponse(rule, payment, gapDays))
+            );
+        }
+
+        return
+        [
+            .. responses
+                .OrderBy(payment => payment.DueDate)
+                .ThenBy(payment => payment.MerchantName),
+        ];
+
+        // A payment from last month that is still unpaid, or was only paid this month.
+        // A match that is not linked yet counts as paying it.
+        bool IsCarriedOver(Payment payment) =>
+            (payment.PaidBy ?? payment.UnlinkedMatch) is Transaction transaction
+                ? transaction.Date >= monthStart
+                : payment.Status
+                    is RecurringPaymentStatus.Due
+                        or RecurringPaymentStatus.Late
+                        or RecurringPaymentStatus.Missed;
+    }
+
+    private static RecurringMonthPaymentResponse CreateMonthPaymentResponse(
+        RecurringRule rule,
+        Payment payment,
+        double gapDays
+    )
+    {
+        var response = new RecurringMonthPaymentResponse
+        {
+            RuleID = rule.ID,
+            DueDate = payment.DueDate,
+            Status = payment.Status.ToString(),
+            HasUnlinkedMatch = payment.HasUnlinkedMatch,
+            PaidDate = payment.PaidBy?.Date,
+            MerchantName = rule.MerchantName,
+            AccountName = rule.Account!.Name ?? string.Empty,
+            IsOutsideBudgets = RecurringTransactionMatcher.IsOutsideBudgets(rule.Category),
+        };
+        if (payment.PaidBy is not null)
+        {
+            response.Amount = payment.PaidBy.Amount;
+            response.SmallestAmount = payment.PaidBy.Amount;
+            response.LargestAmount = payment.PaidBy.Amount;
+            return response;
+        }
+
+        var estimate = RecurringAmountEstimator.Estimate(rule, payment.DueDate, gapDays);
+        response.Amount = estimate.Amount;
+        response.SmallestAmount = estimate.Smallest;
+        response.LargestAmount = estimate.Largest;
+        response.IsRangeFromHistory = estimate.IsRangeFromHistory;
+        return response;
+    }
+
+    public async Task<
+        IReadOnlyList<RecurringRuleTransactionResponse>
+    > ReadPaymentCandidatesAsync(Guid userGuid, Guid recurringRuleID, DateOnly dueDate)
+    {
+        var userData = await GetCurrentUserAsync(userGuid);
+        var rule = GetRecurringRuleById(userData, recurringRuleID);
+        if (GetPayments(userData, rule, dueDate, dueDate).Count == 0)
+        {
+            throw new BudgetBoardServiceException(
+                responseLocalizer["RecurringPaymentNotScheduledError"]
+            );
+        }
+
+        // Linking a transaction pays the nearest open due date, so only offer those that would pay
+        // this one.
+        var paidDates = GetPaidTransactions(
+                rule,
+                RecurringRuleOccurrenceCalculator.AddDays(
+                    dueDate,
+                    -RecurringTransactionMatcher.MaximumWindowDays
+                ),
+                RecurringRuleOccurrenceCalculator.AddDays(
+                    dueDate,
+                    RecurringTransactionMatcher.MaximumWindowDays
+                )
+            )
+            .Keys.ToList();
+        return
+        [
+            .. userData
+                .Accounts.First(account => account.ID == rule.AccountID)
+                .Transactions.Where(transaction =>
+                    transaction.Deleted is null
+                    && transaction.RecurringRuleID is null
+                    && Math.Sign(transaction.Amount) == Math.Sign(rule.Amount)
+                    && matcher
+                        .PairAssignedTransactions(rule, [transaction], dueDate, dueDate, paidDates)
+                        .ContainsKey(dueDate)
+                )
+                .OrderByDescending(transaction =>
+                    RecurringTransactionMatcher.CouldMatchMerchant(rule, transaction)
+                )
+                .ThenBy(transaction => Math.Abs(transaction.Date.DayNumber - dueDate.DayNumber))
+                .Select(transaction => new RecurringRuleTransactionResponse(transaction)),
+        ];
+    }
+
+    public async Task<IReadOnlyList<RecurringRuleTransactionResponse>> ReadTransactionsAsync(
+        Guid userGuid,
+        Guid recurringRuleID
+    )
+    {
+        var userData = await GetCurrentUserAsync(userGuid);
+        return
+        [
+            .. GetRecurringRuleById(userData, recurringRuleID)
+                .Transactions.Where(transaction => transaction.Deleted is null)
+                .OrderByDescending(transaction => transaction.Date)
+                .Select(transaction => new RecurringRuleTransactionResponse(transaction)),
+        ];
+    }
+
     public async Task SkipPaymentAsync(Guid userGuid, Guid recurringRuleID, DateOnly dueDate)
     {
         var userData = await GetCurrentUserAsync(userGuid);
@@ -508,12 +652,17 @@ public class RecurringRuleService(
         await userDataContext.SaveChangesAsync();
     }
 
-    /// <param name="HasUnlinkedMatch">Whether an unpaid payment has a clear match that is not linked yet.</param>
+    /// <param name="UnlinkedMatch">The clear match of an unpaid payment that is not linked yet, if any.</param>
+    /// <param name="PaidBy">The transaction that paid it, if any.</param>
     private sealed record Payment(
         DateOnly DueDate,
         RecurringPaymentStatus Status,
-        bool HasUnlinkedMatch
-    );
+        Transaction? UnlinkedMatch,
+        Transaction? PaidBy
+    )
+    {
+        public bool HasUnlinkedMatch => UnlinkedMatch is not null;
+    }
 
     /// <summary>
     /// Gets the payments of a rule that are due between two dates.
@@ -543,7 +692,7 @@ public class RecurringRuleService(
             responseLocalizer
         );
         var onTimeDays = matcher.GetOnTimeDays(rule);
-        var paidDates = GetPaidDates(rule, start, end);
+        var paidTransactions = GetPaidTransactions(rule, start, end);
         var skippedDates = rule.Skips.Select(skip => skip.DueDate).ToHashSet();
         var payments = dueDates.Select(dueDate => (DueDate: dueDate, Status: GetStatus(dueDate)));
 
@@ -556,25 +705,26 @@ public class RecurringRuleService(
             )
             .Select(payment => payment.DueDate)
             .ToList();
-        var matchedDates =
+        var unlinkedMatches =
             unpaidDates.Count == 0
                 ? []
                 : FindMatches(userData, rule, unpaidDates)
-                    .Where(match => match.IsClear)
-                    .Select(match => match.DueDate)
-                    .ToHashSet();
+                    .Where(match => match.IsClear && unpaidDates.Contains(match.DueDate))
+                    .DistinctBy(match => match.DueDate)
+                    .ToDictionary(match => match.DueDate, match => match.Transaction);
         return
         [
             .. payments.Select(payment => new Payment(
                 payment.DueDate,
                 payment.Status,
-                unpaidDates.Contains(payment.DueDate) && matchedDates.Contains(payment.DueDate)
+                unlinkedMatches.GetValueOrDefault(payment.DueDate),
+                paidTransactions.GetValueOrDefault(payment.DueDate)
             )),
         ];
 
         RecurringPaymentStatus GetStatus(DateOnly dueDate)
         {
-            if (paidDates.Contains(dueDate))
+            if (paidTransactions.ContainsKey(dueDate))
             {
                 return RecurringPaymentStatus.Paid;
             }
@@ -714,7 +864,7 @@ public class RecurringRuleService(
         while (start <= lastDate)
         {
             var end = RecurringRuleOccurrenceCalculator.AddDays(start, searchDays);
-            var paidDates = GetPaidDates(rule, start, end);
+            var paidTransactions = GetPaidTransactions(rule, start, end);
             foreach (
                 var dueDate in RecurringRuleOccurrenceCalculator.GetOccurrences(
                     rule,
@@ -724,7 +874,10 @@ public class RecurringRuleService(
                 )
             )
             {
-                if (!paidDates.Contains(dueDate) && rule.Skips.All(skip => skip.DueDate != dueDate))
+                if (
+                    !paidTransactions.ContainsKey(dueDate)
+                    && rule.Skips.All(skip => skip.DueDate != dueDate)
+                )
                 {
                     return dueDate;
                 }
@@ -931,12 +1084,16 @@ public class RecurringRuleService(
             };
 
     /// <summary>
-    /// Gets the due dates that already have a transaction.
+    /// Gets the due dates that already have a transaction, with that transaction.
     /// </summary>
-    private HashSet<DateOnly> GetPaidDates(RecurringRule rule, DateOnly start, DateOnly end)
+    private Dictionary<DateOnly, Transaction> GetPaidTransactions(
+        RecurringRule rule,
+        DateOnly start,
+        DateOnly end
+    )
     {
-        var paidDates = GetPairedOccurrences(rule, responseLocalizer, start, end)
-            .Values.ToHashSet();
+        var paidTransactions = GetPairedOccurrences(rule, responseLocalizer, start, end)
+            .ToDictionary(pair => pair.Value, pair => pair.Key);
         var nearbyPairs = GetPairedOccurrences(
             rule,
             responseLocalizer,
@@ -954,7 +1111,7 @@ public class RecurringRuleService(
         // their original pairing for upcoming payments, so existing forecasts do not change. They
         // still count for past payments, which would otherwise look late.
         var today = nowProvider.Today;
-        var distantDates = new HashSet<DateOnly>();
+        var distantTransactions = new Dictionary<DateOnly, Transaction>();
         foreach (var hasLinkSource in new[] { true, false })
         {
             var pairs = matcher.PairAssignedTransactions(
@@ -965,21 +1122,25 @@ public class RecurringRuleService(
                 ),
                 start,
                 end,
-                nearbyPairs.Values.Concat(distantDates)
+                nearbyPairs.Values.Concat(distantTransactions.Keys)
             );
-            distantDates.UnionWith(
-                pairs
-                    .Where(pair =>
-                        (hasLinkSource || pair.Key <= today)
-                        && Math.Abs(pair.Key.DayNumber - pair.Value.Date.DayNumber)
-                            > MatchDateWindowDays
-                    )
-                    .Select(pair => pair.Key)
-            );
+            foreach (
+                var (dueDate, transaction) in pairs.Where(pair =>
+                    (hasLinkSource || pair.Key <= today)
+                    && Math.Abs(pair.Key.DayNumber - pair.Value.Date.DayNumber)
+                        > MatchDateWindowDays
+                )
+            )
+            {
+                distantTransactions.TryAdd(dueDate, transaction);
+            }
         }
 
-        paidDates.UnionWith(distantDates);
-        return paidDates;
+        foreach (var (dueDate, transaction) in distantTransactions)
+        {
+            paidTransactions.TryAdd(dueDate, transaction);
+        }
+        return paidTransactions;
     }
 
     private RecurringRule GetRecurringRuleById(ApplicationUser user, Guid recurringRuleID)

@@ -39,9 +39,8 @@ const TransactionsSettingsRules = lazy(
   () =>
     import("./Transactions/TransactionsSettings/AutomaticRules/AutomaticRules"),
 );
-const TransactionsSettingsRecurringRules = lazy(
-  () =>
-    import("./Transactions/TransactionsSettings/RecurringRules/RecurringRules"),
+const RecurringTransactions = lazy(
+  () => import("./Transactions/RecurringTransactions/RecurringTransactions"),
 );
 const TransactionsSettingsDeleted = lazy(
   () =>
@@ -151,6 +150,7 @@ const PageContent = (): React.ReactNode => {
             </Route>
             <Route path="/transactions">
               <Route index element={<Transactions />} />
+              <Route path="recurring" element={<RecurringTransactions />} />
               <Route path="settings" element={<TransactionsSettings />}>
                 <Route index element={<Navigate to="categories" replace />} />
                 <Route
@@ -158,9 +158,10 @@ const PageContent = (): React.ReactNode => {
                   element={<TransactionsSettingsCategories />}
                 />
                 <Route path="rules" element={<TransactionsSettingsRules />} />
+                {/* Recurring transactions moved to their own page in v4 */}
                 <Route
                   path="recurring"
-                  element={<TransactionsSettingsRecurringRules />}
+                  element={<Navigate to="/transactions/recurring" replace />}
                 />
                 <Route
                   path="deleted"

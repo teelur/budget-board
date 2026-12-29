@@ -8,7 +8,7 @@ import {
   Tooltip,
 } from "@teelur/budget-board-ui";
 import { useDisclosure } from "@mantine/hooks";
-import { PencilIcon, SearchIcon, TrashIcon } from "lucide-react";
+import { ListIcon, PencilIcon, TrashIcon } from "lucide-react";
 import React from "react";
 import { useTranslation } from "react-i18next";
 import RecurringAmountRange from "~/components/RecurringAmountRange/RecurringAmountRange";
@@ -22,12 +22,12 @@ import { usePrivacyMode } from "~/providers/PrivacyModeProvider/PrivacyModeProvi
 import { useUserSettings } from "~/providers/UserSettingsProvider/UserSettingsProvider";
 import DeleteRecurringRuleModal from "../DeleteRecurringRuleModal/DeleteRecurringRuleModal";
 import RecurringRuleAmountUpdate from "../RecurringRuleAmountUpdate/RecurringRuleAmountUpdate";
-import RecurringRuleMatchesModal from "../RecurringRuleMatchesModal/RecurringRuleMatchesModal";
 import RecurringRulePayment from "../RecurringRulePayment/RecurringRulePayment";
 
 interface RecurringRuleCardProps {
   rule: IRecurringRuleResponse;
-  onEdit: (rule: IRecurringRuleResponse) => void;
+  onEdit: () => void;
+  onOpenDetails: () => void;
 }
 
 const RecurringRuleCard = (props: RecurringRuleCardProps): React.ReactNode => {
@@ -35,8 +35,6 @@ const RecurringRuleCard = (props: RecurringRuleCardProps): React.ReactNode => {
   const { intlLocale } = useLocale();
   const { preferredCurrency, decimalPlaces } = useUserSettings();
   const { isPrivacyModeEnabled } = usePrivacyMode();
-  const [matchesOpened, { open: openMatches, close: closeMatches }] =
-    useDisclosure(false);
   const [deleteOpened, { open: openDelete, close: closeDelete }] =
     useDisclosure(false);
   const category =
@@ -96,22 +94,22 @@ const RecurringRuleCard = (props: RecurringRuleCardProps): React.ReactNode => {
               key={payment.dueDate}
               ruleID={props.rule.id}
               payment={payment}
-              onReviewMatches={openMatches}
+              onReviewMatches={props.onOpenDetails}
             />
           ))}
         </Stack>
         <Group gap="0.25rem" wrap="nowrap" style={{ alignSelf: "stretch" }}>
-          {props.rule.isActive && !hasUnsupportedCadence && (
-            <Tooltip label={t("recurring_find_past_matches")}>
+          {!hasUnsupportedCadence && (
+            <Tooltip label={t("recurring_details")}>
               <ActionIcon
                 variant="outline"
                 color="primary"
                 size="compact-sm"
                 h="100%"
-                aria-label={t("recurring_find_past_matches")}
-                onClick={openMatches}
+                aria-label={t("recurring_details")}
+                onClick={props.onOpenDetails}
               >
-                <SearchIcon size="1rem" />
+                <ListIcon size="1rem" />
               </ActionIcon>
             </Tooltip>
           )}
@@ -129,7 +127,7 @@ const RecurringRuleCard = (props: RecurringRuleCardProps): React.ReactNode => {
               disabled={hasUnsupportedCadence}
               h="100%"
               aria-label={t("edit")}
-              onClick={() => props.onEdit(props.rule)}
+              onClick={props.onEdit}
             >
               <PencilIcon size="1rem" />
             </ActionIcon>
@@ -148,11 +146,6 @@ const RecurringRuleCard = (props: RecurringRuleCardProps): React.ReactNode => {
           </Tooltip>
         </Group>
       </Group>
-      <RecurringRuleMatchesModal
-        rule={props.rule}
-        opened={matchesOpened}
-        onClose={closeMatches}
-      />
       <DeleteRecurringRuleModal
         rule={props.rule}
         opened={deleteOpened}
