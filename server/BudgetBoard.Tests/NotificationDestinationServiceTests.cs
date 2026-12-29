@@ -84,6 +84,127 @@ public class NotificationDestinationServiceTests
     }
 
     [Fact]
+    public async Task Update_WhenWebhookSecretsAreMasked_RetainsThemAndAppliesOtherChanges()
+    {
+        var helper = new TestHelper();
+        var service = CreateService(helper);
+        var userId = helper.demoUser.Id;
+        var request = new NotificationDestinationRequest
+        {
+            Name = "Example",
+            Url = "https://example.test/secret",
+            Headers = new Dictionary<string, string>
+            {
+                ["Authorization"] = "Bearer secret",
+                ["X-Replaced"] = "old",
+                ["X-Removed"] = "removed",
+            },
+            EventTypes = [NotificationEventTypes.SyncFailed],
+        };
+        var created = await service.CreateAsync(userId, request, CancellationToken.None);
+
+        await service.UpdateAsync(
+            userId,
+            created.Id,
+            request with
+            {
+                Url = NotificationSecretMask.Masked,
+                Headers = new Dictionary<string, string>
+                {
+                    ["Authorization"] = NotificationSecretMask.Masked,
+                    ["X-Replaced"] = "new",
+                },
+            },
+            CancellationToken.None
+        );
+
+        var configuration = await ReadStoredConfigurationAsync(helper);
+        configuration.GetProperty("Url").GetString().Should().Be("https://example.test/secret");
+        configuration
+            .GetProperty("Headers")
+            .Deserialize<Dictionary<string, string>>()
+            .Should()
+            .BeEquivalentTo(
+                new Dictionary<string, string>
+                {
+                    ["Authorization"] = "Bearer secret",
+                    ["X-Replaced"] = "new",
+                }
+            );
+
+        await service.UpdateAsync(
+            userId,
+            created.Id,
+            request with
+            {
+                Url = NotificationSecretMask.Masked,
+                Headers = [],
+            },
+            CancellationToken.None
+        );
+
+        configuration = await ReadStoredConfigurationAsync(helper);
+        configuration.GetProperty("Url").GetString().Should().Be("https://example.test/secret");
+        configuration.GetProperty("Headers").EnumerateObject().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Update_WhenDiscordWebhookUrlIsMasked_RetainsIt()
+    {
+        const string webhookUrl = "https://discord.com/api/webhooks/123456789012345678/token";
+        var helper = new TestHelper();
+        var service = CreateService(helper);
+        var userId = helper.demoUser.Id;
+        var request = new NotificationDestinationRequest
+        {
+            Name = "Discord",
+            Provider = NotificationDestinationProviders.Discord,
+            DiscordWebhookUrl = webhookUrl,
+            EventTypes = [NotificationEventTypes.SyncFailed],
+        };
+        var created = await service.CreateAsync(userId, request, CancellationToken.None);
+
+        await service.UpdateAsync(
+            userId,
+            created.Id,
+            request with { DiscordWebhookUrl = NotificationSecretMask.Masked },
+            CancellationToken.None
+        );
+
+        (await ReadStoredConfigurationAsync(helper))
+            .GetProperty("WebhookUrl").GetString().Should().Be(webhookUrl);
+    }
+
+    [Fact]
+    public async Task Update_WhenNtfyAccessTokenIsEmpty_RemovesIt()
+    {
+        var helper = new TestHelper();
+        var service = CreateService(helper);
+        var userId = helper.demoUser.Id;
+        var request = new NotificationDestinationRequest
+        {
+            Name = "ntfy",
+            Provider = NotificationDestinationProviders.Ntfy,
+            NtfyTopic = "budget-board",
+            NtfyAccessToken = "secret",
+            EventTypes = [NotificationEventTypes.SyncFailed],
+        };
+        var created = await service.CreateAsync(userId, request, CancellationToken.None);
+
+        await service.UpdateAsync(
+            userId,
+            created.Id,
+            request with { NtfyAccessToken = string.Empty },
+            CancellationToken.None
+        );
+
+        (await ReadStoredConfigurationAsync(helper))
+            .GetProperty("AccessToken").ValueKind.Should().Be(JsonValueKind.Null);
+        (await service.ReadAsync(userId, created.Id, CancellationToken.None))!
+            .NtfyAccessToken.Should().BeNull();
+    }
+
+    [Fact]
     public async Task NtfyConfigurationIsReturnedAndProviderCannotBeChanged()
     {
         var helper = new TestHelper();
@@ -440,6 +561,13 @@ public class NotificationDestinationServiceTests
             Url = "https://example.test/",
             EventTypes = [],
         };
+
+    private static async Task<JsonElement> ReadStoredConfigurationAsync(TestHelper helper) =>
+        JsonSerializer.Deserialize<JsonElement>(
+            (
+                await helper.UserDataContext.NotificationDestinations.AsNoTracking().SingleAsync()
+            ).Configuration
+        );
 
     private static NotificationDestinationService CreateService(TestHelper helper) =>
         CreateService(helper.UserDataContext);
