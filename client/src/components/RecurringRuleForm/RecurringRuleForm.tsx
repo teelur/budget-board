@@ -1,47 +1,70 @@
-import { Group, Stack } from "@mantine/core";
+import { Collapse, Group, Stack } from "@mantine/core";
 import {
-  BodyText,
+  Button,
   CategorySelect,
   Checkbox,
   DateInput,
   NumberInput,
+  SegmentedControl,
   Select,
   TextInput,
 } from "@teelur/budget-board-ui";
-import { useField } from "@mantine/form";
+import { useForm } from "@mantine/form";
+import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 import React from "react";
 import { useTranslation } from "react-i18next";
 import { ModalActions } from "~/components/ModalActions/ModalActions";
 import { getIsParentCategory, getParentCategory } from "~/helpers/category";
 import { getCurrencySymbol } from "~/helpers/currency";
+import {
+  getNextRecurringDate,
+  getRecurringRuleSuggestion,
+  getStartDateForNextDate,
+} from "~/helpers/recurringRuleForm";
+import {
+  getRecurringCadenceIntervalMaximum,
+  getUpcomingRecurringDates,
+} from "~/helpers/recurringRules";
 import { useCreateRecurringRuleMutation } from "~/hooks/mutations/recurringRules/useCreateRecurringRuleMutation";
 import { useUpdateRecurringRuleMutation } from "~/hooks/mutations/recurringRules/useUpdateRecurringRuleMutation";
 import { useAccountsQuery } from "~/hooks/queries/useAccountsQuery";
 import {
   defaultRecurringCadence,
+  IRecurringCadence,
+  IRecurringRulePreviewRequest,
   IRecurringRuleResponse,
+  RecurringAmountMode,
   RecurringAmountModes,
-  RecurringCadenceMode,
   RecurringCadenceModes,
-  RecurringCadenceUnit,
-  RecurringCadenceUnits,
 } from "~/models/recurringRule";
 import { ITransaction } from "~/models/transaction";
-import { useTransactionCategories } from "~/providers/TransactionCategoryProvider/TransactionCategoryProvider";
 import { useLocale } from "~/providers/LocaleProvider/LocaleProvider";
+import { useTransactionCategories } from "~/providers/TransactionCategoryProvider/TransactionCategoryProvider";
 import { useUserSettings } from "~/providers/UserSettingsProvider/UserSettingsProvider";
-import {
-  createRecurringCadence,
-  getRecurringCadenceIntervalMaximum,
-  getUpcomingRecurringDates,
-} from "~/helpers/recurringRules";
+import RecurringRulePreview from "./RecurringRulePreview/RecurringRulePreview";
+import RecurringScheduleFields from "./RecurringScheduleFields/RecurringScheduleFields";
+
+const DATE_FORMAT = "YYYY-MM-DD";
 
 interface RecurringRuleFormProps {
   rule?: IRecurringRuleResponse;
-  transaction?: ITransaction;
-  transactionIDs?: string[];
+  /** Transactions to create the rule from. */
+  transactions?: ITransaction[];
   onSuccess: () => void;
   onCancel?: () => void;
+}
+
+interface RecurringRuleFormValues {
+  accountID: string;
+  merchantName: string;
+  category: string;
+  cadence: IRecurringCadence;
+  /** The next date is derived from this, so editing a rule never moves its schedule by itself. */
+  startDate: string | null;
+  endDate: string | null;
+  amountMode: RecurringAmountMode;
+  amount: number | string;
+  isActive: boolean;
 }
 
 const RecurringRuleForm = (props: RecurringRuleFormProps): React.ReactNode => {
@@ -58,169 +81,123 @@ const RecurringRuleForm = (props: RecurringRuleFormProps): React.ReactNode => {
   const accountsQuery = useAccountsQuery();
   const createMutation = useCreateRecurringRuleMutation();
   const updateMutation = useUpdateRecurringRuleMutation();
+  const today = dayjs().format(DATE_FORMAT);
 
-  const sourceRule = props.rule;
-  const sourceTransaction = props.transaction;
-  const accountField = useField<string>({
-    initialValue: sourceRule?.accountID ?? sourceTransaction?.accountID ?? "",
-    validate: (value) => (value ? null : t("account_is_required")),
-  });
-  const merchantNameField = useField<string>({
-    initialValue:
-      sourceRule?.merchantName ?? sourceTransaction?.merchantName ?? "",
-  });
-  const categoryField = useField<string>({
-    initialValue:
-      sourceRule?.subcategory ??
-      sourceRule?.category ??
-      sourceTransaction?.subcategory ??
-      sourceTransaction?.category ??
-      "",
-  });
-  const cadenceUnitField = useField<RecurringCadenceUnit>({
-    initialValue: sourceRule?.cadence.unit ?? defaultRecurringCadence.unit,
-  });
-  const cadenceModeField = useField<RecurringCadenceMode>({
-    initialValue: sourceRule?.cadence.mode ?? RecurringCadenceModes.Interval,
-  });
-  const cadenceIntervalField = useField<number | string>({
-    initialValue:
-      sourceRule?.cadence.interval ?? defaultRecurringCadence.interval,
-    validate: (value) => {
-      const interval = Number(value);
-      if (!Number.isInteger(interval) || interval <= 0) {
-        return t("recurring_interval_required");
-      }
-
-      const maximum = getRecurringCadenceIntervalMaximum(
-        cadenceUnitField.getValue(),
-        cadenceModeField.getValue(),
-      );
-      return maximum !== undefined && interval > maximum
-        ? t("recurring_cadence_maximum", { maximum })
-        : null;
-    },
-  });
-  const startDateField = useField<Date | null>({
-    initialValue: dayjs(
-      sourceRule?.startDate ??
-        sourceTransaction?.date ??
-        dayjs().format("YYYY-MM-DD"),
-    ).toDate(),
-    validate: (value) => (value ? null : t("date_is_required")),
-  });
-  const endDateField = useField<Date | null>({
-    initialValue: sourceRule?.endDate
-      ? dayjs(sourceRule.endDate).toDate()
-      : null,
-  });
-  const amountModeField = useField<string>({
-    initialValue: sourceRule?.amountMode ?? RecurringAmountModes.Fixed,
-  });
-  const amountField = useField<number | string>({
-    initialValue: sourceRule?.amount ?? sourceTransaction?.amount ?? 0,
-    validate: (value) =>
-      value !== "" && Number(value) !== 0
-        ? null
-        : t("recurring_amount_required"),
-  });
-  const isActiveField = useField<boolean>({
-    initialValue: sourceRule?.isActive ?? true,
-  });
-
-  const submit = () => {
-    accountField.validate();
-    startDateField.validate();
-    amountField.validate();
-
-    const accountID = accountField.getValue();
-    const startDate = startDateField.getValue();
-    const amount = amountField.getValue();
-    if (!accountID || !startDate || amount === "" || Number(amount) === 0) {
-      return;
+  const getInitialValues = (): RecurringRuleFormValues => {
+    if (props.rule) {
+      return {
+        accountID: props.rule.accountID,
+        merchantName: props.rule.merchantName ?? "",
+        category: props.rule.subcategory || props.rule.category || "",
+        cadence: props.rule.cadence,
+        startDate: props.rule.startDate,
+        endDate: props.rule.endDate,
+        amountMode: props.rule.amountMode,
+        amount: props.rule.amount,
+        isActive: props.rule.isActive,
+      };
     }
 
-    const selectedCategory = categoryField.getValue();
-    const category = selectedCategory
-      ? getParentCategory(selectedCategory, allTransactionCategories)
-      : null;
-    const subcategory =
-      selectedCategory &&
-      !getIsParentCategory(selectedCategory, allTransactionCategories)
-        ? selectedCategory
-        : null;
-    const cadenceInterval = Number(cadenceIntervalField.getValue());
-    const cadenceMode = cadenceModeField.getValue();
-    const cadenceIntervalMaximum = getRecurringCadenceIntervalMaximum(
-      cadenceUnitField.getValue(),
-      cadenceMode,
-    );
-    if (
-      !Number.isInteger(cadenceInterval) ||
-      cadenceInterval <= 0 ||
-      (cadenceIntervalMaximum !== undefined &&
-        cadenceInterval > cadenceIntervalMaximum)
-    ) {
-      cadenceIntervalField.validate();
-      return;
-    }
-    const data = {
-      accountID,
-      merchantName: merchantNameField.getValue() || null,
-      category,
-      subcategory,
-      cadence: createRecurringCadence(
-        cadenceUnitField.getValue(),
-        cadenceInterval,
-        cadenceModeField.getValue(),
-      ),
-      startDate: dayjs(startDate).format("YYYY-MM-DD"),
-      endDate: endDateField.getValue()
-        ? dayjs(endDateField.getValue()!).format("YYYY-MM-DD")
-        : null,
-      isActive: isActiveField.getValue(),
-      amountMode:
-        amountModeField.getValue() as (typeof RecurringAmountModes)[keyof typeof RecurringAmountModes],
-      amount: Number(amount),
+    return {
+      accountID: "",
+      merchantName: "",
+      category: "",
+      cadence: defaultRecurringCadence,
+      startDate: today,
+      amountMode: RecurringAmountModes.Fixed,
+      amount: "",
+      ...getRecurringRuleSuggestion(props.transactions ?? []),
+      endDate: null,
+      isActive: true,
     };
-
-    if (sourceRule) {
-      updateMutation.mutate(
-        { ...data, id: sourceRule.id },
-        { onSuccess: props.onSuccess },
-      );
-      return;
-    }
-
-    createMutation.mutate(
-      {
-        data: {
-          ...data,
-          transactionIDs:
-            props.transactionIDs ??
-            (sourceTransaction ? [sourceTransaction.id] : undefined),
-        },
-      },
-      { onSuccess: props.onSuccess },
-    );
   };
 
-  const isPending = createMutation.isPending || updateMutation.isPending;
-  const cadence = createRecurringCadence(
-    cadenceUnitField.getValue(),
-    Number(cadenceIntervalField.getValue()),
-    cadenceModeField.getValue(),
+  const form = useForm<RecurringRuleFormValues>({
+    initialValues: getInitialValues(),
+    validateInputOnBlur: ["amount"],
+    validate: {
+      accountID: (value) => (value ? null : t("account_is_required")),
+      cadence: (value) => {
+        if (!Number.isInteger(value.interval) || value.interval <= 0) {
+          return t("recurring_interval_required");
+        }
+        const maximum = getRecurringCadenceIntervalMaximum(
+          value.unit,
+          value.mode ?? RecurringCadenceModes.Interval,
+        );
+        return maximum !== undefined && value.interval > maximum
+          ? t("recurring_cadence_maximum", { maximum })
+          : null;
+      },
+      startDate: (value) => (value ? null : t("date_is_required")),
+      endDate: (value, values) =>
+        value && values.startDate && value < values.startDate
+          ? t("recurring_end_date_before_start")
+          : null,
+      amount: (value) =>
+        value !== "" && Number(value) !== 0
+          ? null
+          : t("recurring_amount_required"),
+    },
+  });
+  const [areMoreOptionsShown, setAreMoreOptionsShown] = React.useState(
+    // The account is required, so show it unless it is already known.
+    form.values.accountID === "",
   );
-  const previewDates =
-    startDateField.getValue() && cadence.interval > 0
-      ? getUpcomingRecurringDates(
-          cadence,
-          dayjs(startDateField.getValue()!).format("YYYY-MM-DD"),
-          endDateField.getValue()
-            ? dayjs(endDateField.getValue()!).format("YYYY-MM-DD")
-            : null,
-        )
-      : [];
+  const moreOptionsID = React.useId();
+
+  const { cadence, startDate, endDate, category } = form.values;
+  const isCadenceValid = form.isValid("cadence");
+
+  const getRule = (): IRecurringRulePreviewRequest | null => {
+    if (!form.isValid() || !startDate) {
+      return null;
+    }
+
+    return {
+      id: props.rule?.id ?? null,
+      transactionIDs: props.transactions?.map((transaction) => transaction.id),
+      accountID: form.values.accountID,
+      merchantName: form.values.merchantName || null,
+      category: category
+        ? getParentCategory(category, allTransactionCategories)
+        : null,
+      subcategory:
+        category && !getIsParentCategory(category, allTransactionCategories)
+          ? category
+          : null,
+      cadence,
+      startDate,
+      endDate,
+      isActive: form.values.isActive,
+      amountMode: form.values.amountMode,
+      amount: Number(form.values.amount),
+    };
+  };
+  const rule = getRule();
+
+  const submit = () => {
+    const { errors } = form.validate();
+    if (errors.accountID || errors.startDate || errors.endDate) {
+      setAreMoreOptionsShown(true);
+    }
+    if (!rule) {
+      return;
+    }
+
+    const { id, ...data } = rule;
+    if (id) {
+      updateMutation.mutate({ ...data, id }, { onSuccess: props.onSuccess });
+      return;
+    }
+    createMutation.mutate({ data }, { onSuccess: props.onSuccess });
+  };
+
+  const nextDate =
+    startDate && isCadenceValid
+      ? getNextRecurringDate(cadence, startDate, endDate, today)
+      : null;
+  const hasEnded = endDate !== null && endDate < today;
   const accountOptions = (accountsQuery.data ?? [])
     .filter((account) => account.deleted === null)
     .sort((first, second) => first.name.localeCompare(second.name))
@@ -228,153 +205,140 @@ const RecurringRuleForm = (props: RecurringRuleFormProps): React.ReactNode => {
 
   return (
     <Stack gap="0.5rem">
-      <Select
-        label={t("account")}
-        placeholder={t("select_account")}
-        data={accountOptions}
-        searchable
-        clearable
-        value={accountField.getValue()}
-        onChange={(value) => accountField.setValue(value ?? "")}
-        error={accountField.error}
-      />
       <TextInput
         label={t("merchant_name")}
         placeholder={t("enter_merchant_name")}
-        {...merchantNameField.getInputProps()}
+        {...form.getInputProps("merchantName")}
       />
-      <CategorySelect
-        label={t("category")}
-        categories={allTransactionCategories}
-        value={categoryField.getValue() || null}
-        onChange={(value) => categoryField.setValue(value)}
-        withinPortal
-      />
-      <Select
-        label={t("recurring_cadence_mode")}
-        data={[
-          {
-            value: RecurringCadenceModes.Interval,
-            label: t("recurring_cadence_mode_interval"),
-          },
-          {
-            value: RecurringCadenceModes.PerUnit,
-            label: t("recurring_cadence_mode_per_unit"),
-          },
-        ]}
-        {...cadenceModeField.getInputProps()}
-        onChange={(value) => {
-          if (value) {
-            cadenceModeField.setValue(value as RecurringCadenceMode);
-            cadenceIntervalField.validate();
-          }
-        }}
-      />
-      <Group grow align="flex-start">
-        <Select
-          label={t("recurring_cadence")}
-          data={[
-            {
-              value: RecurringCadenceUnits.Day,
-              label: t("recurring_unit_day"),
-            },
-            {
-              value: RecurringCadenceUnits.Week,
-              label: t("recurring_unit_week"),
-            },
-            {
-              value: RecurringCadenceUnits.Month,
-              label: t("recurring_unit_month"),
-            },
-            {
-              value: RecurringCadenceUnits.Year,
-              label: t("recurring_unit_year"),
-            },
-          ]}
-          {...cadenceUnitField.getInputProps()}
-          onChange={(value) => {
-            if (value) {
-              cadenceUnitField.setValue(value as RecurringCadenceUnit);
-              cadenceIntervalField.validate();
-            }
-          }}
-        />
-        <NumberInput
-          label={t(
-            cadenceModeField.getValue() === RecurringCadenceModes.PerUnit
-              ? "recurring_occurrences"
-              : "recurring_interval",
-          )}
-          min={1}
-          max={getRecurringCadenceIntervalMaximum(
-            cadenceUnitField.getValue(),
-            cadenceModeField.getValue(),
-          )}
-          allowDecimal={false}
-          allowNegative={false}
-          {...cadenceIntervalField.getInputProps()}
-        />
-      </Group>
-      {previewDates.length > 0 && (
-        <Stack gap="0.25rem">
-          <BodyText tone="primary" size="sm" fw={500}>
-            {t("recurring_upcoming_dates")}
-          </BodyText>
-          <BodyText tone="secondary" size="sm">
-            {previewDates.join(", ")}
-          </BodyText>
-        </Stack>
-      )}
-      <Group grow>
-        <Select
-          label={t("recurring_amount_mode")}
-          data={[
-            { value: RecurringAmountModes.Fixed, label: t("fixed_amount") },
-            {
-              value: RecurringAmountModes.Automatic,
-              label: t("automatic_amount"),
-            },
-          ]}
-          {...amountModeField.getInputProps()}
-        />
-      </Group>
-      <Group grow>
-        <DateInput
-          label={t("start_date")}
-          placeholder={t("select_a_date")}
-          {...startDateField.getInputProps()}
-          locale={dayjsLocale}
-          valueFormat={longDateFormat}
-        />
-        <DateInput
-          label={t("end_date")}
-          placeholder={t("select_a_date")}
-          {...endDateField.getInputProps()}
-          locale={dayjsLocale}
-          valueFormat={longDateFormat}
-          clearable
-        />
-      </Group>
       <NumberInput
         label={t("amount")}
-        description={t("recurring_amount_description")}
+        description={t(
+          form.values.amountMode === RecurringAmountModes.Automatic
+            ? "recurring_amount_description"
+            : "recurring_amount_sign_description",
+        )}
         placeholder={t("enter_amount")}
         prefix={getCurrencySymbol(preferredCurrency)}
         decimalScale={decimalPlaces}
         thousandSeparator={thousandsSeparator}
         decimalSeparator={decimalSeparator}
-        {...amountField.getInputProps()}
+        {...form.getInputProps("amount")}
       />
-      <Checkbox
-        label={t("recurring_rule_active")}
-        checked={isActiveField.getValue()}
-        onChange={(event) =>
-          isActiveField.setValue(event.currentTarget.checked)
+      <SegmentedControl
+        color="secondary"
+        size="sm"
+        fullWidth
+        aria-label={t("recurring_amount_mode")}
+        data={[
+          { value: RecurringAmountModes.Fixed, label: t("fixed_amount") },
+          {
+            value: RecurringAmountModes.Automatic,
+            label: t("automatic_amount"),
+          },
+        ]}
+        value={form.values.amountMode}
+        onChange={(value) =>
+          form.setFieldValue("amountMode", value as RecurringAmountMode)
+        }
+      />
+      <RecurringScheduleFields
+        cadence={cadence}
+        onChange={(value) => form.setFieldValue("cadence", value)}
+        error={form.errors.cadence}
+      />
+      <DateInput
+        label={t("recurring_next_date")}
+        placeholder={t(hasEnded ? "recurring_rule_ended" : "select_a_date")}
+        value={nextDate}
+        minDate={today}
+        maxDate={endDate ?? undefined}
+        disabled={!isCadenceValid || hasEnded}
+        locale={dayjsLocale}
+        valueFormat={longDateFormat}
+        onChange={(value) => {
+          if (value && value !== nextDate) {
+            form.setFieldValue(
+              "startDate",
+              getStartDateForNextDate(
+                cadence,
+                startDate ?? today,
+                value,
+                today,
+              ),
+            );
+          }
+        }}
+      />
+      <Button
+        variant="ghost"
+        color="primary"
+        size="compact-sm"
+        aria-expanded={areMoreOptionsShown}
+        aria-controls={moreOptionsID}
+        rightSection={
+          areMoreOptionsShown ? (
+            <ChevronUpIcon size="1rem" />
+          ) : (
+            <ChevronDownIcon size="1rem" />
+          )
+        }
+        onClick={() => setAreMoreOptionsShown((isShown) => !isShown)}
+      >
+        {t("more_options")}
+      </Button>
+      <Collapse id={moreOptionsID} expanded={areMoreOptionsShown}>
+        <Stack gap="0.5rem">
+          <Select
+            label={t("account")}
+            placeholder={t("select_account")}
+            data={accountOptions}
+            searchable
+            clearable
+            {...form.getInputProps("accountID")}
+            value={form.values.accountID || null}
+            onChange={(value) => form.setFieldValue("accountID", value ?? "")}
+          />
+          <CategorySelect
+            label={t("category")}
+            categories={allTransactionCategories}
+            value={category || null}
+            onChange={(value) => form.setFieldValue("category", value)}
+            withinPortal
+          />
+          <Group grow align="flex-start">
+            <DateInput
+              label={t("start_date")}
+              placeholder={t("select_a_date")}
+              locale={dayjsLocale}
+              valueFormat={longDateFormat}
+              {...form.getInputProps("startDate")}
+            />
+            <DateInput
+              label={t("end_date")}
+              placeholder={t("select_a_date")}
+              locale={dayjsLocale}
+              valueFormat={longDateFormat}
+              clearable
+              {...form.getInputProps("endDate")}
+            />
+          </Group>
+          <Checkbox
+            label={t("recurring_rule_active")}
+            {...form.getInputProps("isActive", { type: "checkbox" })}
+          />
+        </Stack>
+      </Collapse>
+      <RecurringRulePreview
+        rule={rule}
+        upcomingDates={
+          startDate && isCadenceValid && form.values.isActive
+            ? getUpcomingRecurringDates(cadence, startDate, endDate, today)
+            : []
         }
       />
       <ModalActions
-        actionLabel={sourceRule ? t("save") : t("add_recurring_rule")}
-        isPending={isPending}
+        actionLabel={props.rule ? t("save") : t("add_recurring_rule")}
+        isPending={createMutation.isPending || updateMutation.isPending}
         onAction={submit}
         onCancel={props.onCancel}
       />

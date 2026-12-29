@@ -18,7 +18,8 @@ import { getCategoryValuesWithDescendants } from "./category";
 import { areStringsEqual } from "./utils";
 import { uncategorizedTransactionCategory } from "~/models/transaction";
 
-const PREVIEW_OCCURRENCE_COUNT = 6;
+const PREVIEW_OCCURRENCE_COUNT = 4;
+const LATEST_DATE = "9999-12-31";
 
 const LEGACY_CADENCE_MAP: Record<string, IRecurringCadence> = {
   weekly: { version: 1, unit: RecurringCadenceUnits.Week, interval: 1 },
@@ -156,10 +157,13 @@ export const getRecurringCadenceLabel = (
   });
 };
 
+/** Gets the first due dates on or after a date, which is the start date by default. */
 export const getUpcomingRecurringDates = (
   cadence: IRecurringCadence,
   startDate: string,
-  endDate?: string | null,
+  endDate: string | null = null,
+  fromDate: string = startDate,
+  count: number = PREVIEW_OCCURRENCE_COUNT,
 ): string[] => {
   if (
     cadence.unsupported ||
@@ -171,17 +175,23 @@ export const getUpcomingRecurringDates = (
   }
 
   const start = dayjs(startDate);
-  const end = endDate ? dayjs(endDate) : start.add(1, "year");
-  if (!start.isValid() || !end.isValid() || end.isBefore(start, "day")) {
+  const from = fromDate > startDate ? dayjs(fromDate) : start;
+  const end = dayjs(endDate ?? LATEST_DATE);
+  if (!start.isValid() || !end.isValid() || end.isBefore(from, "day")) {
     return [];
   }
+  // Start one period early, since due dates move within shorter months.
+  const elapsedUnits = from.diff(
+    start,
+    cadence.unit.toLowerCase() as "day" | "week" | "month" | "year",
+  );
 
   if (cadence.mode === RecurringCadenceModes.PerUnit) {
     const dates: string[] = [];
     const seenDates = new Set<string>();
     for (
-      let periodIndex = 0;
-      dates.length < PREVIEW_OCCURRENCE_COUNT;
+      let periodIndex = Math.max(0, elapsedUnits - 1);
+      dates.length < count;
       periodIndex++
     ) {
       const candidates = getPerUnitPeriodOccurrences(
@@ -191,8 +201,8 @@ export const getUpcomingRecurringDates = (
       );
       candidates.forEach((candidate) => {
         if (
-          dates.length < PREVIEW_OCCURRENCE_COUNT &&
-          !candidate.isBefore(start, "day") &&
+          dates.length < count &&
+          !candidate.isBefore(from, "day") &&
           !candidate.isAfter(end, "day") &&
           !seenDates.has(candidate.format("YYYY-MM-DD"))
         ) {
@@ -212,15 +222,20 @@ export const getUpcomingRecurringDates = (
 
   const dates: string[] = [];
   for (
-    let occurrenceIndex = 0;
-    dates.length < PREVIEW_OCCURRENCE_COUNT;
+    let occurrenceIndex = Math.max(
+      0,
+      Math.floor(elapsedUnits / cadence.interval) - 1,
+    );
+    dates.length < count;
     occurrenceIndex++
   ) {
     const candidate = getRecurringOccurrence(cadence, start, occurrenceIndex);
     if (!candidate.isValid() || candidate.isAfter(end, "day")) {
       break;
     }
-    dates.push(candidate.format("YYYY-MM-DD"));
+    if (!candidate.isBefore(from, "day")) {
+      dates.push(candidate.format("YYYY-MM-DD"));
+    }
   }
 
   return dates;

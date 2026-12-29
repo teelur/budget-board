@@ -32,10 +32,6 @@ const BulkRecurringRuleAction = (
   const [mode, setMode] = React.useState<RecurringRuleMode>("new");
   const rulesQuery = useRecurringRulesQuery();
   const assignMutation = useAssignRecurringTransactionsMutation();
-  const firstTransaction = [...props.transactions].sort((first, second) =>
-    first.date.localeCompare(second.date),
-  )[0];
-
   const selectedAccountID = props.transactions[0]?.accountID ?? null;
   const hasSingleAccount =
     selectedAccountID !== null &&
@@ -121,10 +117,7 @@ const BulkRecurringRuleAction = (
           )}
           {mode === "new" ? (
             <RecurringRuleForm
-              transaction={firstTransaction}
-              transactionIDs={props.transactions.map(
-                (transaction) => transaction.id,
-              )}
+              transactions={props.transactions}
               onSuccess={() => {
                 closeModal();
                 props.onSuccess();

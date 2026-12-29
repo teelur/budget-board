@@ -42,6 +42,17 @@ public interface IRecurringRuleService
     Task DeleteRecurringRuleAsync(Guid userGuid, Guid recurringRuleID);
 
     /// <summary>
+    /// Shows which past transactions a rule would match and what it would expect next. Nothing is
+    /// saved, and entities the context tracked before are no longer tracked.
+    /// </summary>
+    /// <param name="userGuid">The unique identifier of the user.</param>
+    /// <param name="request">The rule as it would be saved.</param>
+    Task<RecurringRulePreviewResponse> PreviewRecurringRuleAsync(
+        Guid userGuid,
+        RecurringRulePreviewRequest request
+    );
+
+    /// <summary>
     /// Retrieves forecast occurrences for the specified month. The current month includes unpaid
     /// payments that are due or late. Transfers are left out.
     /// </summary>
