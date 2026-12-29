@@ -1,0 +1,24 @@
+name: Check Release Files
+
+# The root Compose files match the latest published release. Next-release changes belong in deploy/.
+on:
+  pull_request:
+    branches:
+      - main
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+    paths:
+      - compose.yml
+      - compose.env
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require the release label
+        # The release workflow's own PR is exempt: its label is added after the PR is opened.
+        if: ${{ github.event.pull_request.user.login != 'github-actions[bot]' && !contains(github.event.pull_request.labels.*.name, 'release') }}
+        run: |
+          echo "::error::compose.yml and compose.env in the root match the latest release. Make changes in deploy/ instead, or add the 'release' label if this is intentional."
+          exit 1

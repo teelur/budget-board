@@ -1,0 +1,45 @@
+name: Attach Release Files
+
+# Run this on a draft release before publishing it. Published releases are immutable.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of the draft release, such as v4.0.0
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  attach:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Attach the Compose files to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          draft=$(gh release view "$TAG" --json isDraft --jq .isDraft)
+          if [[ "$draft" != "true" ]]; then
+            echo "::error::$TAG is already published, so files can no longer be added to it."
+            exit 1
+          fi
+
+          # A draft usually has no tag yet, so read from the branch or commit it targets.
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
+            source="refs/tags/$TAG"
+          else
+            source=$(gh release view "$TAG" --json targetCommitish --jq .targetCommitish)
+          fi
+          git fetch --depth 1 origin "$source"
+
+          out=$(mktemp -d)
+          .github/scripts/render-compose.sh FETCH_HEAD "$TAG" "$out"
+          gh release upload "$TAG" "$out/compose.yml" "$out/compose.env" --clobber

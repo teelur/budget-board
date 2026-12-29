@@ -236,3 +236,51 @@ jobs:
             $(printf 'ghcr.io/teelur/budget-board/server@sha256:%s ' *)
         env:
           DOCKER_METADATA_OUTPUT_JSON: ${{ steps.meta-server.outputs.json }}
+
+  promote-compose:
+    runs-on: ubuntu-latest
+    needs: merge
+    if: ${{ !github.event.release.prerelease }}
+
+    permissions:
+      contents: write
+      pull-requests: write
+
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v7
+        with:
+          ref: main
+
+      - name: Open a pull request that updates the root Compose files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          highest=$(gh release list --exclude-drafts --exclude-pre-releases --limit 100 --json tagName --jq '.[].tagName' | sort -V | tail -n 1)
+          if [[ "$TAG" != "$highest" ]]; then
+            echo "$TAG is older than $highest, so the root files are left alone."
+            exit 0
+          fi
+
+          git fetch --depth 1 origin "refs/tags/$TAG:refs/tags/$TAG"
+          # The root files follow the major version, so image pulls pick up patch releases.
+          .github/scripts/render-compose.sh "$TAG" "${TAG%%.*}"
+
+          if git diff --quiet -- compose.yml compose.env; then
+            echo "The root files already match $TAG."
+            exit 0
+          fi
+
+          branch="release/compose-$TAG"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -m "Update the root Compose files for $TAG" -- compose.yml compose.env
+          git push --force origin "$branch"
+
+          if [[ -z "$(gh pr list --head "$branch" --json number --jq '.[].number')" ]]; then
+            gh pr create --base main --head "$branch" --label release \
+              --title "Update the root Compose files for $TAG" \
+              --body "Copies the Compose files of $TAG to the repository root."
+          fi
