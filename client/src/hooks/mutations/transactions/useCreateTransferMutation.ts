@@ -5,6 +5,7 @@ import {
   accountsQueryKey,
   balancesQueryKey,
   institutionsQueryKey,
+  invalidateRecurringQueries,
   transactionsQueryKey,
   translateAxiosError,
 } from "~/helpers/requests";
@@ -32,6 +33,7 @@ export const useCreateTransferMutation = () => {
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: [transactionsQueryKey] });
+      await invalidateRecurringQueries(queryClient);
       await queryClient.invalidateQueries({ queryKey: [balancesQueryKey] });
       await queryClient.invalidateQueries({ queryKey: [accountsQueryKey] });
       await queryClient.invalidateQueries({ queryKey: [institutionsQueryKey] });

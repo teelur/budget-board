@@ -7,6 +7,7 @@ import {
   accountsQueryKey,
   balancesQueryKey,
   institutionsQueryKey,
+  invalidateRecurringQueries,
   transactionImportJobQueryKey,
   transactionsQueryKey,
 } from "~/helpers/requests";
@@ -92,6 +93,7 @@ export const TransactionImportJobProvider = ({
 
     void Promise.all([
       queryClient.invalidateQueries({ queryKey: [transactionsQueryKey] }),
+      invalidateRecurringQueries(queryClient),
       queryClient.invalidateQueries({ queryKey: [balancesQueryKey] }),
       queryClient.invalidateQueries({ queryKey: [accountsQueryKey] }),
       queryClient.invalidateQueries({ queryKey: [institutionsQueryKey] }),

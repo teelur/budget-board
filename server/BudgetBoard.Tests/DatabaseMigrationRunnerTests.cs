@@ -135,6 +135,90 @@ public class DatabaseMigrationRunnerTests
         }
     }
 
+    [SuperuserServiceTests.PostgreSqlFact]
+    public async Task MigrateAsync_AddRecurringMatchDecisions_KeepsExistingRulesAndLinks()
+    {
+        var connectionString = Environment.GetEnvironmentVariable(
+            "BUDGET_BOARD_TEST_POSTGRES_CONNECTION_STRING"
+        )!;
+        var databaseName = $"recurring_upgrade_{Guid.NewGuid():N}";
+        await using var adminConnection = new NpgsqlConnection(connectionString);
+        await adminConnection.OpenAsync();
+        await ExecuteAsync(adminConnection, $"CREATE DATABASE {databaseName}");
+
+        try
+        {
+            var testConnectionString = new NpgsqlConnectionStringBuilder(connectionString)
+            {
+                Database = databaseName,
+                Pooling = false,
+            }.ConnectionString;
+            await using var context = new UserDataContext(
+                new DbContextOptionsBuilder<UserDataContext>()
+                    .UseNpgsql(testConnectionString)
+                    .Options
+            );
+            await context.Database.MigrateAsync("20261222215714_AddAppUpdateNotifications");
+
+            await using var connection = new NpgsqlConnection(testConnectionString);
+            await connection.OpenAsync();
+            // The triggers that enforce foreign keys are off only while the rows are added, so the
+            // test needs just the tables it checks.
+            await ExecuteAsync(
+                connection,
+                """
+                SET session_replication_role = replica;
+                INSERT INTO "RecurringRule" ("ID", "UserID", "AccountID", "MerchantName", "Category",
+                    "Subcategory", "Cadence", "StartDate", "EndDate", "IsActive", "AmountMode", "Amount")
+                VALUES
+                    ('00000000-0000-0000-0000-000000000001', gen_random_uuid(), gen_random_uuid(),
+                     'Power Co', 'Bills', 'Electric', '{"version":1,"unit":"Month","interval":1}',
+                     '2026-01-15', NULL, TRUE, 'Automatic', -140.55),
+                    ('00000000-0000-0000-0000-000000000002', gen_random_uuid(), gen_random_uuid(),
+                     NULL, NULL, NULL, '{"version":1,"unit":"Week","interval":2,"mode":"PerUnit"}',
+                     '2026-02-28', '2026-12-31', FALSE, 'Fixed', 20);
+                INSERT INTO "Transaction" ("ID", "Amount", "Date", "Source", "Notes", "AccountID",
+                    "MerchantName", "RecurringRuleID")
+                VALUES
+                    (gen_random_uuid(), -120, '2026-02-15', 'Manual', '', gen_random_uuid(),
+                     'Power Co', '00000000-0000-0000-0000-000000000001'),
+                    (gen_random_uuid(), -9, '2026-02-16', 'Manual', 'note', gen_random_uuid(),
+                     'Other', NULL);
+                SET session_replication_role = DEFAULT;
+                """
+            );
+            var before = await ReadRowsAsync(connection);
+
+            await context.Database.MigrateAsync();
+
+            (await ReadRowsAsync(connection)).Should().Be(before);
+            (
+                await context.Transactions.CountAsync(transaction =>
+                    transaction.RecurringLinkSource != null
+                )
+            )
+                .Should()
+                .Be(0);
+        }
+        finally
+        {
+            await ExecuteAsync(adminConnection, $"DROP DATABASE {databaseName} WITH (FORCE)");
+        }
+
+        static async Task<string> ReadRowsAsync(NpgsqlConnection connection)
+        {
+            await using var command = new NpgsqlCommand(
+                """
+                SELECT (SELECT jsonb_agg(to_jsonb(r) ORDER BY r."ID") FROM "RecurringRule" r)::text
+                    || (SELECT jsonb_agg(to_jsonb(t) - 'RecurringLinkSource' ORDER BY t."ID")
+                        FROM "Transaction" t)::text
+                """,
+                connection
+            );
+            return (string)(await command.ExecuteScalarAsync())!;
+        }
+    }
+
     private static IStringLocalizer<LogStrings> CreateKeyLocalizer()
     {
         var logLocalizer = new Mock<IStringLocalizer<LogStrings>>();

@@ -60,6 +60,41 @@ public interface IRecurringRuleService
     Task MatchTransactionAsync(Guid userGuid, Transaction transaction);
 
     /// <summary>
+    /// Attempts to associate an edited transaction with a recurring rule. Older transactions and
+    /// edits that change nothing relevant only match when every field agrees, so past transactions
+    /// are not associated with a rule unexpectedly.
+    /// </summary>
+    /// <param name="userGuid">The unique identifier of the user.</param>
+    /// <param name="transaction">The transaction to match.</param>
+    /// <param name="detailsChanged">Whether the merchant, category, amount or date changed.</param>
+    Task MatchUpdatedTransactionAsync(Guid userGuid, Transaction transaction, bool detailsChanged);
+
+    /// <summary>
+    /// Finds unassigned transactions that match, or might match, a recurring rule. Nothing is
+    /// changed.
+    /// </summary>
+    /// <param name="userGuid">The unique identifier of the user.</param>
+    /// <param name="recurringRuleID">The unique identifier of the recurring rule.</param>
+    /// <returns>The possible matches, newest first.</returns>
+    Task<IReadOnlyList<RecurringRuleMatchResponse>> ReadMatchesAsync(
+        Guid userGuid,
+        Guid recurringRuleID
+    );
+
+    /// <summary>
+    /// Records that transactions do not belong to a recurring rule, so they are not suggested or
+    /// associated automatically.
+    /// </summary>
+    /// <param name="userGuid">The unique identifier of the user.</param>
+    /// <param name="recurringRuleID">The unique identifier of the recurring rule.</param>
+    /// <param name="transactionIDs">The unique identifiers of the transactions.</param>
+    Task ExcludeTransactionsAsync(
+        Guid userGuid,
+        Guid recurringRuleID,
+        IEnumerable<Guid> transactionIDs
+    );
+
+    /// <summary>
     /// Assigns one or more transactions to a recurring rule.
     /// </summary>
     /// <param name="userGuid">The unique identifier of the user.</param>
@@ -72,7 +107,7 @@ public interface IRecurringRuleService
     );
 
     /// <summary>
-    /// Removes the recurring rule assignment from a transaction.
+    /// Removes the recurring rule assignment from a transaction and remembers the choice.
     /// </summary>
     /// <param name="userGuid">The unique identifier of the user.</param>
     /// <param name="transactionID">The unique identifier of the transaction.</param>

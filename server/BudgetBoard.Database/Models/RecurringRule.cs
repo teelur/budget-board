@@ -95,4 +95,9 @@ public class RecurringRule
     /// Transactions identified by the recurring rule.
     /// </summary>
     public ICollection<Transaction> Transactions { get; set; } = [];
+
+    /// <summary>
+    /// Transactions the user does not want associated with the recurring rule.
+    /// </summary>
+    public ICollection<RecurringRuleExclusion> Exclusions { get; set; } = [];
 }
