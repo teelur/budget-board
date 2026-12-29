@@ -80,7 +80,15 @@ internal sealed class RecurringTransactionMatcher(
     // Scores closer than this are too similar to choose between automatically.
     private const double ScoreMargin = 0.1;
 
-    private readonly record struct MatchWindow(double GapDays, int Clear, int Review);
+    /// <param name="ClearLate">Like <paramref name="Clear"/>, for a payment after its due date.</param>
+    private readonly record struct MatchWindow(double GapDays, int Clear, int ClearLate, int Review)
+    {
+        public bool IsClear(DateOnly dueDate, DateOnly date)
+        {
+            var daysLate = date.DayNumber - dueDate.DayNumber;
+            return daysLate >= -Clear && daysLate <= ClearLate;
+        }
+    }
 
     /// <summary>
     /// Finds the one rule a transaction clearly belongs to.
@@ -263,7 +271,7 @@ internal sealed class RecurringTransactionMatcher(
     /// <summary>
     /// Gets how many days after its due date a payment can still arrive on time.
     /// </summary>
-    public int GetOnTimeDays(RecurringRule rule) => GetWindow(rule).Clear;
+    public int GetOnTimeDays(RecurringRule rule) => rule.GracePeriodDays ?? GetWindow(rule).Clear;
 
     private RecurringMatch? Evaluate(
         RecurringRule rule,
@@ -316,7 +324,10 @@ internal sealed class RecurringTransactionMatcher(
             var candidate in RecurringRuleOccurrenceCalculator
                 .GetOccurrences(
                     rule,
-                    RecurringRuleOccurrenceCalculator.AddDays(transaction.Date, -window.Review),
+                    RecurringRuleOccurrenceCalculator.AddDays(
+                        transaction.Date,
+                        -Math.Max(window.Review, window.ClearLate)
+                    ),
                     RecurringRuleOccurrenceCalculator.AddDays(transaction.Date, window.Review),
                     responseLocalizer
                 )
@@ -367,8 +378,7 @@ internal sealed class RecurringTransactionMatcher(
 
         RecurringMatchReason? GetReason(DateOnly date)
         {
-            var isInClearWindow =
-                Math.Abs(date.DayNumber - transaction.Date.DayNumber) <= window.Clear;
+            var isInClearWindow = window.IsClear(date, transaction.Date);
             var isUsualAmount = IsUsualAmount(rule, expectedAmount, transaction.Amount);
 
             if (isAnyMerchant)
@@ -432,7 +442,7 @@ internal sealed class RecurringTransactionMatcher(
         var unexplainedDueDates = RecurringRuleOccurrenceCalculator
             .GetOccurrences(
                 rule,
-                RecurringRuleOccurrenceCalculator.AddDays(historyStart, -window.Clear),
+                RecurringRuleOccurrenceCalculator.AddDays(historyStart, -window.ClearLate),
                 RecurringRuleOccurrenceCalculator.AddDays(historyEnd, window.Clear),
                 responseLocalizer
             )
@@ -457,7 +467,7 @@ internal sealed class RecurringTransactionMatcher(
             .Any(other =>
             {
                 var explainedBy = unexplainedDueDates
-                    .Where(date => Math.Abs(date.DayNumber - other.Date.DayNumber) <= window.Clear)
+                    .Where(date => window.IsClear(date, other.Date))
                     .OrderBy(date => Math.Abs(date.DayNumber - other.Date.DayNumber))
                     .Select(date => (DateOnly?)date)
                     .FirstOrDefault();
@@ -591,6 +601,12 @@ internal sealed class RecurringTransactionMatcher(
 
         // Never reach as far as the midpoint between two due dates.
         var limit = (int)Math.Min(MaximumWindowDays, Math.Max(0, (gapDays - 1) / 2));
-        return new MatchWindow(gapDays, Math.Min(clear, limit), Math.Min(review, limit));
+        clear = Math.Min(clear, limit);
+        return new MatchWindow(
+            gapDays,
+            clear,
+            Math.Max(clear, Math.Min(rule.GracePeriodDays ?? 0, limit)),
+            Math.Min(review, limit)
+        );
     }
 }

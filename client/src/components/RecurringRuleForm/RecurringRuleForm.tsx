@@ -45,6 +45,7 @@ import RecurringRulePreview from "./RecurringRulePreview/RecurringRulePreview";
 import RecurringScheduleFields from "./RecurringScheduleFields/RecurringScheduleFields";
 
 const DATE_FORMAT = "YYYY-MM-DD";
+const MAXIMUM_GRACE_PERIOD_DAYS = 60;
 
 interface RecurringRuleFormProps {
   rule?: IRecurringRuleResponse;
@@ -64,6 +65,7 @@ interface RecurringRuleFormValues {
   endDate: string | null;
   amountMode: RecurringAmountMode;
   amount: number | string;
+  gracePeriodDays: number | string;
   isActive: boolean;
 }
 
@@ -94,6 +96,7 @@ const RecurringRuleForm = (props: RecurringRuleFormProps): React.ReactNode => {
         endDate: props.rule.endDate,
         amountMode: props.rule.amountMode,
         amount: props.rule.amount,
+        gracePeriodDays: props.rule.gracePeriodDays ?? "",
         isActive: props.rule.isActive,
       };
     }
@@ -106,6 +109,7 @@ const RecurringRuleForm = (props: RecurringRuleFormProps): React.ReactNode => {
       startDate: today,
       amountMode: RecurringAmountModes.Fixed,
       amount: "",
+      gracePeriodDays: "",
       ...getRecurringRuleSuggestion(props.transactions ?? []),
       endDate: null,
       isActive: true,
@@ -114,7 +118,7 @@ const RecurringRuleForm = (props: RecurringRuleFormProps): React.ReactNode => {
 
   const form = useForm<RecurringRuleFormValues>({
     initialValues: getInitialValues(),
-    validateInputOnBlur: ["amount"],
+    validateInputOnBlur: ["amount", "gracePeriodDays"],
     validate: {
       accountID: (value) => (value ? null : t("account_is_required")),
       cadence: (value) => {
@@ -138,6 +142,15 @@ const RecurringRuleForm = (props: RecurringRuleFormProps): React.ReactNode => {
         value !== "" && Number(value) !== 0
           ? null
           : t("recurring_amount_required"),
+      gracePeriodDays: (value) =>
+        value === "" ||
+        (Number.isInteger(Number(value)) &&
+          Number(value) >= 0 &&
+          Number(value) <= MAXIMUM_GRACE_PERIOD_DAYS)
+          ? null
+          : t("recurring_grace_period_invalid", {
+              maximum: MAXIMUM_GRACE_PERIOD_DAYS,
+            }),
     },
   });
   const [areMoreOptionsShown, setAreMoreOptionsShown] = React.useState(
@@ -172,13 +185,22 @@ const RecurringRuleForm = (props: RecurringRuleFormProps): React.ReactNode => {
       isActive: form.values.isActive,
       amountMode: form.values.amountMode,
       amount: Number(form.values.amount),
+      gracePeriodDays:
+        form.values.gracePeriodDays === ""
+          ? null
+          : Number(form.values.gracePeriodDays),
     };
   };
   const rule = getRule();
 
   const submit = () => {
     const { errors } = form.validate();
-    if (errors.accountID || errors.startDate || errors.endDate) {
+    if (
+      errors.accountID ||
+      errors.startDate ||
+      errors.endDate ||
+      errors.gracePeriodDays
+    ) {
       setAreMoreOptionsShown(true);
     }
     if (!rule) {
@@ -322,6 +344,14 @@ const RecurringRuleForm = (props: RecurringRuleFormProps): React.ReactNode => {
               {...form.getInputProps("endDate")}
             />
           </Group>
+          <NumberInput
+            label={t("recurring_grace_period")}
+            description={t("recurring_grace_period_description")}
+            placeholder={t("recurring_grace_period_automatic")}
+            allowDecimal={false}
+            allowNegative={false}
+            {...form.getInputProps("gracePeriodDays")}
+          />
           <Checkbox
             label={t("recurring_rule_active")}
             {...form.getInputProps("isActive", { type: "checkbox" })}

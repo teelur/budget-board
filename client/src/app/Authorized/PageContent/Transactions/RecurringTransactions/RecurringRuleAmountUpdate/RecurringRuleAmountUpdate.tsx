@@ -35,6 +35,7 @@ const RecurringRuleAmountUpdate = (
       endDate: rule.endDate,
       isActive: rule.isActive,
       amountMode: rule.amountMode,
+      gracePeriodDays: rule.gracePeriodDays,
       amount: props.changedAmount,
     });
   };

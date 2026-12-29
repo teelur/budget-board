@@ -199,6 +199,9 @@ public class DatabaseMigrationRunnerTests
             )
                 .Should()
                 .Be(0);
+            (await context.RecurringRules.CountAsync(rule => rule.GracePeriodDays != null))
+                .Should()
+                .Be(0);
         }
         finally
         {
@@ -209,7 +212,8 @@ public class DatabaseMigrationRunnerTests
         {
             await using var command = new NpgsqlCommand(
                 """
-                SELECT (SELECT jsonb_agg(to_jsonb(r) ORDER BY r."ID") FROM "RecurringRule" r)::text
+                SELECT (SELECT jsonb_agg(to_jsonb(r) - 'GracePeriodDays' ORDER BY r."ID")
+                        FROM "RecurringRule" r)::text
                     || (SELECT jsonb_agg(to_jsonb(t) - 'RecurringLinkSource' ORDER BY t."ID")
                         FROM "Transaction" t)::text
                 """,

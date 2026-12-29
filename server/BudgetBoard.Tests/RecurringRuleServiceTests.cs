@@ -2777,6 +2777,112 @@ public class RecurringRuleServiceTests
     }
 
     [Fact]
+    public async Task ReadMonthPaymentsAsync_ShouldOnlyReturnDueDatesOfTheChosenMonth()
+    {
+        var helper = new TestHelper();
+        var account = AddAccount(helper);
+        var rule = AddRule(helper, account);
+        rule.StartDate = new DateOnly(2026, 7, 28);
+        AddTransaction(helper, account, new DateOnly(2026, 8, 2), 90, rule.ID);
+        await helper.UserDataContext.SaveChangesAsync();
+        var service = CreateService(helper, new DateOnly(2026, 9, 5));
+
+        (await ReadAsync(new DateOnly(2026, 6, 1))).Should().BeEmpty();
+        (await ReadAsync(new DateOnly(2026, 7, 15)))
+            .Should()
+            .Equal((new DateOnly(2026, 7, 28), nameof(RecurringPaymentStatus.Paid), 90));
+        // The payment due in August is still unpaid, but it is not due in September.
+        (await ReadAsync(new DateOnly(2026, 9, 30)))
+            .Should()
+            .Equal((new DateOnly(2026, 9, 28), nameof(RecurringPaymentStatus.Upcoming), 100));
+
+        async Task<IEnumerable<(DateOnly, string, decimal)>> ReadAsync(DateOnly month) =>
+            (await service.ReadMonthPaymentsAsync(helper.demoUser.Id, month)).Select(payment =>
+                (payment.DueDate, payment.Status, payment.Amount)
+            );
+    }
+
+    [Theory]
+    // Without a grace period, a monthly payment is on time for a week.
+    [InlineData(null, 8, nameof(RecurringPaymentStatus.Due), null)]
+    [InlineData(null, 9, nameof(RecurringPaymentStatus.Late), null)]
+    [InlineData(0, 1, nameof(RecurringPaymentStatus.Due), null)]
+    [InlineData(0, 2, nameof(RecurringPaymentStatus.Late), null)]
+    [InlineData(20, 21, nameof(RecurringPaymentStatus.Due), "2026-08-21")]
+    [InlineData(20, 22, nameof(RecurringPaymentStatus.Late), null)]
+    public async Task ReadMonthPaymentsAsync_ShouldUseTheGracePeriod(
+        int? gracePeriodDays,
+        int today,
+        string status,
+        string? gracePeriodEndDate
+    )
+    {
+        var helper = new TestHelper();
+        var rule = AddRule(helper, AddAccount(helper));
+        rule.StartDate = new DateOnly(2026, 8, 1);
+        rule.GracePeriodDays = gracePeriodDays;
+        await helper.UserDataContext.SaveChangesAsync();
+        var service = CreateService(helper, new DateOnly(2026, 8, today));
+
+        var payment = (await service.ReadMonthPaymentsAsync(helper.demoUser.Id)).Single();
+
+        payment.Status.Should().Be(status);
+        payment
+            .GracePeriodEndDate.Should()
+            .Be(gracePeriodEndDate is null ? null : DateOnly.Parse(gracePeriodEndDate));
+    }
+
+    [Theory]
+    // Within the grace period, a payment is matched even when it is later than usual.
+    [InlineData(null, "2026-08-13", false)]
+    [InlineData(14, "2026-08-13", true)]
+    [InlineData(14, "2026-08-16", false)]
+    // A longer grace period never reaches payments closer to the next due date.
+    [InlineData(25, "2026-08-20", false)]
+    // It only applies after the due date.
+    [InlineData(14, "2026-07-20", false)]
+    // A short one does not stop payments from matching.
+    [InlineData(0, "2026-08-06", true)]
+    public async Task CreateRecurringRuleAsync_ShouldLinkPaymentsWithinTheGracePeriod(
+        int? gracePeriodDays,
+        string date,
+        bool isLinked
+    )
+    {
+        var helper = new TestHelper();
+        var account = AddAccount(helper);
+        var transaction = AddTransaction(helper, account, DateOnly.Parse(date), 100);
+        await helper.UserDataContext.SaveChangesAsync();
+        var service = CreateService(helper, new DateOnly(2026, 8, 28));
+        var request = CreateRequest(account.ID, merchantName: transaction.MerchantName);
+        request.StartDate = new DateOnly(2026, 8, 1);
+        request.Amount = 100;
+        request.GracePeriodDays = gracePeriodDays;
+
+        await service.CreateRecurringRuleAsync(helper.demoUser.Id, request);
+
+        var rule = helper.UserDataContext.RecurringRules.Single();
+        rule.GracePeriodDays.Should().Be(gracePeriodDays);
+        transaction.RecurringRuleID.Should().Be(isLinked ? rule.ID : null);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(61)]
+    public async Task CreateRecurringRuleAsync_ShouldRejectInvalidGracePeriods(int gracePeriodDays)
+    {
+        var helper = new TestHelper();
+        var request = CreateRequest(AddAccount(helper).ID);
+        request.GracePeriodDays = gracePeriodDays;
+        var service = CreateService(helper, new DateOnly(2026, 8, 20));
+
+        await AssertServiceException(
+            () => service.CreateRecurringRuleAsync(helper.demoUser.Id, request),
+            "RecurringRuleInvalidGracePeriodError [60]"
+        );
+    }
+
+    [Fact]
     public async Task ReadPaymentCandidatesAsync_ShouldOnlyOfferTransactionsThatPayTheDueDate()
     {
         var helper = new TestHelper();

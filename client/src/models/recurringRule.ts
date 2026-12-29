@@ -52,6 +52,8 @@ export interface IRecurringRuleCreateRequest {
   isActive: boolean;
   amountMode: RecurringAmountMode;
   amount: number;
+  /** Days after the due date a payment is still on time, or null for the usual number. */
+  gracePeriodDays: number | null;
 }
 
 export interface IRecurringRuleUpdateRequest extends IRecurringRuleCreateRequest {
@@ -92,10 +94,12 @@ export interface IRecurringPayment {
   hasUnlinkedMatch: boolean;
 }
 
-/** A payment expected this month, or still open from last month. */
+/** A payment due in a month, or still open from the month before. */
 export interface IRecurringMonthPayment
   extends IRecurringPayment, IRecurringAmountRange {
   ruleID: string;
+  /** The last day a due payment is on time, if its rule has a grace period. */
+  gracePeriodEndDate: string | null;
   /** When the payment was made, or null while it is unpaid. */
   paidDate: string | null;
   /** The amount paid, or an estimate while the payment is unpaid. */
