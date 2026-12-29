@@ -2510,7 +2510,7 @@ public class TransactionServiceTests
     }
 
     [Fact]
-    public async Task LinkTransactionsAsync_WhenTransactionsAreRecurring_ShouldClearAssociations()
+    public async Task LinkTransactionsAsync_WhenTransactionsAreRecurring_ShouldKeepAssociations()
     {
         var helper = new TestHelper();
         var transactionService = CreateTransactionService(helper);
@@ -2562,13 +2562,8 @@ public class TransactionServiceTests
             }
         );
 
-        sourceTransaction.RecurringRuleID.Should().BeNull();
-        sourceTransaction.RecurringRule.Should().BeNull();
-        targetTransaction.RecurringRuleID.Should().BeNull();
-        targetTransaction.RecurringRule.Should().BeNull();
-        helper
-            .UserDataContext.Transactions.Should()
-            .OnlyContain(transaction => transaction.RecurringRuleID == null);
+        sourceTransaction.RecurringRuleID.Should().Be(sourceRule.ID);
+        targetTransaction.RecurringRuleID.Should().Be(targetRule.ID);
     }
 
     [Theory]

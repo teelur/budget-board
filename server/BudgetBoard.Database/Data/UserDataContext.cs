@@ -30,6 +30,7 @@ public class UserDataContext(DbContextOptions<UserDataContext> options)
     public DbSet<TransactionLink> TransactionLinks { get; set; }
     public DbSet<RecurringRule> RecurringRules { get; set; }
     public DbSet<RecurringRuleExclusion> RecurringRuleExclusions { get; set; }
+    public DbSet<RecurringRuleSkip> RecurringRuleSkips { get; set; }
     public DbSet<Tag> Tags { get; set; }
     public DbSet<TransactionTag> TransactionTags { get; set; }
     public DbSet<Budget> Budgets { get; set; }
@@ -200,6 +201,16 @@ public class UserDataContext(DbContextOptions<UserDataContext> options)
                 .OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(x => x.TransactionID);
             e.ToTable("RecurringRuleExclusion");
+        });
+
+        modelBuilder.Entity<RecurringRuleSkip>(s =>
+        {
+            s.HasKey(x => new { x.RecurringRuleID, x.DueDate });
+            s.HasOne(x => x.RecurringRule)
+                .WithMany(x => x.Skips)
+                .HasForeignKey(x => x.RecurringRuleID)
+                .OnDelete(DeleteBehavior.Cascade);
+            s.ToTable("RecurringRuleSkip");
         });
 
         modelBuilder.Entity<TransactionLink>(l =>

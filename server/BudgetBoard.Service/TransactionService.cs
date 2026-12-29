@@ -640,12 +640,6 @@ public class TransactionService(
         sourceTransaction.Subcategory = subcategory;
         targetTransaction.Category = category;
         targetTransaction.Subcategory = subcategory;
-        sourceTransaction.RecurringRuleID = null;
-        sourceTransaction.RecurringRule = null;
-        sourceTransaction.RecurringLinkSource = null;
-        targetTransaction.RecurringRuleID = null;
-        targetTransaction.RecurringRule = null;
-        targetTransaction.RecurringLinkSource = null;
 
         var linkDate =
             sourceTransaction.Date <= targetTransaction.Date
@@ -666,6 +660,20 @@ public class TransactionService(
         sourceTransaction.SourceTransactionLink = link;
         targetTransaction.TargetTransactionLink = link;
         userDataContext.TransactionLinks.Add(link);
+
+        // A transfer can be recurring too. Keep existing associations and look for new ones, since
+        // the category and date may have changed.
+        await recurringRuleService.MatchUpdatedTransactionAsync(
+            userData.Id,
+            sourceTransaction,
+            true
+        );
+        await recurringRuleService.MatchUpdatedTransactionAsync(
+            userData.Id,
+            targetTransaction,
+            true
+        );
+
         if (!deferSave)
         {
             try

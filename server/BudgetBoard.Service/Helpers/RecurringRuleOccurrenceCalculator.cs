@@ -81,6 +81,54 @@ public static class RecurringRuleOccurrenceCalculator
             : unitDays * cadence.Interval;
     }
 
+    /// <summary>
+    /// Gets the last due date on or before a date. The rule's end date is ignored, so this also
+    /// tells when the payment after the final one would have been due.
+    /// </summary>
+    internal static DateOnly? GetLatestOccurrence(
+        RecurringRule rule,
+        DateOnly date,
+        IStringLocalizer<ResponseStrings> responseLocalizer
+    )
+    {
+        if (date < rule.StartDate)
+        {
+            return null;
+        }
+
+        var cadence = RecurringCadenceSerializer.Deserialize(rule.Cadence, responseLocalizer);
+        var start = Max(rule.StartDate, AddDays(date, -GetSearchDays(cadence)));
+        return GetOccurrences(rule.StartDate, start, date, cadence, responseLocalizer)
+            .Select(occurrence => (DateOnly?)occurrence)
+            .LastOrDefault();
+    }
+
+    /// <summary>
+    /// Gets how many days to search to be sure to include at least one due date.
+    /// </summary>
+    internal static int GetSearchDays(RecurringCadence cadence)
+    {
+        var unitDays = cadence.Unit switch
+        {
+            RecurringCadenceUnitValues.Day => 1L,
+            RecurringCadenceUnitValues.Week => 7L,
+            RecurringCadenceUnitValues.Month => 31L,
+            _ => 366L,
+        };
+        var units = cadence.Mode == RecurringCadenceModeValues.PerUnit ? 2 : cadence.Interval;
+        return (int)Math.Min(DateOnly.MaxValue.DayNumber, unitDays * units);
+    }
+
+    internal static DateOnly AddDays(DateOnly date, int days) =>
+        DateOnly.FromDayNumber(
+            (int)
+                Math.Clamp(
+                    (long)date.DayNumber + days,
+                    DateOnly.MinValue.DayNumber,
+                    DateOnly.MaxValue.DayNumber
+                )
+        );
+
     private static IReadOnlyList<DateOnly> GetWeeklyPerUnitOccurrences(
         DateOnly anchor,
         DateOnly start,

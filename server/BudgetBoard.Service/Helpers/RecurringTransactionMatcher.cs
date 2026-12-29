@@ -186,8 +186,8 @@ internal sealed class RecurringTransactionMatcher(
         var dueDates = RecurringRuleOccurrenceCalculator
             .GetOccurrences(
                 rule,
-                AddDays(rangeStart, -MaximumWindowDays),
-                AddDays(rangeEnd, MaximumWindowDays),
+                RecurringRuleOccurrenceCalculator.AddDays(rangeStart, -MaximumWindowDays),
+                RecurringRuleOccurrenceCalculator.AddDays(rangeEnd, MaximumWindowDays),
                 responseLocalizer
             )
             .Except(paidDates ?? [])
@@ -233,6 +233,34 @@ internal sealed class RecurringTransactionMatcher(
     public static bool CouldMatchMerchant(RecurringRule rule, Transaction transaction) =>
         GetMerchantMatch(rule, transaction, out _) != RecurringMerchantMatch.None;
 
+    /// <summary>
+    /// Whether a rule may track a transaction at all. Transfers and other transactions left out of
+    /// budgets only belong to rules that are left out as well.
+    /// </summary>
+    public static bool CanTrack(RecurringRule rule, Transaction transaction) =>
+        transaction.Deleted is null
+        && (!IsOutsideBudgets(transaction.Category) || IsOutsideBudgets(rule.Category));
+
+    /// <summary>
+    /// Whether a category, such as transfers, is left out of budget and trend totals.
+    /// </summary>
+    public static bool IsOutsideBudgets(string? category) =>
+        string.Equals(
+            category,
+            TransactionCategoriesConstants.TransferCategory,
+            StringComparison.OrdinalIgnoreCase
+        )
+        || string.Equals(
+            category,
+            TransactionCategoriesConstants.HideFromBudgetsCategory,
+            StringComparison.OrdinalIgnoreCase
+        );
+
+    /// <summary>
+    /// Gets how many days after its due date a payment can still arrive on time.
+    /// </summary>
+    public int GetOnTimeDays(RecurringRule rule) => GetWindow(rule).Clear;
+
     private RecurringMatch? Evaluate(
         RecurringRule rule,
         Transaction transaction,
@@ -243,7 +271,7 @@ internal sealed class RecurringTransactionMatcher(
         if (
             !rule.IsActive
             || rule.AccountID != transaction.AccountID
-            || transaction.Deleted is not null
+            || !CanTrack(rule, transaction)
             || Math.Sign(expectedAmount) != Math.Sign(transaction.Amount)
             || expectedAmount == 0
             || rule.Exclusions.Any(exclusion => exclusion.TransactionID == transaction.ID)
@@ -284,8 +312,8 @@ internal sealed class RecurringTransactionMatcher(
             var candidate in RecurringRuleOccurrenceCalculator
                 .GetOccurrences(
                     rule,
-                    AddDays(transaction.Date, -window.Review),
-                    AddDays(transaction.Date, window.Review),
+                    RecurringRuleOccurrenceCalculator.AddDays(transaction.Date, -window.Review),
+                    RecurringRuleOccurrenceCalculator.AddDays(transaction.Date, window.Review),
                     responseLocalizer
                 )
                 .OrderBy(date => Math.Abs(date.DayNumber - transaction.Date.DayNumber))
@@ -387,21 +415,21 @@ internal sealed class RecurringTransactionMatcher(
     )
     {
         var historyDays = (int)Math.Clamp(window.GapDays * 3, 60, 365);
-        var historyStart = AddDays(dueDate, -historyDays);
-        var ruleStart = AddDays(rule.StartDate, -window.Review);
+        var historyStart = RecurringRuleOccurrenceCalculator.AddDays(dueDate, -historyDays);
+        var ruleStart = RecurringRuleOccurrenceCalculator.AddDays(rule.StartDate, -window.Review);
         if (historyStart < ruleStart)
         {
             historyStart = ruleStart;
         }
-        var historyEnd = AddDays(dueDate, window.Review);
+        var historyEnd = RecurringRuleOccurrenceCalculator.AddDays(dueDate, window.Review);
 
         // Each due date can explain one unassigned transaction. The current one explains the
         // transaction being matched.
         var unexplainedDueDates = RecurringRuleOccurrenceCalculator
             .GetOccurrences(
                 rule,
-                AddDays(historyStart, -window.Clear),
-                AddDays(historyEnd, window.Clear),
+                RecurringRuleOccurrenceCalculator.AddDays(historyStart, -window.Clear),
+                RecurringRuleOccurrenceCalculator.AddDays(historyEnd, window.Clear),
                 responseLocalizer
             )
             .Where(date => date != dueDate)
@@ -561,13 +589,4 @@ internal sealed class RecurringTransactionMatcher(
         var limit = (int)Math.Min(MaximumWindowDays, Math.Max(0, (gapDays - 1) / 2));
         return new MatchWindow(gapDays, Math.Min(clear, limit), Math.Min(review, limit));
     }
-
-    private static DateOnly AddDays(DateOnly date, int days) =>
-        DateOnly.FromDayNumber(
-            Math.Clamp(
-                date.DayNumber + days,
-                DateOnly.MinValue.DayNumber,
-                DateOnly.MaxValue.DayNumber
-            )
-        );
 }

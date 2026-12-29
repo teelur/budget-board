@@ -565,6 +565,12 @@
     <data name="RecurringCadenceMaximumOccurrencesError" xml:space="preserve">
         <value>Cadence occurrences per unit exceed the supported maximum.</value>
     </data>
+    <data name="RecurringPaymentNotScheduledError" xml:space="preserve">
+        <value>The recurring rule has no payment due on that date.</value>
+    </data>
+    <data name="RecurringPaymentAlreadyPaidError" xml:space="preserve">
+        <value>That payment already has a linked transaction.</value>
+    </data>
     <data name="RecurringRuleNotFoundError" xml:space="preserve">
         <value>The recurring rule you are trying to access does not exist.</value>
     </data>
@@ -617,7 +623,7 @@
         <value>And {0} more.</value>
     </data>
     <data name="NotificationRecurringReminder" xml:space="preserve">
-        <value>{0} recurring transaction(s) are due on your reminder date.</value>
+        <value>{0} recurring transaction(s) are due soon.</value>
     </data>
     <data name="NotificationRecurringReminderDetail" xml:space="preserve">
         <value>{0} — {1}: {2}</value>

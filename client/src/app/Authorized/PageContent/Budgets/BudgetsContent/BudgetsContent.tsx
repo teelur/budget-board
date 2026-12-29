@@ -70,9 +70,8 @@ const BudgetsContent = (props: BudgetsContentProps) => {
   );
   const summaryCategoryToTransactionsTotalMap =
     buildCategoryToTransactionsTotalMap(summaryTransactions);
-  const summaryForecastOccurrences = recurringForecastQueries.data.filter(
-    (occurrence) => dayjs(occurrence.date).isSameOrAfter(dayjs(), "day"),
-  );
+  // Includes unpaid payments that were due earlier.
+  const summaryForecastOccurrences = recurringForecastQueries.data;
   const summaryCategoryToRecurringForecastTotalMap =
     buildCategoryToRecurringForecastTotalMap(summaryForecastOccurrences);
 

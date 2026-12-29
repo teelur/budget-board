@@ -203,6 +203,42 @@ public class RecurringRuleController(
         });
     }
 
+    [HttpPost("{recurringRuleID:guid}/skips/{dueDate}")]
+    [Authorize]
+    public async Task<IActionResult> SkipPayment(Guid recurringRuleID, DateOnly dueDate)
+    {
+        return await HandleRequestAsync(async () =>
+        {
+            var userId = userManager.GetUserId(User);
+
+            if (string.IsNullOrWhiteSpace(userId) || !Guid.TryParse(userId, out var parsedUserId))
+            {
+                return Unauthorized();
+            }
+
+            await recurringRuleService.SkipPaymentAsync(parsedUserId, recurringRuleID, dueDate);
+            return Ok();
+        });
+    }
+
+    [HttpDelete("{recurringRuleID:guid}/skips/{dueDate}")]
+    [Authorize]
+    public async Task<IActionResult> UndoSkipPayment(Guid recurringRuleID, DateOnly dueDate)
+    {
+        return await HandleRequestAsync(async () =>
+        {
+            var userId = userManager.GetUserId(User);
+
+            if (string.IsNullOrWhiteSpace(userId) || !Guid.TryParse(userId, out var parsedUserId))
+            {
+                return Unauthorized();
+            }
+
+            await recurringRuleService.UndoSkipPaymentAsync(parsedUserId, recurringRuleID, dueDate);
+            return Ok();
+        });
+    }
+
     [HttpDelete("transactions/{transactionID:guid}")]
     [Authorize]
     public async Task<IActionResult> UnassignTransaction(Guid transactionID)

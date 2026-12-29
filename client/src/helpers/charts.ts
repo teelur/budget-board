@@ -86,7 +86,7 @@ export const buildTransactionChartData = (
     if (isThisMonth && getProjectionSeriesKey) {
       const projectionSeriesKey = getProjectionSeriesKey(seriesKey);
       const forecastForMonth = projectedOccurrences.filter((occurrence) => {
-        const occurrenceDate = new Date(`${occurrence.date}T00:00:00`);
+        const occurrenceDate = new Date(`${occurrence.expectedDate}T00:00:00`);
         return (
           occurrenceDate.getFullYear() === month.getFullYear() &&
           occurrenceDate.getMonth() === month.getMonth()
@@ -98,18 +98,18 @@ export const buildTransactionChartData = (
       const forecastAmountsByDay = new Map<number, number>();
 
       forecastForMonth.forEach((occurrence) => {
-        const occurrenceDate = new Date(`${occurrence.date}T00:00:00`);
-        const day = occurrenceDate.getDate();
-        if (day > today.getDate()) {
-          forecastAmountsByDay.set(
-            day,
-            (forecastAmountsByDay.get(day) ?? 0) +
-              (getCategoryType?.(occurrence.category ?? "") ===
-              CategoryTypes.Income
-                ? occurrence.amount
-                : -occurrence.amount),
-          );
-        }
+        const occurrenceDate = new Date(`${occurrence.expectedDate}T00:00:00`);
+        // The projection starts from today's actual total, so payments expected by now are added
+        // from the next day.
+        const day = Math.max(occurrenceDate.getDate(), today.getDate() + 1);
+        forecastAmountsByDay.set(
+          day,
+          (forecastAmountsByDay.get(day) ?? 0) +
+            (getCategoryType?.(occurrence.category ?? "") ===
+            CategoryTypes.Income
+              ? occurrence.amount
+              : -occurrence.amount),
+        );
       });
 
       getOrCreateTransactionTrendChartDay(

@@ -1908,7 +1908,7 @@ public class RecurringRuleServiceTests
     {
         var helper = new TestHelper();
         var account = AddAccount(helper);
-        AddRule(helper, account).StartDate = new DateOnly(2026, 8, 10);
+        AddRule(helper, account).StartDate = new DateOnly(2026, 9, 10);
         await helper.UserDataContext.SaveChangesAsync();
         // Paid seven days early, further out than the strict window.
         var transaction = AddTransaction(helper, account, new DateOnly(2026, 9, 3), 100);
@@ -2287,6 +2287,271 @@ public class RecurringRuleServiceTests
 
         var service = CreateService(helper, today ?? EstimateDate);
         return (await service.ReadRecurringRulesAsync(helper.demoUser.Id)).Single();
+    }
+
+    #endregion
+
+    #region PaymentStatus
+
+    [Theory]
+    [InlineData("2026-08-09", RecurringPaymentStatus.Upcoming)]
+    [InlineData("2026-08-10", RecurringPaymentStatus.Due)]
+    [InlineData("2026-08-17", RecurringPaymentStatus.Due)]
+    [InlineData("2026-08-18", RecurringPaymentStatus.Late)]
+    [InlineData("2026-09-09", RecurringPaymentStatus.Late)]
+    [InlineData("2026-09-10", RecurringPaymentStatus.Missed)]
+    public async Task Payments_ShouldChangeStatusAsTimePasses(
+        string today,
+        RecurringPaymentStatus expected
+    )
+    {
+        var helper = new TestHelper();
+        var rule = AddRule(helper, AddAccount(helper));
+        rule.StartDate = new DateOnly(2026, 8, 10);
+        await helper.UserDataContext.SaveChangesAsync();
+        var date = DateOnly.Parse(today);
+        var service = CreateService(helper, date);
+
+        var response = (await service.ReadRecurringRulesAsync(helper.demoUser.Id)).Single();
+        var forecast = await service.ReadForecastAsync(helper.demoUser.Id, date);
+
+        response
+            .Payments.Should()
+            .ContainSingle(payment => payment.DueDate == rule.StartDate)
+            .Which.Status.Should()
+            .Be(expected.ToString());
+        var occurrences = forecast.Where(item => item.Date == rule.StartDate).ToList();
+        if (expected == RecurringPaymentStatus.Missed)
+        {
+            occurrences.Should().BeEmpty();
+        }
+        else
+        {
+            var occurrence = occurrences.Should().ContainSingle().Subject;
+            occurrence.Status.Should().Be(expected.ToString());
+            occurrence.ExpectedDate.Should().Be(date > rule.StartDate ? date : rule.StartDate);
+        }
+    }
+
+    [Fact]
+    public async Task ReadForecastAsync_ShouldCountALatePaymentOnlyInTheCurrentMonth()
+    {
+        var helper = new TestHelper();
+        var rule = AddRule(helper, AddAccount(helper));
+        rule.StartDate = new DateOnly(2026, 8, 20);
+        await helper.UserDataContext.SaveChangesAsync();
+        var service = CreateService(helper, new DateOnly(2026, 9, 2));
+
+        (await ReadDatesAsync(7)).Should().BeEmpty();
+        (await ReadDatesAsync(8)).Should().BeEmpty();
+        (await ReadDatesAsync(9)).Should().Equal(rule.StartDate, new DateOnly(2026, 9, 20));
+        (await ReadDatesAsync(10)).Should().Equal(new DateOnly(2026, 10, 20));
+
+        async Task<IEnumerable<DateOnly>> ReadDatesAsync(int month) =>
+            (
+                await service.ReadForecastAsync(helper.demoUser.Id, new DateOnly(2026, month, 1))
+            ).Select(occurrence => occurrence.Date);
+    }
+
+    [Fact]
+    public async Task Payments_ShouldStopWaitingForTheFinalPaymentOfAnEndedRule()
+    {
+        var helper = new TestHelper();
+        var rule = AddRule(helper, AddAccount(helper));
+        rule.StartDate = new DateOnly(2026, 7, 10);
+        rule.EndDate = new DateOnly(2026, 8, 15);
+        await helper.UserDataContext.SaveChangesAsync();
+
+        (await ReadForecastAsync(new DateOnly(2026, 9, 9)))
+            .Should()
+            .ContainSingle()
+            .Which.Date.Should()
+            .Be(new DateOnly(2026, 8, 10));
+        (await ReadForecastAsync(new DateOnly(2026, 9, 10))).Should().BeEmpty();
+
+        Task<IReadOnlyList<RecurringForecastOccurrenceResponse>> ReadForecastAsync(
+            DateOnly today
+        ) => CreateService(helper, today).ReadForecastAsync(helper.demoUser.Id, today);
+    }
+
+    [Fact]
+    public async Task Payments_ShouldNotCallAnOldManualLinkLate()
+    {
+        var helper = new TestHelper();
+        var account = AddAccount(helper);
+        var rule = AddRule(helper, account);
+        rule.StartDate = new DateOnly(2026, 8, 1);
+        // Linked by hand before link sources were recorded.
+        AddTransaction(helper, account, new DateOnly(2026, 8, 12), 100, rule.ID);
+        var service = CreateService(helper, new DateOnly(2026, 8, 20));
+
+        var response = (await service.ReadRecurringRulesAsync(helper.demoUser.Id)).Single();
+
+        response.Payments[0].Status.Should().Be(nameof(RecurringPaymentStatus.Paid));
+        (await service.ReadForecastAsync(helper.demoUser.Id, new DateOnly(2026, 8, 1)))
+            .Should()
+            .BeEmpty();
+    }
+
+    [Fact]
+    public async Task ReadForecastAsync_ShouldNotCountAnUnlinkedPaymentTwice()
+    {
+        var helper = new TestHelper();
+        var account = AddAccount(helper);
+        var rule = AddRule(helper, account);
+        var transaction = AddTransaction(helper, account, new DateOnly(2026, 8, 3), 100);
+        var service = CreateService(helper, new DateOnly(2026, 8, 20));
+
+        var response = (await service.ReadRecurringRulesAsync(helper.demoUser.Id)).Single();
+        var payment = response.Payments[0];
+
+        payment.Status.Should().Be(nameof(RecurringPaymentStatus.Late));
+        payment.HasUnlinkedMatch.Should().BeTrue();
+        (await service.ReadForecastAsync(helper.demoUser.Id, new DateOnly(2026, 8, 1)))
+            .Should()
+            .BeEmpty();
+        transaction.RecurringRuleID.Should().BeNull("reading must not change anything");
+
+        // Once the user says it is something else, the payment is late after all.
+        await service.ExcludeTransactionsAsync(helper.demoUser.Id, rule.ID, [transaction.ID]);
+        (await service.ReadForecastAsync(helper.demoUser.Id, new DateOnly(2026, 8, 1)))
+            .Should()
+            .ContainSingle();
+    }
+
+    [Fact]
+    public async Task SkipPaymentAsync_ShouldSkipOnePaymentUntilUndone()
+    {
+        var helper = new TestHelper();
+        var account = AddAccount(helper);
+        var rule = AddRule(helper, account);
+        var service = CreateService(helper, new DateOnly(2026, 8, 20));
+        var late = new DateOnly(2026, 8, 1);
+        var next = new DateOnly(2026, 9, 1);
+
+        await service.SkipPaymentAsync(helper.demoUser.Id, rule.ID, late);
+        await service.SkipPaymentAsync(helper.demoUser.Id, rule.ID, next);
+        await service.SkipPaymentAsync(helper.demoUser.Id, rule.ID, next);
+
+        var response = await ReadRuleAsync();
+        response.NextOccurrenceDate.Should().Be(new DateOnly(2026, 10, 1));
+        response
+            .Payments.Select(payment => payment.Status)
+            .Should()
+            .Equal(
+                nameof(RecurringPaymentStatus.Skipped),
+                nameof(RecurringPaymentStatus.Skipped),
+                nameof(RecurringPaymentStatus.Upcoming)
+            );
+        (await service.ReadForecastAsync(helper.demoUser.Id, late)).Should().BeEmpty();
+        (await service.ReadForecastAsync(helper.demoUser.Id, next)).Should().BeEmpty();
+
+        await service.UndoSkipPaymentAsync(helper.demoUser.Id, rule.ID, next);
+
+        (await ReadRuleAsync()).NextOccurrenceDate.Should().Be(next);
+        helper.UserDataContext.RecurringRuleSkips.Single().DueDate.Should().Be(late);
+
+        // A payment that arrives anyway wins over the skip.
+        AddTransaction(helper, account, late, 100, rule.ID);
+        (await ReadRuleAsync()).Payments[0].Status.Should().Be(nameof(RecurringPaymentStatus.Paid));
+
+        async Task<IRecurringRuleResponse> ReadRuleAsync() =>
+            (await service.ReadRecurringRulesAsync(helper.demoUser.Id)).Single();
+    }
+
+    [Fact]
+    public async Task SkipPaymentAsync_ShouldRejectPaymentsThatCannotBeSkipped()
+    {
+        var helper = new TestHelper();
+        var account = AddAccount(helper);
+        var rule = AddRule(helper, account);
+        AddTransaction(helper, account, new DateOnly(2026, 8, 1), 100, rule.ID);
+        var service = CreateService(helper, new DateOnly(2026, 8, 20));
+
+        await AssertServiceException(
+            () => service.SkipPaymentAsync(helper.demoUser.Id, rule.ID, new DateOnly(2026, 8, 2)),
+            "RecurringPaymentNotScheduledError"
+        );
+        await AssertServiceException(
+            () => service.SkipPaymentAsync(helper.demoUser.Id, rule.ID, new DateOnly(2026, 8, 1)),
+            "RecurringPaymentAlreadyPaidError"
+        );
+        await AssertServiceException(
+            () =>
+                service.SkipPaymentAsync(
+                    helper.demoUser.Id,
+                    Guid.NewGuid(),
+                    new DateOnly(2026, 9, 1)
+                ),
+            "RecurringRuleNotFoundError"
+        );
+        helper.UserDataContext.RecurringRuleSkips.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(RecurringCadenceUnitValues.Month, 1, "2026-08-20", "2026-10-01")]
+    [InlineData(RecurringCadenceUnitValues.Year, 5, "2026-08-20", "2031-08-01")]
+    [InlineData(RecurringCadenceUnitValues.Year, 9000, "2026-08-20", null)]
+    public async Task NextOccurrence_ShouldSkipPaidDatesAndLookFarEnoughAhead(
+        string unit,
+        int interval,
+        string today,
+        string? expected
+    )
+    {
+        var helper = new TestHelper();
+        var account = AddAccount(helper);
+        var rule = AddRule(helper, account);
+        rule.Cadence = SerializeCadence(unit, interval);
+        AddTransaction(helper, account, new DateOnly(2026, 8, 30), 100, rule.ID);
+        var service = CreateService(helper, DateOnly.Parse(today));
+
+        var response = (await service.ReadRecurringRulesAsync(helper.demoUser.Id)).Single();
+
+        response.NextOccurrenceDate.Should().Be(expected is null ? null : DateOnly.Parse(expected));
+    }
+
+    [Fact]
+    public async Task Transfers_ShouldBeTrackedButLeftOutOfTheForecast()
+    {
+        const string transfer = TransactionCategoriesConstants.TransferCategory;
+        var helper = new TestHelper();
+        var account = AddAccount(helper);
+        var transferRule = AddRule(helper, account, "Card Payment", transfer, "");
+        var billRule = AddRule(helper, account, "Power Co");
+        var service = CreateService(helper, new DateOnly(2026, 8, 2));
+
+        var expected = await service.ReadExpectedPaymentsAsync(
+            helper.demoUser.Id,
+            new DateOnly(2026, 8, 1),
+            new DateOnly(2026, 8, 31)
+        );
+        var forecast = await service.ReadForecastAsync(
+            helper.demoUser.Id,
+            new DateOnly(2026, 8, 1)
+        );
+
+        expected
+            .Select(payment => payment.RuleID)
+            .Should()
+            .BeEquivalentTo([transferRule.ID, billRule.ID]);
+        forecast.Should().ContainSingle().Which.RuleID.Should().Be(billRule.ID);
+
+        (await MatchAsync("Card Payment", transfer)).Should().Be(transferRule.ID);
+        (await MatchAsync("Power Co", transfer))
+            .Should()
+            .BeNull("a transfer never pays an ordinary bill");
+
+        async Task<Guid?> MatchAsync(string merchantName, string category)
+        {
+            var transaction = AddTransaction(helper, account, new DateOnly(2026, 8, 2), 100);
+            transaction.MerchantName = merchantName;
+            transaction.Category = category;
+            transaction.Subcategory = null;
+            await helper.UserDataContext.SaveChangesAsync();
+            await service.MatchTransactionAsync(helper.demoUser.Id, transaction);
+            return transaction.RecurringRuleID;
+        }
     }
 
     #endregion
