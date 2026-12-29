@@ -10,6 +10,7 @@ import {
 import React from "react";
 import { useUserSettings } from "~/providers/UserSettingsProvider/UserSettingsProvider";
 import RecurringAmountRange from "~/components/RecurringAmountRange/RecurringAmountRange";
+import RecurringPaymentStatusBadge from "~/components/RecurringPaymentStatusBadge/RecurringPaymentStatusBadge";
 import MonthlySpendingChart from "~/components/Charts/MonthlySpendingChart/MonthlySpendingChart";
 import { getCategoryIcon, getIsParentCategory } from "~/helpers/category";
 import { getDateFromMonthsAgo } from "~/helpers/datetime";
@@ -20,6 +21,7 @@ import { useTranslation } from "react-i18next";
 import { useLocale } from "~/providers/LocaleProvider/LocaleProvider";
 import { useTransactionsQuery } from "~/hooks/queries/useTransactionsQuery";
 import { CategoryTypes } from "~/models/category";
+import { RecurringPaymentStatuses } from "~/models/recurringRule";
 import { ITransaction } from "~/models/transaction";
 import { useRecurringForecastQueries } from "~/hooks/queries/useRecurringForecastQueries";
 import { usePrivacyMode } from "~/providers/PrivacyModeProvider/PrivacyModeProvider";
@@ -222,9 +224,17 @@ const BudgetDetails = (props: BudgetDetailsProps): React.ReactNode => {
                     key={`${occurrence.ruleID}-${occurrence.date}`}
                     justify="space-between"
                   >
-                    <BodyText tone="primary" size="sm" fw={500}>
-                      {dayjs(occurrence.date).format("LL")}
-                    </BodyText>
+                    <Group gap="0.5rem">
+                      <BodyText tone="primary" size="sm" fw={500}>
+                        {dayjs(occurrence.date).format("LL")}
+                      </BodyText>
+                      {occurrence.status !==
+                        RecurringPaymentStatuses.Upcoming && (
+                        <RecurringPaymentStatusBadge
+                          status={occurrence.status}
+                        />
+                      )}
+                    </Group>
                     <Group gap="0.5rem">
                       <RecurringAmountRange range={occurrence} />
                       <AmountText

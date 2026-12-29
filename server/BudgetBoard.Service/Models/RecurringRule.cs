@@ -65,7 +65,16 @@ public interface IRecurringRuleResponse
     string AmountMode { get; }
     decimal Amount { get; }
     int MatchedTransactionCount { get; }
+
+    /// <summary>
+    /// The first due date from today that is neither paid nor skipped.
+    /// </summary>
     DateOnly? NextOccurrenceDate { get; }
+
+    /// <summary>
+    /// The latest payments and the next one, oldest first.
+    /// </summary>
+    IReadOnlyList<RecurringPaymentResponse> Payments { get; }
 
     /// <summary>
     /// What the next payment is expected to be.
@@ -109,6 +118,7 @@ public class RecurringRuleResponse : IRecurringRuleResponse
     public decimal Amount { get; set; }
     public int MatchedTransactionCount { get; set; }
     public DateOnly? NextOccurrenceDate { get; set; }
+    public IReadOnlyList<RecurringPaymentResponse> Payments { get; set; } = [];
     public decimal EstimatedAmount { get; set; }
     public decimal SmallestAmount { get; set; }
     public decimal LargestAmount { get; set; }
@@ -118,6 +128,8 @@ public class RecurringRuleResponse : IRecurringRuleResponse
     public RecurringRuleResponse(
         RecurringRule rule,
         DateOnly today,
+        DateOnly? nextOccurrenceDate,
+        IReadOnlyList<RecurringPaymentResponse> payments,
         IStringLocalizer<ResponseStrings> responseLocalizer
     )
     {
@@ -134,12 +146,8 @@ public class RecurringRuleResponse : IRecurringRuleResponse
         AmountMode = rule.AmountMode.ToString();
         Amount = rule.Amount;
         MatchedTransactionCount = rule.Transactions.Count;
-        NextOccurrenceDate = rule.IsActive
-            ? RecurringRuleOccurrenceCalculator
-                .GetOccurrences(rule, today, today.AddYears(1), responseLocalizer)
-                .Select(date => (DateOnly?)date)
-                .FirstOrDefault()
-            : null;
+        NextOccurrenceDate = nextOccurrenceDate;
+        Payments = payments;
 
         var estimate = RecurringAmountEstimator.Estimate(
             rule,
@@ -152,6 +160,17 @@ public class RecurringRuleResponse : IRecurringRuleResponse
         IsRangeFromHistory = estimate.IsRangeFromHistory;
         ChangedAmount = RecurringAmountEstimator.GetChangedAmount(rule);
     }
+}
+
+public class RecurringPaymentResponse
+{
+    public DateOnly DueDate { get; set; }
+    public string Status { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Whether an unpaid payment has a clear match that is not linked to the rule yet.
+    /// </summary>
+    public bool HasUnlinkedMatch { get; set; }
 }
 
 public class RecurringRuleMatchResponse
@@ -168,7 +187,17 @@ public class RecurringRuleMatchResponse
 public class RecurringForecastOccurrenceResponse
 {
     public Guid RuleID { get; set; }
+
+    /// <summary>
+    /// The due date.
+    /// </summary>
     public DateOnly Date { get; set; }
+
+    /// <summary>
+    /// The day the amount counts toward: the due date, or today once that has passed.
+    /// </summary>
+    public DateOnly ExpectedDate { get; set; }
+    public string Status { get; set; } = string.Empty;
     public decimal Amount { get; set; }
     public decimal SmallestAmount { get; set; }
     public decimal LargestAmount { get; set; }

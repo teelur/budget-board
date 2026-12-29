@@ -41,6 +41,11 @@ public class ApplicationUser : IdentityUser<Guid>
     public DateOnly? LastRecurringReminderDate { get; set; }
 
     /// <summary>
+    /// The latest due date that recurring reminder notifications have covered.
+    /// </summary>
+    public DateOnly? RecurringRemindersCoveredThrough { get; set; }
+
+    /// <summary>
     /// Collection of financial accounts owned by the user.
     /// </summary>
     public ICollection<Account> Accounts { get; set; } = [];

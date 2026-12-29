@@ -42,7 +42,8 @@ public interface IRecurringRuleService
     Task DeleteRecurringRuleAsync(Guid userGuid, Guid recurringRuleID);
 
     /// <summary>
-    /// Retrieves forecast occurrences for the specified month.
+    /// Retrieves forecast occurrences for the specified month. The current month includes unpaid
+    /// payments that are due or late. Transfers are left out.
     /// </summary>
     /// <param name="userGuid">The unique identifier of the user.</param>
     /// <param name="month">The month for which to retrieve forecast occurrences.</param>
@@ -51,6 +52,36 @@ public interface IRecurringRuleService
         Guid userGuid,
         DateOnly month
     );
+
+    /// <summary>
+    /// Retrieves the payments, transfers included, that are due between two dates and are still
+    /// expected.
+    /// </summary>
+    /// <param name="userGuid">The unique identifier of the user.</param>
+    /// <param name="start">The first due date to include.</param>
+    /// <param name="end">The last due date to include.</param>
+    /// <returns>The expected payments, ordered by due date.</returns>
+    Task<IReadOnlyList<RecurringForecastOccurrenceResponse>> ReadExpectedPaymentsAsync(
+        Guid userGuid,
+        DateOnly start,
+        DateOnly end
+    );
+
+    /// <summary>
+    /// Records that a recurring rule's payment on one due date will not happen.
+    /// </summary>
+    /// <param name="userGuid">The unique identifier of the user.</param>
+    /// <param name="recurringRuleID">The unique identifier of the recurring rule.</param>
+    /// <param name="dueDate">The due date of the payment.</param>
+    Task SkipPaymentAsync(Guid userGuid, Guid recurringRuleID, DateOnly dueDate);
+
+    /// <summary>
+    /// Expects a skipped payment again.
+    /// </summary>
+    /// <param name="userGuid">The unique identifier of the user.</param>
+    /// <param name="recurringRuleID">The unique identifier of the recurring rule.</param>
+    /// <param name="dueDate">The due date of the payment.</param>
+    Task UndoSkipPaymentAsync(Guid userGuid, Guid recurringRuleID, DateOnly dueDate);
 
     /// <summary>
     /// Attempts to associate a transaction with its unambiguous matching recurring rule.

@@ -68,12 +68,33 @@ export interface IRecurringAmountRange {
   isRangeFromHistory: boolean;
 }
 
+export const RecurringPaymentStatuses = {
+  Upcoming: "Upcoming",
+  Due: "Due",
+  Late: "Late",
+  Paid: "Paid",
+  Skipped: "Skipped",
+  Missed: "Missed",
+} as const;
+
+export type RecurringPaymentStatus =
+  (typeof RecurringPaymentStatuses)[keyof typeof RecurringPaymentStatuses];
+
+export interface IRecurringPayment {
+  dueDate: string;
+  status: RecurringPaymentStatus;
+  /** Whether an unpaid payment has a clear match that is not linked yet. */
+  hasUnlinkedMatch: boolean;
+}
+
 export interface IRecurringRuleResponse
   extends IRecurringRuleCreateRequest, IRecurringAmountRange {
   id: string;
   accountName: string;
   matchedTransactionCount: number;
   nextOccurrenceDate: string | null;
+  /** The latest payments and the next one, oldest first. */
+  payments: IRecurringPayment[];
   estimatedAmount: number;
   /** The latest payment, if it differs from a fixed amount. */
   changedAmount: number | null;
@@ -103,7 +124,11 @@ export interface IRecurringRuleMatch {
 
 export interface IRecurringForecastOccurrence extends IRecurringAmountRange {
   ruleID: string;
+  /** The due date. */
   date: string;
+  /** The day the amount counts toward: the due date, or today once that has passed. */
+  expectedDate: string;
+  status: RecurringPaymentStatus;
   amount: number;
   merchantName: string | null;
   accountID: string;

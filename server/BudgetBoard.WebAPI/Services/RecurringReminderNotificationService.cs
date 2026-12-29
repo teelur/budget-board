@@ -34,11 +34,35 @@ public sealed class RecurringReminderNotificationService(
                 .Select(settings => (int?)settings.RecurringReminderLeadTimeDays)
                 .FirstOrDefaultAsync()
                 ?? DefaultLeadTimeDays;
-            var reminderDate = today.AddDays(leadTimeDays);
-            var month = new DateOnly(reminderDate.Year, reminderDate.Month, 1);
-            var occurrences = (await recurringRuleService.ReadForecastAsync(userId, month))
-                .Where(occurrence => occurrence.Date == reminderDate)
-                .ToList();
+            var lastReminder = await userDataContext.ApplicationUsers
+                .AsNoTracking()
+                .Where(user => user.Id == userId)
+                .Select(user => new
+                {
+                    Date = user.LastRecurringReminderDate,
+                    CoveredThrough = user.RecurringRemindersCoveredThrough,
+                })
+                .SingleAsync();
+            if (lastReminder.Date >= today)
+            {
+                return;
+            }
+
+            // Cover every due date since the last reminder, so days without a sync are not lost.
+            var coveredThrough =
+                lastReminder.CoveredThrough ?? lastReminder.Date?.AddDays(leadTimeDays);
+            var firstDueDate = coveredThrough?.AddDays(1) ?? today;
+            var lastDueDate = today.AddDays(leadTimeDays);
+            if (firstDueDate > lastDueDate)
+            {
+                return;
+            }
+
+            var occurrences = await recurringRuleService.ReadExpectedPaymentsAsync(
+                userId,
+                firstDueDate,
+                lastDueDate
+            );
             if (occurrences.Count == 0)
             {
                 return;
@@ -63,7 +87,12 @@ public sealed class RecurringReminderNotificationService(
                     )
                 )
                 .ExecuteUpdateAsync(update =>
-                    update.SetProperty(user => user.LastRecurringReminderDate, (DateOnly?)today)
+                    update
+                        .SetProperty(user => user.LastRecurringReminderDate, (DateOnly?)today)
+                        .SetProperty(
+                            user => user.RecurringRemindersCoveredThrough,
+                            (DateOnly?)lastDueDate
+                        )
                 );
             if (claimed == 0)
             {
