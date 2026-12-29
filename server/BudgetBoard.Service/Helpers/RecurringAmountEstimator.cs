@@ -143,12 +143,9 @@ internal static class RecurringAmountEstimator
             )
             .OrderBy(transaction => transaction.Date)
             .ToList();
-        if (transactions.Count == 0)
-        {
-            return [];
-        }
-
-        var direction = Math.Sign(GetMedian(transactions.Select(payment => payment.Amount)));
+        // Refunds are the less common direction. The saved amount decides when they are equal.
+        var balance = transactions.Sum(transaction => Math.Sign(transaction.Amount));
+        var direction = balance == 0 ? Math.Sign(rule.Amount) : Math.Sign(balance);
         return [.. transactions.Where(payment => Math.Sign(payment.Amount) == direction)];
     }
 

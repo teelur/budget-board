@@ -2126,6 +2126,29 @@ public class RecurringRuleServiceTests
         response.LargestAmount.Should().Be(-210);
     }
 
+    [Theory]
+    [InlineData(80)]
+    [InlineData(95)]
+    public async Task Estimate_ShouldIgnoreRefundsWhenThereAreAsManyAsPayments(double refund)
+    {
+        // The saved amount is 100, so money out is the refund.
+        var pair = await ReadEstimateAsync(
+            [(new DateOnly(2026, 6, 1), 80), (new DateOnly(2026, 6, 5), -(decimal)refund)],
+            RecurringAmountMode.Fixed
+        );
+        var pairs = await ReadEstimateAsync(
+            [
+                (new DateOnly(2026, 5, 1), 70),
+                (new DateOnly(2026, 5, 5), -(decimal)refund),
+                (new DateOnly(2026, 6, 1), 80),
+                (new DateOnly(2026, 6, 5), -(decimal)refund),
+            ]
+        );
+
+        pair.ChangedAmount.Should().Be(80);
+        pairs.EstimatedAmount.Should().Be(75);
+    }
+
     [Fact]
     public async Task Estimate_ShouldFollowTheSeasonBetterThanTheMedian()
     {
