@@ -8,30 +8,14 @@ import {
 import React from "react";
 import { useTranslation } from "react-i18next";
 import { useRecurringMonthPaymentsQuery } from "~/hooks/queries/useRecurringMonthPaymentsQuery";
-import {
-  IRecurringMonthPayment,
-  RecurringPaymentStatuses,
-} from "~/models/recurringRule";
-import RecurringMonthPayment from "../RecurringMonthPayment/RecurringMonthPayment";
+import { IRecurringMonthPayment } from "~/models/recurringRule";
 import RecurringMonthTotal from "../RecurringMonthTotal/RecurringMonthTotal";
+import RecurringPaymentGroups from "../RecurringPaymentGroups/RecurringPaymentGroups";
 
 interface RecurringMonthProps {
   onEdit: (ruleID: string) => void;
   onOpenDetails: (ruleID: string) => void;
 }
-
-// What needs attention comes first.
-const statusGroups = [
-  { status: RecurringPaymentStatuses.Late, label: "recurring_status_late" },
-  { status: RecurringPaymentStatuses.Due, label: "recurring_status_due" },
-  { status: RecurringPaymentStatuses.Missed, label: "recurring_status_missed" },
-  { status: RecurringPaymentStatuses.Upcoming, label: "recurring_upcoming" },
-  { status: RecurringPaymentStatuses.Paid, label: "recurring_status_paid" },
-  {
-    status: RecurringPaymentStatuses.Skipped,
-    label: "recurring_status_skipped",
-  },
-];
 
 const RecurringMonth = (props: RecurringMonthProps): React.ReactNode => {
   const { t } = useTranslation();
@@ -61,25 +45,14 @@ const RecurringMonth = (props: RecurringMonthProps): React.ReactNode => {
   const renderGroups = (
     payments: IRecurringMonthPayment[],
     level: 5 | 6,
-  ): React.ReactNode =>
-    statusGroups.map(({ status, label }) => {
-      const group = payments.filter((payment) => payment.status === status);
-      return group.length === 0 ? null : (
-        <Stack key={status} gap="0.25rem">
-          <HeadingText tone="secondary" level={level}>
-            {t("recurring_group", { status: t(label), count: group.length })}
-          </HeadingText>
-          {group.map((payment) => (
-            <RecurringMonthPayment
-              key={`${payment.ruleID} ${payment.dueDate}`}
-              payment={payment}
-              onEdit={() => props.onEdit(payment.ruleID)}
-              onOpenDetails={() => props.onOpenDetails(payment.ruleID)}
-            />
-          ))}
-        </Stack>
-      );
-    });
+  ): React.ReactNode => (
+    <RecurringPaymentGroups
+      payments={payments}
+      level={level}
+      onEdit={props.onEdit}
+      onOpenDetails={props.onOpenDetails}
+    />
+  );
 
   return (
     <Stack gap="0.75rem">

@@ -30,7 +30,7 @@
     "@mantine/spotlight": "9.9.1",
     "@tanstack/react-query": "^5.108.9",
     "@tanstack/react-virtual": "^3.15.4",
-    "@teelur/budget-board-ui": "^2.0.0-canary.123.96d9536",
+    "@teelur/budget-board-ui": "^2.0.0-canary.124.250eace",
     "@types/papaparse": "^5.5.3",
     "axios": "^1.22.0",
     "dayjs": "^1.11.23",

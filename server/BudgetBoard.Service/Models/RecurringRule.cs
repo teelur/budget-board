@@ -23,6 +23,11 @@ public interface IRecurringRuleRequest
     bool IsActive { get; }
     string AmountMode { get; }
     decimal Amount { get; }
+
+    /// <summary>
+    /// How many days after its due date a payment is still on time, or null for the usual number.
+    /// </summary>
+    int? GracePeriodDays { get; }
 }
 
 public class RecurringRuleCreateRequest : IRecurringRuleRequest
@@ -38,6 +43,7 @@ public class RecurringRuleCreateRequest : IRecurringRuleRequest
     public bool IsActive { get; set; } = true;
     public string AmountMode { get; set; } = RecurringAmountModeValues.Fixed;
     public decimal Amount { get; set; }
+    public int? GracePeriodDays { get; set; }
 }
 
 public interface IRecurringRuleUpdateRequest : IRecurringRuleRequest
@@ -72,6 +78,7 @@ public interface IRecurringRuleResponse
     bool IsActive { get; }
     string AmountMode { get; }
     decimal Amount { get; }
+    int? GracePeriodDays { get; }
     int MatchedTransactionCount { get; }
 
     /// <summary>
@@ -124,6 +131,7 @@ public class RecurringRuleResponse : IRecurringRuleResponse
     public bool IsActive { get; set; }
     public string AmountMode { get; set; } = string.Empty;
     public decimal Amount { get; set; }
+    public int? GracePeriodDays { get; set; }
     public int MatchedTransactionCount { get; set; }
     public DateOnly? NextOccurrenceDate { get; set; }
     public IReadOnlyList<RecurringPaymentResponse> Payments { get; set; } = [];
@@ -153,6 +161,7 @@ public class RecurringRuleResponse : IRecurringRuleResponse
         IsActive = rule.IsActive;
         AmountMode = rule.AmountMode.ToString();
         Amount = rule.Amount;
+        GracePeriodDays = rule.GracePeriodDays;
         MatchedTransactionCount = rule.Transactions.Count(transaction =>
             transaction.Deleted is null
         );
@@ -186,6 +195,11 @@ public class RecurringPaymentResponse
 public class RecurringMonthPaymentResponse : RecurringPaymentResponse
 {
     public Guid RuleID { get; set; }
+
+    /// <summary>
+    /// The last day a due payment is on time, if its rule has a grace period.
+    /// </summary>
+    public DateOnly? GracePeriodEndDate { get; set; }
 
     /// <summary>
     /// When the payment was made, or null while it is unpaid.

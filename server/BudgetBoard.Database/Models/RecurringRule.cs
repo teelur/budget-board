@@ -92,6 +92,12 @@ public class RecurringRule
     public decimal Amount { get; set; }
 
     /// <summary>
+    /// How many days after its due date a payment is still on time, or null to use the usual number
+    /// for the cadence.
+    /// </summary>
+    public int? GracePeriodDays { get; set; }
+
+    /// <summary>
     /// Transactions identified by the recurring rule.
     /// </summary>
     public ICollection<Transaction> Transactions { get; set; } = [];

@@ -49,6 +49,15 @@ const RecurringMonthPayment = (
                   })}{" "}
               · {payment.accountName}
             </BodyText>
+            {payment.gracePeriodEndDate && (
+              <BodyText tone="secondary" size="sm">
+                {t("recurring_grace_period_ends", {
+                  date: dayjs(payment.gracePeriodEndDate).format(
+                    longDateFormat,
+                  ),
+                })}
+              </BodyText>
+            )}
           </Stack>
           <Stack gap="0.125rem" align="flex-end">
             <RecurringAmount amount={payment.amount} size="md" />

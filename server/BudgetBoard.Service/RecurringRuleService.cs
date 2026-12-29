@@ -24,6 +24,7 @@ public class RecurringRuleService(
     // Edited transactions older than this only match when every field agrees, so changing past
     // transactions does not rewrite a rule's history.
     private const int EditedTransactionMatchDays = 45;
+    private const int MaximumGracePeriodDays = 60;
 
     private readonly RecurringTransactionMatcher matcher = new(
         GetMatchingAmount,
@@ -142,6 +143,7 @@ public class RecurringRuleService(
             IsActive = request.IsActive,
             AmountMode = ParseAmountMode(request.AmountMode),
             Amount = request.Amount,
+            GracePeriodDays = request.GracePeriodDays,
         };
 
         foreach (var transaction in transactions)
@@ -204,6 +206,7 @@ public class RecurringRuleService(
         rule.IsActive = request.IsActive;
         rule.AmountMode = ParseAmountMode(request.AmountMode);
         rule.Amount = request.Amount;
+        rule.GracePeriodDays = request.GracePeriodDays;
     }
 
     public async Task DeleteRecurringRuleAsync(Guid userGuid, Guid recurringRuleID)
@@ -264,11 +267,12 @@ public class RecurringRuleService(
     }
 
     public async Task<IReadOnlyList<RecurringMonthPaymentResponse>> ReadMonthPaymentsAsync(
-        Guid userGuid
+        Guid userGuid,
+        DateOnly? month = null
     )
     {
-        var today = nowProvider.Today;
-        var monthStart = new DateOnly(today.Year, today.Month, 1);
+        var date = month ?? nowProvider.Today;
+        var monthStart = new DateOnly(date.Year, date.Month, 1);
         var monthEnd = monthStart.AddMonths(1).AddDays(-1);
         var userData = await GetCurrentUserAsync(userGuid);
 
@@ -279,11 +283,13 @@ public class RecurringRuleService(
             )
         )
         {
-            var previousDate = RecurringRuleOccurrenceCalculator.GetLatestOccurrence(
-                rule,
-                monthStart.AddDays(-1),
-                responseLocalizer
-            );
+            var previousDate = month is null
+                ? RecurringRuleOccurrenceCalculator.GetLatestOccurrence(
+                    rule,
+                    monthStart.AddDays(-1),
+                    responseLocalizer
+                )
+                : null;
             var gapDays = RecurringRuleOccurrenceCalculator.GetGapDays(
                 RecurringCadenceSerializer.Deserialize(rule.Cadence, responseLocalizer)
             );
@@ -324,6 +330,10 @@ public class RecurringRuleService(
             DueDate = payment.DueDate,
             Status = payment.Status.ToString(),
             HasUnlinkedMatch = payment.HasUnlinkedMatch,
+            GracePeriodEndDate =
+                payment.Status == RecurringPaymentStatus.Due && rule.GracePeriodDays > 0
+                    ? payment.DueDate.AddDays(rule.GracePeriodDays.Value)
+                    : null,
             PaidDate = payment.PaidBy?.Date,
             MerchantName = rule.MerchantName,
             AccountName = rule.Account!.Name ?? string.Empty,
@@ -1075,6 +1085,7 @@ public class RecurringRuleService(
                 IsActive = rule.IsActive,
                 AmountMode = rule.AmountMode,
                 Amount = rule.Amount,
+                GracePeriodDays = rule.GracePeriodDays,
                 Transactions =
                 [
                     .. rule.Transactions.Where(transaction =>
@@ -1390,6 +1401,12 @@ public class RecurringRuleService(
         {
             throw new BudgetBoardServiceException(
                 responseLocalizer["RecurringRuleZeroAmountError"]
+            );
+        }
+        if (request.GracePeriodDays is < 0 or > MaximumGracePeriodDays)
+        {
+            throw new BudgetBoardServiceException(
+                responseLocalizer["RecurringRuleInvalidGracePeriodError", MaximumGracePeriodDays]
             );
         }
     }

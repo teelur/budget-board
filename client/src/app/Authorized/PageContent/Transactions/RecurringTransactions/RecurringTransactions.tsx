@@ -13,11 +13,12 @@ import { useTranslation } from "react-i18next";
 import RecurringRuleForm from "~/components/RecurringRuleForm/RecurringRuleForm";
 import SettingsHeading from "~/components/SettingsHeading/SettingsHeading";
 import { useRecurringRulesQuery } from "~/hooks/queries/useRecurringRulesQuery";
+import RecurringCalendar from "./RecurringCalendar/RecurringCalendar";
 import RecurringMonth from "./RecurringMonth/RecurringMonth";
 import RecurringRuleCard from "./RecurringRuleCard/RecurringRuleCard";
 import RecurringRuleDetails from "./RecurringRuleDetails/RecurringRuleDetails";
 
-type RecurringView = "month" | "rules";
+type RecurringView = "month" | "calendar" | "rules";
 
 const RecurringTransactions = (): React.ReactNode => {
   const { t } = useTranslation();
@@ -92,16 +93,19 @@ const RecurringTransactions = (): React.ReactNode => {
         aria-label={t("recurring_view")}
         data={[
           { value: "month", label: t("recurring_this_month") },
+          { value: "calendar", label: t("recurring_calendar") },
           { value: "rules", label: t("recurring_all_rules") },
         ]}
         value={view}
         onChange={(value) => setView(value as RecurringView)}
       />
-      {view === "month" ? (
+      {view === "month" && (
         <RecurringMonth onEdit={openEdit} onOpenDetails={openRuleDetails} />
-      ) : (
-        <Stack gap="0.5rem">{renderRules()}</Stack>
       )}
+      {view === "calendar" && (
+        <RecurringCalendar onEdit={openEdit} onOpenDetails={openRuleDetails} />
+      )}
+      {view === "rules" && <Stack gap="0.5rem">{renderRules()}</Stack>}
       <Modal
         opened={formOpened}
         onClose={closeForm}

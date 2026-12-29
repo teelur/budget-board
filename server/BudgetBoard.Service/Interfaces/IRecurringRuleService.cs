@@ -79,12 +79,18 @@ public interface IRecurringRuleService
     );
 
     /// <summary>
-    /// Retrieves the payments of the current month in every status, transfers included. Payments
-    /// from the previous month are included if they are still unpaid, or were paid this month.
+    /// Retrieves the payments of a month in every status, transfers included.
     /// </summary>
     /// <param name="userGuid">The unique identifier of the user.</param>
+    /// <param name="month">
+    /// Any date in the month whose due dates to retrieve. Without it, the current month is used, and
+    /// payments from the previous month are included if they are still unpaid, or were paid this month.
+    /// </param>
     /// <returns>The payments, ordered by due date.</returns>
-    Task<IReadOnlyList<RecurringMonthPaymentResponse>> ReadMonthPaymentsAsync(Guid userGuid);
+    Task<IReadOnlyList<RecurringMonthPaymentResponse>> ReadMonthPaymentsAsync(
+        Guid userGuid,
+        DateOnly? month = null
+    );
 
     /// <summary>
     /// Retrieves the transactions that would pay a recurring rule's payment if they were assigned
