@@ -1,5 +1,5 @@
 import { Stack } from "@mantine/core";
-import { BodyText, Card, HeadingText, Skeleton } from "@teelur/budget-board-ui";
+import { BodyText, Card, Skeleton } from "@teelur/budget-board-ui";
 import React from "react";
 import { useTranslation } from "react-i18next";
 import { useInboxNotificationMutations } from "~/hooks/mutations/useInboxNotificationMutations";
@@ -54,22 +54,24 @@ const InboxNotificationSettings = ({
   };
 
   return (
-    <Card>
-      <Stack gap="0.75rem">
-        <Stack gap={0}>
-          <HeadingText level={5}>{t("notification_inbox_events")}</HeadingText>
-          <BodyText tone="secondary" size="sm">
-            {t("notification_inbox_settings_description")}
-          </BodyText>
-        </Stack>
-        {preferences.isPending ? (
-          <Skeleton height={300} />
-        ) : preferences.isError ? (
-          <BodyText tone="muted" size="sm">
-            {t("notification_inbox_settings_error")}
-          </BodyText>
-        ) : (
-          <>
+    <Stack gap="0.5rem">
+      <Stack gap={0}>
+        <BodyText tone="primary" size="md" fw={500}>
+          {t("notification_inbox_events")}
+        </BodyText>
+        <BodyText tone="secondary" size="sm">
+          {t("notification_inbox_settings_description")}
+        </BodyText>
+      </Stack>
+      {preferences.isPending ? (
+        <Skeleton height={300} />
+      ) : preferences.isError ? (
+        <BodyText tone="muted" size="sm" ta="center">
+          {t("notification_inbox_settings_error")}
+        </BodyText>
+      ) : (
+        <Card>
+          <Stack gap="0.75rem">
             <NotificationEventChecklist
               value={enabledEventTypes}
               isSuperuser={isSuperuser}
@@ -79,10 +81,10 @@ const InboxNotificationSettings = ({
             <BodyText tone="muted" size="sm">
               {t("notification_shared_settings_description")}
             </BodyText>
-          </>
-        )}
-      </Stack>
-    </Card>
+          </Stack>
+        </Card>
+      )}
+    </Stack>
   );
 };
 

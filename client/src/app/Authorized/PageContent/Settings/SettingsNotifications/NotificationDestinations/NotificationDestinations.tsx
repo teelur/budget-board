@@ -1,11 +1,5 @@
 import { Group, Stack } from "@mantine/core";
-import {
-  BodyText,
-  Button,
-  Card,
-  HeadingText,
-  Skeleton,
-} from "@teelur/budget-board-ui";
+import { BodyText, Button, Skeleton } from "@teelur/budget-board-ui";
 import { PlusIcon } from "lucide-react";
 import React from "react";
 import { useTranslation } from "react-i18next";
@@ -35,13 +29,13 @@ const NotificationDestinations = ({
   const closeForm = () => setForm(null);
 
   return (
-    <Card>
-      <Stack gap="0.75rem">
+    <>
+      <Stack gap="0.5rem">
         <Group justify="space-between" gap="0.5rem">
           <Stack gap={0}>
-            <HeadingText level={5}>
+            <BodyText tone="primary" size="md" fw={500}>
               {t("notification_destinations")}
-            </HeadingText>
+            </BodyText>
             <BodyText tone="secondary" size="sm">
               {t("notification_destinations_description")}
             </BodyText>
@@ -61,11 +55,11 @@ const NotificationDestinations = ({
         {destinations.isPending ? (
           <Skeleton height={80} />
         ) : destinations.isError ? (
-          <BodyText tone="muted" size="sm">
+          <BodyText tone="muted" size="sm" ta="center">
             {t("notification_load_error")}
           </BodyText>
         ) : destinations.data.length === 0 ? (
-          <BodyText tone="muted" size="sm">
+          <BodyText tone="muted" size="sm" ta="center">
             {t("notification_no_destinations")}
           </BodyText>
         ) : (
@@ -103,7 +97,7 @@ const NotificationDestinations = ({
           })
         }
       />
-    </Card>
+    </>
   );
 };
 

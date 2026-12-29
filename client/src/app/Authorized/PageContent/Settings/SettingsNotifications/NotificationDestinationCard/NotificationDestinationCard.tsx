@@ -5,9 +5,8 @@ import {
   Button,
   Card,
   Checkbox,
-  Menu,
 } from "@teelur/budget-board-ui";
-import { EllipsisVerticalIcon, PencilIcon, TrashIcon } from "lucide-react";
+import { PencilIcon, Trash2Icon } from "lucide-react";
 import React from "react";
 import { useTranslation } from "react-i18next";
 import { countVisibleEvents } from "~/helpers/notificationEvents";
@@ -34,7 +33,7 @@ const NotificationDestinationCard = ({
   const eventCount = countVisibleEvents(destination.eventTypes, isSuperuser);
 
   return (
-    <Card surface="elevated" role="group" aria-label={destination.name}>
+    <Card role="group" aria-label={destination.name}>
       <Group justify="space-between" gap="0.5rem">
         <Stack gap={0} miw={0}>
           <BodyText
@@ -89,33 +88,28 @@ const NotificationDestinationCard = ({
           >
             {t("notification_send_test")}
           </Button>
-          <Menu position="bottom-end">
-            <Menu.Target>
-              <ActionIcon
-                variant="ghost"
-                size="sm"
-                aria-label={t("notification_destination_options", {
-                  name: destination.name,
-                })}
-              >
-                <EllipsisVerticalIcon size="1rem" />
-              </ActionIcon>
-            </Menu.Target>
-            <Menu.Dropdown>
-              <Menu.Item
-                leftSection={<PencilIcon size="1rem" />}
-                onClick={onEdit}
-              >
-                {t("edit")}
-              </Menu.Item>
-              <Menu.Item
-                leftSection={<TrashIcon size="1rem" />}
-                onClick={onDelete}
-              >
-                {t("delete")}
-              </Menu.Item>
-            </Menu.Dropdown>
-          </Menu>
+          <ActionIcon
+            variant="outline"
+            color="primary"
+            size="compact-sm"
+            aria-label={t("notification_edit_destination_named", {
+              name: destination.name,
+            })}
+            onClick={onEdit}
+          >
+            <PencilIcon size="1rem" />
+          </ActionIcon>
+          <ActionIcon
+            variant="filled"
+            color="error"
+            size="compact-sm"
+            aria-label={t("notification_delete_destination_named", {
+              name: destination.name,
+            })}
+            onClick={onDelete}
+          >
+            <Trash2Icon size="1rem" />
+          </ActionIcon>
         </Group>
       </Group>
     </Card>
