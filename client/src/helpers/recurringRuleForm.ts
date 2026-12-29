@@ -61,9 +61,10 @@ export const getRecurringSchedule = (
 export const getNextRecurringDate = (
   cadence: IRecurringCadence,
   startDate: string,
+  endDate: string | null,
   today: string,
 ): string | null =>
-  getUpcomingRecurringDates(cadence, startDate, null, today, 1)[0] ?? null;
+  getUpcomingRecurringDates(cadence, startDate, endDate, today, 1)[0] ?? null;
 
 const UNIT_DAYS = { Day: 1, Week: 7, Month: 30, Year: 365 } as const;
 
@@ -113,7 +114,8 @@ export const getStartDateForNextDate = (
     .sort((first, second) => getShift(first) - getShift(second))[0]
     ?.format(DATE_FORMAT);
 
-  return shifted && getNextRecurringDate(cadence, shifted, today) === nextDate
+  return shifted &&
+    getNextRecurringDate(cadence, shifted, null, today) === nextDate
     ? shifted
     : nextDate;
 };

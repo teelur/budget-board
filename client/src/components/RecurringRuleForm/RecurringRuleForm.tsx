@@ -195,8 +195,9 @@ const RecurringRuleForm = (props: RecurringRuleFormProps): React.ReactNode => {
 
   const nextDate =
     startDate && isCadenceValid
-      ? getNextRecurringDate(cadence, startDate, today)
+      ? getNextRecurringDate(cadence, startDate, endDate, today)
       : null;
+  const hasEnded = endDate !== null && endDate < today;
   const accountOptions = (accountsQuery.data ?? [])
     .filter((account) => account.deleted === null)
     .sort((first, second) => first.name.localeCompare(second.name))
@@ -247,10 +248,11 @@ const RecurringRuleForm = (props: RecurringRuleFormProps): React.ReactNode => {
       />
       <DateInput
         label={t("recurring_next_date")}
-        placeholder={t("select_a_date")}
+        placeholder={t(hasEnded ? "recurring_rule_ended" : "select_a_date")}
         value={nextDate}
         minDate={today}
-        disabled={!isCadenceValid}
+        maxDate={endDate ?? undefined}
+        disabled={!isCadenceValid || hasEnded}
         locale={dayjsLocale}
         valueFormat={longDateFormat}
         onChange={(value) => {

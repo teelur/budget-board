@@ -903,6 +903,7 @@
   "recurring_review_unlinked_match": "Review matches",
   "recurring_rough_range": "roughly {{smallest}} to {{largest}}",
   "recurring_rule_active": "Rule is active",
+  "recurring_rule_ended": "This rule has ended",
   "recurring_rule_mode": "Recurring Rule Mode",
   "recurring_rules": "Recurring Rules",
   "recurring_rules_description": "Create recurring rules to plan for regular income and expenses. Attach one or more existing transactions so the rule can identify what to look for, forecast future occurrences, and automatically associate matching transactions as they arrive.",

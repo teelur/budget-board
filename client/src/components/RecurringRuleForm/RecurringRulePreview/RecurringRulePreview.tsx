@@ -28,7 +28,11 @@ const RecurringRulePreview = (
   const { dayjs, longDateFormat, intlLocale } = useLocale();
   const { preferredCurrency, decimalPlaces } = useUserSettings();
   const { isPrivacyModeEnabled } = usePrivacyMode();
-  const previewQuery = useRecurringRulePreviewQuery(props.rule);
+  const {
+    data: preview,
+    error,
+    isOutdated,
+  } = useRecurringRulePreviewQuery(props.rule);
 
   const renderAmount = (amount: number): React.ReactNode => (
     <AmountText
@@ -43,18 +47,17 @@ const RecurringRulePreview = (
   );
 
   const renderMatches = (rule: IRecurringRulePreviewRequest) => {
-    if (previewQuery.isError) {
+    if (error) {
       return (
         <BodyText tone="secondary" size="sm">
-          {translateAxiosError(previewQuery.error)}
+          {translateAxiosError(error)}
         </BodyText>
       );
     }
-    if (!previewQuery.data) {
+    if (!preview) {
       return <Skeleton height={40} />;
     }
 
-    const preview = previewQuery.data;
     const clearMatches = preview.matches.filter((match) => match.isClearMatch);
     const reviewCount = preview.matches.length - clearMatches.length;
     const linkedCount =
@@ -109,7 +112,7 @@ const RecurringRulePreview = (
 
   return (
     <Card>
-      <Stack gap="0.5rem" aria-live="polite">
+      <Stack gap="0.5rem" aria-live="polite" aria-busy={isOutdated}>
         <BodyText tone="primary" size="sm" fw={600}>
           {t("recurring_preview")}
         </BodyText>
@@ -123,7 +126,12 @@ const RecurringRulePreview = (
           </BodyText>
         )}
         {props.rule ? (
-          renderMatches(props.rule)
+          // An outdated result only holds the space, so the buttons below do not jump.
+          <Skeleton visible={isOutdated}>
+            <Stack gap="0.5rem" aria-hidden={isOutdated}>
+              {renderMatches(props.rule)}
+            </Stack>
+          </Skeleton>
         ) : (
           <BodyText tone="muted" size="sm">
             {t("recurring_preview_incomplete")}

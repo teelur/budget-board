@@ -16,12 +16,13 @@ export const useRecurringRulePreviewQuery = (
 ) => {
   const { request } = useAuth();
   // Debouncing the text, unlike the object, does not restart on every render.
-  const [serializedRule] = useDebouncedValue(
-    rule ? JSON.stringify(rule) : null,
-    PREVIEW_DELAY_MS,
-  );
+  const currentRule = rule ? JSON.stringify(rule) : null;
+  const [serializedRule] = useDebouncedValue(currentRule, PREVIEW_DELAY_MS);
 
-  return useQuery<IRecurringRulePreviewResponse, AxiosError>({
+  const { data, error, isPlaceholderData } = useQuery<
+    IRecurringRulePreviewResponse,
+    AxiosError
+  >({
     queryKey: [recurringRulePreviewQueryKey, serializedRule],
     queryFn: async () => {
       const response = await request({
@@ -36,4 +37,11 @@ export const useRecurringRulePreviewQuery = (
     placeholderData: keepPreviousData,
     retry: false,
   });
+
+  return {
+    data,
+    error,
+    /** Whether the result is for an earlier version of the rule, and must not be shown. */
+    isOutdated: currentRule !== serializedRule || isPlaceholderData,
+  };
 };
