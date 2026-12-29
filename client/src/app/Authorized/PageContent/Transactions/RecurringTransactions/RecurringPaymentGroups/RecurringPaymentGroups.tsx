@@ -2,6 +2,7 @@ import { Stack } from "@mantine/core";
 import { HeadingText } from "@teelur/budget-board-ui";
 import React from "react";
 import { useTranslation } from "react-i18next";
+import { recurringStatusLabels } from "~/helpers/recurringRules";
 import {
   IRecurringMonthPayment,
   RecurringPaymentStatuses,
@@ -17,16 +18,13 @@ interface RecurringPaymentGroupsProps {
 }
 
 // What needs attention comes first.
-const statusGroups = [
-  { status: RecurringPaymentStatuses.Late, label: "recurring_status_late" },
-  { status: RecurringPaymentStatuses.Due, label: "recurring_status_due" },
-  { status: RecurringPaymentStatuses.Missed, label: "recurring_status_missed" },
-  { status: RecurringPaymentStatuses.Upcoming, label: "recurring_upcoming" },
-  { status: RecurringPaymentStatuses.Paid, label: "recurring_status_paid" },
-  {
-    status: RecurringPaymentStatuses.Skipped,
-    label: "recurring_status_skipped",
-  },
+const statusOrder = [
+  RecurringPaymentStatuses.Late,
+  RecurringPaymentStatuses.Due,
+  RecurringPaymentStatuses.Missed,
+  RecurringPaymentStatuses.Upcoming,
+  RecurringPaymentStatuses.Paid,
+  RecurringPaymentStatuses.Skipped,
 ];
 
 const RecurringPaymentGroups = (
@@ -34,12 +32,15 @@ const RecurringPaymentGroups = (
 ): React.ReactNode => {
   const { t } = useTranslation();
 
-  return statusGroups.map(({ status, label }) => {
+  return statusOrder.map((status) => {
     const group = props.payments.filter((payment) => payment.status === status);
     return group.length === 0 ? null : (
       <Stack key={status} gap="0.25rem">
         <HeadingText tone="secondary" level={props.level}>
-          {t("recurring_group", { status: t(label), count: group.length })}
+          {t("recurring_group", {
+            status: t(recurringStatusLabels[status]),
+            count: group.length,
+          })}
         </HeadingText>
         {group.map((payment) => (
           <RecurringMonthPayment

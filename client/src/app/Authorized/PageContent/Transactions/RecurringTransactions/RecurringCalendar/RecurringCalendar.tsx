@@ -10,8 +10,10 @@ import {
 } from "@teelur/budget-board-ui";
 import React from "react";
 import { useTranslation } from "react-i18next";
+import { recurringStatusLabels } from "~/helpers/recurringRules";
 import { useRecurringMonthPaymentsQuery } from "~/hooks/queries/useRecurringMonthPaymentsQuery";
 import {
+  IRecurringMonthPayment,
   RecurringPaymentStatus,
   RecurringPaymentStatuses,
 } from "~/models/recurringRule";
@@ -47,6 +49,30 @@ const RecurringCalendar = (props: RecurringCalendarProps): React.ReactNode => {
   const getPayments = (date: string) =>
     payments.filter((payment) => payment.dueDate === date);
   const shownPayments = selectedDate ? getPayments(selectedDate) : payments;
+
+  const getMerchant = (payment: IRecurringMonthPayment) =>
+    payment.merchantName || t("any_merchant");
+
+  // Replaces the day's content for screen readers, so it names every payment.
+  const getDayLabel = (day: string) => {
+    const date = dayjs(day).format(longDateFormat);
+    const dayPayments = getPayments(day);
+    if (dayPayments.length === 0) {
+      return date;
+    }
+
+    return t("recurring_calendar_day", {
+      date,
+      payments: dayPayments
+        .map((payment) =>
+          t("recurring_calendar_day_payment", {
+            merchant: getMerchant(payment),
+            status: t(recurringStatusLabels[payment.status]),
+          }),
+        )
+        .join(", "),
+    });
+  };
 
   const changeMonth = (date: string) => {
     setMonth(dayjs(date).startOf("month").format(DATE_FORMAT));
@@ -91,12 +117,7 @@ const RecurringCalendar = (props: RecurringCalendarProps): React.ReactNode => {
           locale={dayjsLocale}
           previousLabel={t("recurring_calendar_previous")}
           nextLabel={t("recurring_calendar_next")}
-          getDayAriaLabel={(date) =>
-            t("recurring_calendar_day", {
-              date: dayjs(date).format(longDateFormat),
-              count: getPayments(date).length,
-            })
-          }
+          getDayAriaLabel={getDayLabel}
           selectedDate={selectedDate}
           onDayClick={(date) =>
             setSelectedDate((current) => (current === date ? null : date))
@@ -104,7 +125,7 @@ const RecurringCalendar = (props: RecurringCalendarProps): React.ReactNode => {
           getDayItems={(date) =>
             getPayments(date).map((payment) => ({
               id: payment.ruleID,
-              label: payment.merchantName || t("any_merchant"),
+              label: getMerchant(payment),
               color: statusColors[payment.status],
               struckThrough:
                 payment.status === RecurringPaymentStatuses.Skipped,
