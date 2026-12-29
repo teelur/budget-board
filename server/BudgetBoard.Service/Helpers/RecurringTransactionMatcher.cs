@@ -544,18 +544,9 @@ internal sealed class RecurringTransactionMatcher(
 
     private MatchWindow GetWindow(RecurringRule rule)
     {
-        var cadence = RecurringCadenceSerializer.Deserialize(rule.Cadence, responseLocalizer);
-        var unitDays = cadence.Unit switch
-        {
-            RecurringCadenceUnitValues.Day => 1.0,
-            RecurringCadenceUnitValues.Week => 7.0,
-            RecurringCadenceUnitValues.Month => 30.0,
-            _ => 365.0,
-        };
-        var gapDays =
-            cadence.Mode == RecurringCadenceModeValues.PerUnit
-                ? unitDays / cadence.Interval
-                : unitDays * cadence.Interval;
+        var gapDays = RecurringRuleOccurrenceCalculator.GetGapDays(
+            RecurringCadenceSerializer.Deserialize(rule.Cadence, responseLocalizer)
+        );
         var (clear, review) = gapDays switch
         {
             <= 3 => (1, 1),
