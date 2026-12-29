@@ -1,0 +1,24 @@
+# Builds Budget Board from the local source. For development only; layer it on deploy/compose.yml:
+# docker compose -f deploy/compose.yml -f compose.dev.yml --env-file deploy/compose.env up --build
+# Relative paths resolve from deploy/, the directory of the first file.
+name: budget-board-dev
+
+services:
+  budget-board-server:
+    container_name: !reset null
+    image: budget-board-server:local
+    build: ../server
+    pull_policy: build
+
+  budget-board-client:
+    container_name: !reset null
+    image: budget-board-client:local
+    build: ../client
+    pull_policy: build
+
+  budget-board-db:
+    container_name: !reset null
+
+networks:
+  budget-board-network:
+    name: !reset null
