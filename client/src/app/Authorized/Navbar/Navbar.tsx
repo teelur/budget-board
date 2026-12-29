@@ -95,16 +95,16 @@ const Navbar = (props: NavbarProps) => {
       path: "/transactions",
       label: t("transactions"),
       settings: [
+        {
+          path: "/transactions/recurring",
+          label: t("recurring_transactions"),
+        },
         { path: "/transactions/settings/categories", label: t("categories") },
         {
           path: "/transactions/settings/auto-categorizer",
           label: t("auto_categorizer"),
         },
         { path: "/transactions/settings/rules", label: t("automatic_rules") },
-        {
-          path: "/transactions/settings/recurring",
-          label: t("recurring_transactions"),
-        },
         {
           path: "/transactions/settings/deleted",
           label: t("deleted_transactions"),
