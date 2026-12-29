@@ -161,6 +161,48 @@ public class RecurringRuleController(
         });
     }
 
+    [HttpGet("{recurringRuleID:guid}/matches")]
+    [Authorize]
+    public async Task<IActionResult> ReadMatches(Guid recurringRuleID)
+    {
+        return await HandleRequestAsync(async () =>
+        {
+            var userId = userManager.GetUserId(User);
+
+            if (string.IsNullOrWhiteSpace(userId) || !Guid.TryParse(userId, out var parsedUserId))
+            {
+                return Unauthorized();
+            }
+
+            return Ok(await recurringRuleService.ReadMatchesAsync(parsedUserId, recurringRuleID));
+        });
+    }
+
+    [HttpPost("{recurringRuleID:guid}/exclusions")]
+    [Authorize]
+    public async Task<IActionResult> ExcludeTransactions(
+        Guid recurringRuleID,
+        [FromBody] IEnumerable<Guid> transactionIDs
+    )
+    {
+        return await HandleRequestAsync(async () =>
+        {
+            var userId = userManager.GetUserId(User);
+
+            if (string.IsNullOrWhiteSpace(userId) || !Guid.TryParse(userId, out var parsedUserId))
+            {
+                return Unauthorized();
+            }
+
+            await recurringRuleService.ExcludeTransactionsAsync(
+                parsedUserId,
+                recurringRuleID,
+                transactionIDs
+            );
+            return Ok();
+        });
+    }
+
     [HttpDelete("transactions/{transactionID:guid}")]
     [Authorize]
     public async Task<IActionResult> UnassignTransaction(Guid transactionID)

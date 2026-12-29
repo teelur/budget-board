@@ -881,7 +881,7 @@ public class RecurringRuleServiceTests
         var transaction = new Transaction
         {
             Amount = 100,
-            Date = new DateOnly(2026, 8, 7),
+            Date = new DateOnly(2026, 8, 9),
             MerchantName = "Merchant",
             Category = "Category",
             Subcategory = "Subcategory",
@@ -1232,14 +1232,8 @@ public class RecurringRuleServiceTests
         response.IsActive.Should().BeFalse();
         response.AmountMode.Should().Be(RecurringAmountModeValues.Automatic);
         response.Amount.Should().Be(250);
-        matchedTransaction.RecurringRuleID.Should().BeNull();
-        matchedTransaction.RecurringRule.Should().BeNull();
-        helper
-            .UserDataContext.Transactions.Single(transaction =>
-                transaction.ID == matchedTransaction.ID
-            )
-            .RecurringRuleID.Should()
-            .BeNull();
+        // Moving a rule, such as to a replacement card, keeps its history.
+        matchedTransaction.RecurringRuleID.Should().Be(rule.ID);
 
         request.ID = Guid.NewGuid();
         await AssertServiceException(
@@ -1569,6 +1563,494 @@ public class RecurringRuleServiceTests
         );
         otherAccountTransaction.RecurringRuleID.Should().BeNull();
     }
+
+    #endregion
+    #region FlexibleMatching
+    public static TheoryData<string, string?, string?, bool> MerchantCases =>
+        new()
+        {
+            { "reference number differs", "NETFLIX.COM 8842", "NETFLIX.COM 9921", true },
+            { "bank adds a location", "Netflix", "NETFLIX.COM LOS GATOS CA", true },
+            { "payment processor prefix", "Spotify", "PAYPAL *SPOTIFY P1234", true },
+            { "possessive", "McDonald's", "MCDONALDS #4411", true },
+            { "longer word is not the same merchant", "Apple", "APPLEBEES 221", false },
+            { "different merchant", "Netflix", "Hulu", false },
+            { "different numbered check", "Check 1001", "Check 1002", false },
+            { "only some words shared", "Duke Energy Florida", "DUKE ENERGY OHIO", false },
+            { "missing merchant", "Netflix", null, false },
+        };
+
+    [Theory]
+    [MemberData(nameof(MerchantCases))]
+    public async Task MatchTransactionAsync_ShouldCompareDistinctiveMerchantWords(
+        string scenario,
+        string? ruleMerchant,
+        string? merchant,
+        bool expected
+    )
+    {
+        var (_, transaction) = await MatchAsync(
+            rule => rule.MerchantName = ruleMerchant,
+            transaction =>
+            {
+                transaction.MerchantName = merchant;
+                transaction.Category = null;
+                transaction.Subcategory = null;
+            }
+        );
+
+        transaction.RecurringRuleID.HasValue.Should().Be(expected, scenario);
+    }
+
+    [Theory]
+    [InlineData(RecurringAmountMode.Automatic, 125, true)]
+    [InlineData(RecurringAmountMode.Automatic, 300, true)]
+    [InlineData(RecurringAmountMode.Automatic, 30, true)]
+    [InlineData(RecurringAmountMode.Automatic, 900, false)]
+    [InlineData(RecurringAmountMode.Automatic, -100, false)]
+    [InlineData(RecurringAmountMode.Fixed, 125, true)]
+    [InlineData(RecurringAmountMode.Fixed, 300, false)]
+    public async Task MatchTransactionAsync_ShouldAllowAmountsToVary(
+        RecurringAmountMode amountMode,
+        int amount,
+        bool expected
+    )
+    {
+        var (_, transaction) = await MatchAsync(
+            rule => rule.AmountMode = amountMode,
+            transaction => transaction.Amount = amount
+        );
+
+        transaction.RecurringRuleID.HasValue.Should().Be(expected);
+        if (expected)
+        {
+            transaction.RecurringLinkSource.Should().Be(RecurringLinkSource.Flexible);
+        }
+    }
+
+    [Theory]
+    [InlineData(RecurringCadenceUnitValues.Month, 7, true)]
+    [InlineData(RecurringCadenceUnitValues.Month, 8, false)]
+    [InlineData(RecurringCadenceUnitValues.Year, 21, true)]
+    [InlineData(RecurringCadenceUnitValues.Year, 22, false)]
+    public async Task MatchTransactionAsync_ShouldScaleTheDateWindowWithTheCadence(
+        string unit,
+        int daysLate,
+        bool expected
+    )
+    {
+        var (_, transaction) = await MatchAsync(
+            rule => rule.Cadence = SerializeCadence(unit),
+            transaction => transaction.Date = new DateOnly(2026, 8, 1).AddDays(daysLate)
+        );
+
+        transaction.RecurringRuleID.HasValue.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task MatchTransactionAsync_ShouldChooseTheRuleWithTheClosestAmount()
+    {
+        var helper = new TestHelper();
+        var account = AddAccount(helper);
+        var closest = AddRule(helper, account, amount: -10);
+        AddRule(helper, account, amount: -11);
+        var transaction = AddTransaction(helper, account, new DateOnly(2026, 9, 1), -10);
+
+        await CreateService(helper, new DateOnly(2026, 9, 1))
+            .MatchTransactionAsync(helper.demoUser.Id, transaction);
+
+        transaction.RecurringRuleID.Should().Be(closest.ID);
+    }
+
+    [Fact]
+    public async Task MatchTransactionAsync_ShouldChooseTheMoreSpecificMerchant()
+    {
+        var helper = new TestHelper();
+        var account = AddAccount(helper);
+        AddRule(helper, account, merchantName: "Apple");
+        var specific = AddRule(helper, account, merchantName: "Apple Music");
+        var transaction = AddTransaction(helper, account, new DateOnly(2026, 9, 1), 100);
+        transaction.MerchantName = "APPLE MUSIC 7731";
+
+        await CreateService(helper, new DateOnly(2026, 9, 1))
+            .MatchTransactionAsync(helper.demoUser.Id, transaction);
+
+        transaction.RecurringRuleID.Should().Be(specific.ID);
+    }
+
+    [Fact]
+    public async Task MatchTransactionAsync_ShouldNotMistakeEverydayPurchasesForAMembership()
+    {
+        var helper = new TestHelper();
+        var account = AddAccount(helper);
+        var rule = AddRule(helper, account, merchantName: "Costco", amount: -65);
+        rule.AmountMode = RecurringAmountMode.Automatic;
+        rule.Cadence = SerializeCadence(RecurringCadenceUnitValues.Year);
+        await helper.UserDataContext.SaveChangesAsync();
+        var groceries = new[] { new DateOnly(2027, 6, 10), new DateOnly(2027, 7, 28) }
+            .Select(date => AddCostco(date, -140))
+            .ToList();
+        var membership = AddCostco(new DateOnly(2027, 8, 3), -70);
+        await helper.UserDataContext.SaveChangesAsync();
+        var service = CreateService(helper, new DateOnly(2027, 8, 3));
+
+        await service.MatchTransactionAsync(helper.demoUser.Id, groceries[1]);
+        await service.MatchTransactionAsync(helper.demoUser.Id, membership);
+
+        groceries.Should().OnlyContain(transaction => transaction.RecurringRuleID == null);
+        membership.RecurringRuleID.Should().Be(rule.ID);
+
+        Transaction AddCostco(DateOnly date, decimal amount)
+        {
+            var transaction = AddTransaction(helper, account, date, amount);
+            transaction.MerchantName = "COSTCO WHSE #0123";
+            return transaction;
+        }
+    }
+
+    [Fact]
+    public async Task MatchTransactionAsync_ShouldReplaceAFlexibleMatchWithAStrictOne()
+    {
+        var helper = new TestHelper();
+        var account = AddAccount(helper);
+        var rule = AddRule(helper, account);
+        rule.AmountMode = RecurringAmountMode.Automatic;
+        var first = AddTransaction(helper, account, new DateOnly(2026, 8, 30), 160);
+        var service = CreateService(helper, new DateOnly(2026, 9, 1));
+        await service.MatchTransactionAsync(helper.demoUser.Id, first);
+        await helper.UserDataContext.SaveChangesAsync();
+        first.RecurringRuleID.Should().Be(rule.ID);
+
+        var second = AddTransaction(helper, account, new DateOnly(2026, 9, 4), 100);
+        await service.MatchTransactionAsync(helper.demoUser.Id, second);
+
+        second.RecurringRuleID.Should().Be(rule.ID);
+        second.RecurringLinkSource.Should().Be(RecurringLinkSource.Strict);
+        first.RecurringRuleID.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task MatchTransactionAsync_ShouldLearnNamesTheUserConfirms()
+    {
+        var helper = new TestHelper();
+        var account = AddAccount(helper);
+        var rule = AddRule(helper, account, merchantName: "Water");
+        var confirmed = AddTransaction(helper, account, new DateOnly(2026, 8, 1), 100);
+        confirmed.MerchantName = "CITY UTILITY SVC 111";
+        var next = AddTransaction(helper, account, new DateOnly(2026, 9, 2), 100);
+        next.MerchantName = "CITY UTILITY SVC 222";
+        await helper.UserDataContext.SaveChangesAsync();
+        var service = CreateService(helper, new DateOnly(2026, 9, 2));
+
+        await service.MatchTransactionAsync(helper.demoUser.Id, next);
+        next.RecurringRuleID.Should().BeNull();
+
+        await service.AssignTransactionsAsync(helper.demoUser.Id, rule.ID, [confirmed.ID]);
+        await service.MatchTransactionAsync(helper.demoUser.Id, next);
+        next.RecurringRuleID.Should().Be(rule.ID);
+    }
+
+    [Fact]
+    public async Task MatchUpdatedTransactionAsync_ShouldNotFlexiblyMatchPastOrUnchangedTransactions()
+    {
+        var helper = new TestHelper();
+        var account = AddAccount(helper);
+        var rule = AddRule(helper, account);
+        var past = AddTransaction(helper, account, new DateOnly(2026, 8, 1), 125);
+        var recent = AddTransaction(helper, account, new DateOnly(2027, 1, 1), 125);
+        var service = CreateService(helper, new DateOnly(2027, 1, 2));
+
+        await service.MatchUpdatedTransactionAsync(helper.demoUser.Id, past, true);
+        await service.MatchUpdatedTransactionAsync(helper.demoUser.Id, recent, false);
+        past.RecurringRuleID.Should().BeNull();
+        recent.RecurringRuleID.Should().BeNull();
+
+        await service.MatchUpdatedTransactionAsync(helper.demoUser.Id, recent, true);
+        recent.RecurringRuleID.Should().Be(rule.ID);
+    }
+
+    [Fact]
+    public async Task UnassignTransactionAsync_ShouldRememberTheChoiceUntilReassigned()
+    {
+        var helper = new TestHelper();
+        var account = AddAccount(helper);
+        var rule = AddRule(helper, account);
+        var transaction = AddTransaction(helper, account, new DateOnly(2026, 9, 1), 100);
+        var service = CreateService(helper, new DateOnly(2026, 9, 1));
+        await service.MatchTransactionAsync(helper.demoUser.Id, transaction);
+        await helper.UserDataContext.SaveChangesAsync();
+        transaction.RecurringRuleID.Should().Be(rule.ID);
+
+        await service.UnassignTransactionAsync(helper.demoUser.Id, transaction.ID);
+        await service.MatchTransactionAsync(helper.demoUser.Id, transaction);
+        transaction.RecurringRuleID.Should().BeNull();
+        (await service.ReadMatchesAsync(helper.demoUser.Id, rule.ID)).Should().BeEmpty();
+
+        await service.AssignTransactionsAsync(helper.demoUser.Id, rule.ID, [transaction.ID]);
+        transaction.RecurringRuleID.Should().Be(rule.ID);
+        transaction.RecurringLinkSource.Should().Be(RecurringLinkSource.Manual);
+        helper.UserDataContext.RecurringRuleExclusions.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ReadMatchesAsync_ShouldSeparateClearMatchesFromReviewItemsWithoutChangingThem()
+    {
+        var helper = new TestHelper();
+        var account = AddAccount(helper);
+        var rule = AddRule(helper, account, merchantName: "Duke Energy Florida");
+        var clear = AddNamed(new DateOnly(2026, 8, 2), 130, "DUKE ENERGY FLORIDA 88");
+        var late = AddNamed(new DateOnly(2026, 9, 10), 100, "Duke Energy Florida");
+        var similar = AddNamed(new DateOnly(2026, 10, 1), 100, "Duke Energy Ohio");
+        AddNamed(new DateOnly(2026, 11, 1), 100, "Grocer");
+        await helper.UserDataContext.SaveChangesAsync();
+        var service = CreateService(helper, new DateOnly(2026, 11, 2));
+
+        var matches = await service.ReadMatchesAsync(helper.demoUser.Id, rule.ID);
+
+        matches
+            .Select(match => (match.TransactionID, match.Reason, match.IsClearMatch))
+            .Should()
+            .Equal(
+                (similar.ID, "SimilarMerchant", false),
+                (late.ID, "DifferentDate", false),
+                (clear.ID, "Clear", true)
+            );
+        helper
+            .UserDataContext.Transactions.Should()
+            .OnlyContain(transaction => transaction.RecurringRuleID == null);
+
+        await service.ExcludeTransactionsAsync(helper.demoUser.Id, rule.ID, [similar.ID, late.ID]);
+        (await service.ReadMatchesAsync(helper.demoUser.Id, rule.ID))
+            .Should()
+            .ContainSingle(match => match.TransactionID == clear.ID);
+
+        await service.AssignTransactionsAsync(helper.demoUser.Id, rule.ID, [clear.ID]);
+        await AssertServiceException(
+            () => service.ExcludeTransactionsAsync(helper.demoUser.Id, rule.ID, [clear.ID]),
+            "TransactionAlreadyRecurringError"
+        );
+
+        Transaction AddNamed(DateOnly date, decimal amount, string merchantName)
+        {
+            var transaction = AddTransaction(helper, account, date, amount);
+            transaction.MerchantName = merchantName;
+            return transaction;
+        }
+    }
+
+    [Fact]
+    public async Task ReadMatchesAsync_ShouldOnlySuggestTransactionsForRulesWithoutAMerchant()
+    {
+        var helper = new TestHelper();
+        var account = AddAccount(helper);
+        var rule = AddRule(helper, account);
+        rule.MerchantName = null;
+        rule.Subcategory = null;
+        var transaction = AddTransaction(helper, account, new DateOnly(2026, 9, 1), 100);
+        await helper.UserDataContext.SaveChangesAsync();
+        var service = CreateService(helper, new DateOnly(2026, 9, 1));
+
+        await service.MatchTransactionAsync(helper.demoUser.Id, transaction);
+
+        transaction.RecurringRuleID.Should().BeNull();
+        (await service.ReadMatchesAsync(helper.demoUser.Id, rule.ID))
+            .Should()
+            .ContainSingle(match => match.Reason == "AnyMerchant" && !match.IsClearMatch);
+    }
+
+    [Fact]
+    public async Task CreateRecurringRuleAsync_ShouldLinkClearPastMatches()
+    {
+        var helper = new TestHelper();
+        var account = AddAccount(helper);
+        var selected = AddTransaction(helper, account, new DateOnly(2026, 8, 1), 100);
+        var varied = AddTransaction(helper, account, new DateOnly(2026, 9, 3), 130);
+        var late = AddTransaction(helper, account, new DateOnly(2026, 10, 10), 100);
+        var service = CreateService(helper, new DateOnly(2026, 10, 11));
+
+        await service.CreateRecurringRuleAsync(
+            helper.demoUser.Id,
+            CreateRequest(account.ID),
+            [selected.ID]
+        );
+
+        selected.RecurringLinkSource.Should().Be(RecurringLinkSource.Manual);
+        varied.RecurringRuleID.Should().Be(selected.RecurringRuleID);
+        late.RecurringRuleID.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ReadForecastAsync_ShouldCountALateFlexibleMatchAsPaid()
+    {
+        var helper = new TestHelper();
+        var account = AddAccount(helper);
+        AddRule(helper, account).StartDate = new DateOnly(2026, 8, 10);
+        await helper.UserDataContext.SaveChangesAsync();
+        // Paid seven days early, further out than the strict window.
+        var transaction = AddTransaction(helper, account, new DateOnly(2026, 9, 3), 100);
+        var service = CreateService(helper, new DateOnly(2026, 9, 4));
+        (await service.ReadForecastAsync(helper.demoUser.Id, new DateOnly(2026, 9, 1)))
+            .Should()
+            .ContainSingle();
+
+        await service.MatchTransactionAsync(helper.demoUser.Id, transaction);
+        await helper.UserDataContext.SaveChangesAsync();
+
+        transaction.RecurringRuleID.Should().NotBeNull();
+        (await service.ReadForecastAsync(helper.demoUser.Id, new DateOnly(2026, 9, 1)))
+            .Should()
+            .BeEmpty();
+    }
+
+    /// <summary>
+    /// Guards existing rules: over many generated rules and transactions, every association the
+    /// strict check alone would make must still be made, to the same rule.
+    /// </summary>
+    [Fact]
+    public async Task MatchTransactionAsync_ShouldKeepEveryStrictMatch()
+    {
+        var strictCheck = typeof(RecurringRuleService).GetMethod(
+            "IsTransactionMatch",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static
+        )!;
+        string?[] merchants = ["Power Co", "POWER CO 118", "Netflix", "NETFLIX.COM 42", "", null];
+        string?[] categories = ["Bills", "bills ", "Fun", "", null];
+        string[] units =
+        [
+            RecurringCadenceUnitValues.Day,
+            RecurringCadenceUnitValues.Week,
+            RecurringCadenceUnitValues.Month,
+            RecurringCadenceUnitValues.Year,
+        ];
+        var strictCount = 0;
+        var flexibleCount = 0;
+
+        for (var seed = 0; seed < 80; seed++)
+        {
+            var random = new Random(seed);
+            var helper = new TestHelper();
+            var account = AddAccount(helper);
+            var baseline = new List<RecurringRule>();
+            for (var index = 0; index < 4; index++)
+            {
+                var rule = AddRule(helper, account, amount: random.Next(80, 125));
+                rule.MerchantName = Pick(random, merchants);
+                rule.Category = Pick(random, categories);
+                rule.Subcategory = null;
+                rule.Cadence = SerializeCadence(Pick(random, units)!, random.Next(1, 4));
+                rule.AmountMode = Pick(
+                    random,
+                    [RecurringAmountMode.Fixed, RecurringAmountMode.Automatic]
+                );
+                rule.StartDate = new DateOnly(2026, 1, random.Next(1, 29));
+                baseline.Add(
+                    new RecurringRule
+                    {
+                        ID = rule.ID,
+                        UserID = rule.UserID,
+                        AccountID = rule.AccountID,
+                        MerchantName = rule.MerchantName,
+                        Category = rule.Category,
+                        Cadence = rule.Cadence,
+                        StartDate = rule.StartDate,
+                        AmountMode = rule.AmountMode,
+                        Amount = rule.Amount,
+                    }
+                );
+            }
+            await helper.UserDataContext.SaveChangesAsync();
+            var service = CreateService(helper, new DateOnly(2027, 1, 1));
+
+            for (var index = 0; index < 40; index++)
+            {
+                var transaction = AddTransaction(
+                    helper,
+                    account,
+                    new DateOnly(2026, 1, 1).AddDays(random.Next(0, 365)),
+                    random.Next(70, 160)
+                );
+                transaction.MerchantName = Pick(random, merchants);
+                transaction.Category = Pick(random, categories);
+                transaction.Subcategory = null;
+                await helper.UserDataContext.SaveChangesAsync();
+                var copy = new Transaction
+                {
+                    ID = transaction.ID,
+                    AccountID = transaction.AccountID,
+                    Amount = transaction.Amount,
+                    Date = transaction.Date,
+                    MerchantName = transaction.MerchantName,
+                    Category = transaction.Category,
+                    Source = transaction.Source,
+                };
+                var expected = baseline
+                    .Where(rule => (bool)strictCheck.Invoke(null, [rule, copy, ResponseLocalizer])!)
+                    .ToList();
+
+                await service.MatchTransactionAsync(helper.demoUser.Id, transaction);
+                await helper.UserDataContext.SaveChangesAsync();
+
+                if (expected.Count == 1)
+                {
+                    expected[0].Transactions.Add(copy);
+                    transaction
+                        .RecurringRuleID.Should()
+                        .Be(expected[0].ID, $"seed {seed}, transaction {index}");
+                    transaction.RecurringLinkSource.Should().Be(RecurringLinkSource.Strict);
+                }
+            }
+
+            foreach (var copy in baseline.SelectMany(rule => rule.Transactions))
+            {
+                helper
+                    .UserDataContext.Transactions.Single(transaction => transaction.ID == copy.ID)
+                    .RecurringLinkSource.Should()
+                    .Be(
+                        RecurringLinkSource.Strict,
+                        $"seed {seed}: strict links are never released"
+                    );
+                strictCount++;
+            }
+            flexibleCount += helper.UserDataContext.Transactions.Count(transaction =>
+                transaction.RecurringLinkSource == RecurringLinkSource.Flexible
+            );
+        }
+
+        strictCount.Should().BeGreaterThan(100);
+        flexibleCount.Should().BeGreaterThan(100);
+
+        static T Pick<T>(Random random, T[] values) => values[random.Next(values.Length)];
+    }
+
+    private static async Task<(RecurringRule Rule, Transaction Transaction)> MatchAsync(
+        Action<RecurringRule> configureRule,
+        Action<Transaction> configureTransaction
+    )
+    {
+        var helper = new TestHelper();
+        var account = AddAccount(helper);
+        var rule = AddRule(helper, account);
+        configureRule(rule);
+        var transaction = AddTransaction(helper, account, new DateOnly(2026, 8, 1), 100);
+        configureTransaction(transaction);
+        await helper.UserDataContext.SaveChangesAsync();
+
+        await CreateService(helper, transaction.Date)
+            .MatchTransactionAsync(helper.demoUser.Id, transaction);
+
+        return (rule, transaction);
+    }
+
+    private static string SerializeCadence(string unit, int interval = 1) =>
+        RecurringCadenceSerializer.Serialize(
+            new()
+            {
+                Version = 1,
+                Unit = unit,
+                Interval = interval,
+            },
+            ResponseLocalizer
+        );
 
     #endregion
 

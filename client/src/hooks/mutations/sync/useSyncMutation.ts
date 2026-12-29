@@ -6,6 +6,7 @@ import {
   accountsQueryKey,
   goalsQueryKey,
   institutionsQueryKey,
+  invalidateRecurringQueries,
   lunchFlowAccountQueryKey,
   simpleFinAccountQueryKey,
   simpleFinOrganizationQueryKey,
@@ -24,6 +25,7 @@ export const useSyncMutation = () => {
     mutationFn: async () => await request({ url: "/api/sync", method: "GET" }),
     onSuccess: async (data: AxiosResponse) => {
       await queryClient.invalidateQueries({ queryKey: [transactionsQueryKey] });
+      await invalidateRecurringQueries(queryClient);
       await queryClient.invalidateQueries({ queryKey: [institutionsQueryKey] });
       await queryClient.invalidateQueries({ queryKey: [accountsQueryKey] });
       await queryClient.invalidateQueries({ queryKey: [goalsQueryKey] });

@@ -1,3 +1,4 @@
+import { QueryClient } from "@tanstack/react-query";
 import { AxiosError } from "axios";
 import i18n from "~/i18n/config";
 
@@ -18,6 +19,7 @@ export const assetTypesQueryKey: string = "assetTypes";
 export const automaticRulesQueryKey: string = "automaticRules";
 export const recurringRulesQueryKey: string = "recurringRules";
 export const recurringForecastQueryKey: string = "recurringForecast";
+export const recurringRuleMatchesQueryKey: string = "recurringRuleMatches";
 export const balancesQueryKey: string = "balances";
 export const budgetsQueryKey: string = "budgets";
 export const goalsQueryKey: string = "goals";
@@ -35,6 +37,21 @@ export const twoFactorAuthQueryKey: string = "twoFactorAuth";
 export const userSettingsQueryKey: string = "userSettings";
 export const valuesQueryKey: string = "values";
 export const widgetSettingsQueryKey: string = "widgetSettings";
+
+/** Refreshes everything that depends on which transactions recurring rules match. */
+export const invalidateRecurringQueries = async (
+  queryClient: QueryClient,
+): Promise<void> => {
+  await Promise.all(
+    [
+      recurringRulesQueryKey,
+      recurringForecastQueryKey,
+      recurringRuleMatchesQueryKey,
+    ].map((queryKey) =>
+      queryClient.invalidateQueries({ queryKey: [queryKey] }),
+    ),
+  );
+};
 
 export interface ValidationError {
   title: string;

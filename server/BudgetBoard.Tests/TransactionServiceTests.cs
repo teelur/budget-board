@@ -2177,6 +2177,56 @@ public class TransactionServiceTests
     }
 
     [Fact]
+    public async Task UpdateTransactionsAsync_ShouldReportWhetherRecurringDetailsChanged()
+    {
+        var helper = new TestHelper();
+        var recurringRuleService = new Mock<IRecurringRuleService>();
+        var transactionService = new TransactionService(
+            Mock.Of<ILogger<ITransactionService>>(),
+            helper.UserDataContext,
+            Mock.Of<INowProvider>(),
+            Mock.Of<IAutomaticTransactionCategorizerService>(),
+            TestHelper.CreateMockLocalizer<ResponseStrings>(),
+            TestHelper.CreateMockLocalizer<LogStrings>(),
+            CreateTagService(helper),
+            recurringRuleService.Object,
+            TestHelper.CreateMockNotificationActivityService()
+        );
+        var account = new AccountFaker(helper.demoUser.Id).Generate();
+        var transaction = new Transaction
+        {
+            Amount = 10,
+            Date = new DateOnly(2026, 8, 24),
+            MerchantName = "Merchant",
+            Source = TransactionSource.Manual,
+            AccountID = account.ID,
+        };
+        helper.UserDataContext.Accounts.Add(account);
+        helper.UserDataContext.Transactions.Add(transaction);
+        await helper.UserDataContext.SaveChangesAsync();
+
+        // Automatic rules set the same values again on every sync.
+        await transactionService.UpdateTransactionsAsync(
+            helper.demoUser.Id,
+            [new TransactionUpdateRequest(transaction) { Notes = "note" }]
+        );
+        await transactionService.UpdateTransactionsAsync(
+            helper.demoUser.Id,
+            [new TransactionUpdateRequest(transaction) { MerchantName = "Renamed" }]
+        );
+
+        recurringRuleService.Verify(
+            service =>
+                service.MatchUpdatedTransactionAsync(helper.demoUser.Id, transaction, false),
+            Times.Once
+        );
+        recurringRuleService.Verify(
+            service => service.MatchUpdatedTransactionAsync(helper.demoUser.Id, transaction, true),
+            Times.Once
+        );
+    }
+
+    [Fact]
     public async Task CreateTransferAsync_ShouldSkipAutomaticAssociations()
     {
         var helper = new TestHelper();

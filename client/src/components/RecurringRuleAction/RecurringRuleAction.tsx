@@ -69,7 +69,10 @@ const RecurringRuleAction = (
     close();
   };
 
-  const hasExistingRules = (rulesQuery.data ?? []).length > 0;
+  const accountRules = (rulesQuery.data ?? []).filter(
+    (rule) => rule.accountID === props.transaction.accountID,
+  );
+  const hasExistingRules = accountRules.length > 0;
 
   return (
     <>
@@ -124,7 +127,7 @@ const RecurringRuleAction = (
               <Select
                 label={t("use_existing_recurring_rule")}
                 placeholder={t("select_existing_recurring_rule")}
-                data={rulesQuery.data?.map((rule) => ({
+                data={accountRules.map((rule) => ({
                   value: rule.id,
                   label: `${rule.merchantName || t("any_merchant")} · ${rule.accountName}`,
                 }))}
