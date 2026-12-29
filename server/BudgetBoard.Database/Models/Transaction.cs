@@ -1,6 +1,28 @@
 ﻿namespace BudgetBoard.Database.Models;
 
 /// <summary>
+/// Describes how a transaction was associated with its recurring rule.
+/// </summary>
+public enum RecurringLinkSource
+{
+    /// <summary>
+    /// The user associated the transaction.
+    /// </summary>
+    Manual,
+
+    /// <summary>
+    /// Every matching field agreed with the rule.
+    /// </summary>
+    Strict,
+
+    /// <summary>
+    /// The transaction clearly belongs to the rule, but some details differ.
+    /// A better match can replace it.
+    /// </summary>
+    Flexible,
+}
+
+/// <summary>
 /// Represents a financial transaction within an account.
 /// </summary>
 public class Transaction
@@ -74,6 +96,12 @@ public class Transaction
     /// Reference to the recurring rule associated with the transaction, if any.
     /// </summary>
     public RecurringRule? RecurringRule { get; set; }
+
+    /// <summary>
+    /// How the transaction was associated with its recurring rule. Null when there is no
+    /// association, or when it predates this field.
+    /// </summary>
+    public RecurringLinkSource? RecurringLinkSource { get; set; }
 
     /// <summary>
     /// Tags associated with the transaction.

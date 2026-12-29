@@ -65,6 +65,28 @@ export interface IRecurringRuleResponse extends IRecurringRuleCreateRequest {
   nextOccurrenceDate: string | null;
 }
 
+export const RecurringMatchReasons = {
+  Clear: "Clear",
+  DifferentDate: "DifferentDate",
+  UnusualAmount: "UnusualAmount",
+  SimilarMerchant: "SimilarMerchant",
+  AnyMerchant: "AnyMerchant",
+  Ambiguous: "Ambiguous",
+} as const;
+
+export type RecurringMatchReason =
+  (typeof RecurringMatchReasons)[keyof typeof RecurringMatchReasons];
+
+export interface IRecurringRuleMatch {
+  transactionID: string;
+  date: string;
+  dueDate: string;
+  amount: number;
+  merchantName: string | null;
+  isClearMatch: boolean;
+  reason: RecurringMatchReason;
+}
+
 export interface IRecurringForecastOccurrence {
   ruleID: string;
   date: string;

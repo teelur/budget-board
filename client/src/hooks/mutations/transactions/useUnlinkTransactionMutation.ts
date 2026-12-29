@@ -5,6 +5,7 @@ import {
   accountsQueryKey,
   balancesQueryKey,
   institutionsQueryKey,
+  invalidateRecurringQueries,
   transactionLinkCandidatesQueryKey,
   transactionsQueryKey,
   translateAxiosError,
@@ -24,6 +25,7 @@ export const useUnlinkTransactionMutation = () => {
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: [transactionsQueryKey] });
+      await invalidateRecurringQueries(queryClient);
       await queryClient.invalidateQueries({
         queryKey: [transactionLinkCandidatesQueryKey],
       });

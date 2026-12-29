@@ -16,7 +16,7 @@ partial class UserDataContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261222215714_AddAppUpdateNotifications";
+    public override string LastMigrationId => "20261229042148_AddRecurringMatchDecisions";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -747,6 +747,21 @@ partial class UserDataContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("BudgetBoard.Database.Models.RecurringRuleExclusion", b =>
+            {
+                b.Property<Guid>("RecurringRuleID")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid>("TransactionID")
+                    .HasColumnType("uuid");
+
+                b.HasKey("RecurringRuleID", "TransactionID");
+
+                b.HasIndex("TransactionID");
+
+                b.ToTable("RecurringRuleExclusion");
+            });
+
         modelBuilder.Entity("BudgetBoard.Database.Models.RuleParameterBase", b =>
             {
                 b.Property<Guid>("ID")
@@ -919,6 +934,10 @@ partial class UserDataContextModelSnapshot : ModelSnapshot
                 b.Property<string>("Notes")
                     .IsRequired()
                     .HasColumnType("text");
+
+                b.Property<string>("RecurringLinkSource")
+                    .HasMaxLength(32)
+                    .HasColumnType("character varying(32)");
 
                 b.Property<Guid?>("RecurringRuleID")
                     .HasColumnType("uuid");
@@ -1556,6 +1575,25 @@ partial class UserDataContextModelSnapshot : ModelSnapshot
                 b.Navigation("User");
             });
 
+        modelBuilder.Entity("BudgetBoard.Database.Models.RecurringRuleExclusion", b =>
+            {
+                b.HasOne("BudgetBoard.Database.Models.RecurringRule", "RecurringRule")
+                    .WithMany("Exclusions")
+                    .HasForeignKey("RecurringRuleID")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("BudgetBoard.Database.Models.Transaction", "Transaction")
+                    .WithMany()
+                    .HasForeignKey("TransactionID")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("RecurringRule");
+
+                b.Navigation("Transaction");
+            });
+
         modelBuilder.Entity("BudgetBoard.Database.Models.SimpleFinAccount", b =>
             {
                 b.HasOne("BudgetBoard.Database.Models.Account", "LinkedAccount")
@@ -1843,6 +1881,8 @@ partial class UserDataContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("BudgetBoard.Database.Models.RecurringRule", b =>
             {
+                b.Navigation("Exclusions");
+
                 b.Navigation("Transactions");
             });
 

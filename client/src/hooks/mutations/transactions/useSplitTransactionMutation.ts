@@ -5,6 +5,7 @@ import {
   accountsQueryKey,
   balancesQueryKey,
   institutionsQueryKey,
+  invalidateRecurringQueries,
   tagSuggestionsQueryKey,
   transactionsQueryKey,
   translateAxiosError,
@@ -25,6 +26,7 @@ export const useSplitTransactionMutation = () => {
       }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: [transactionsQueryKey] });
+      await invalidateRecurringQueries(queryClient);
       await queryClient.invalidateQueries({
         queryKey: [tagSuggestionsQueryKey],
       });

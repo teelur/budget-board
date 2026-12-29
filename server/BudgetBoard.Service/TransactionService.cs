@@ -272,6 +272,7 @@ public class TransactionService(
             var transaction = GetTransactionByID(userData, request.ID);
             var originalAmount = transaction.Amount;
             var originalDate = transaction.Date;
+            var originalDetails = GetRecurringMatchDetails(transaction);
             var finalAmount = request.Amount ?? originalAmount;
             var finalDate = request.Date ?? originalDate;
             await notificationActivityService.TrackBudgetMonthAsync(userGuid, originalDate);
@@ -326,7 +327,11 @@ public class TransactionService(
                 );
             }
 
-            await recurringRuleService.MatchTransactionAsync(userData.Id, transaction);
+            await recurringRuleService.MatchUpdatedTransactionAsync(
+                userData.Id,
+                transaction,
+                GetRecurringMatchDetails(transaction) != originalDetails
+            );
 
             UpdateBalancesForEditedTransaction(
                 transaction,
@@ -343,6 +348,17 @@ public class TransactionService(
         {
             await userDataContext.SaveChangesAsync();
         }
+
+        static (string?, string?, string?, decimal, DateOnly) GetRecurringMatchDetails(
+            Transaction transaction
+        ) =>
+            (
+                transaction.MerchantName,
+                transaction.Category,
+                transaction.Subcategory,
+                transaction.Amount,
+                transaction.Date
+            );
 
         void UpdateBalancesForEditedTransaction(
             Transaction transaction,
@@ -626,8 +642,10 @@ public class TransactionService(
         targetTransaction.Subcategory = subcategory;
         sourceTransaction.RecurringRuleID = null;
         sourceTransaction.RecurringRule = null;
+        sourceTransaction.RecurringLinkSource = null;
         targetTransaction.RecurringRuleID = null;
         targetTransaction.RecurringRule = null;
+        targetTransaction.RecurringLinkSource = null;
 
         var linkDate =
             sourceTransaction.Date <= targetTransaction.Date
