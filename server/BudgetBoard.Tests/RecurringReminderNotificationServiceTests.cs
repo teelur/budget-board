@@ -39,9 +39,15 @@ public class RecurringReminderNotificationServiceTests
 
         var recurringRuleService = new Mock<IRecurringRuleService>();
         recurringRuleService
-            .Setup(service => service.ReadForecastAsync(user.Id, It.IsAny<DateOnly>()))
-            .Returns<Guid, DateOnly>(
-                (_, _) =>
+            .Setup(service =>
+                service.ReadExpectedPaymentsAsync(
+                    user.Id,
+                    It.IsAny<DateOnly>(),
+                    It.IsAny<DateOnly>()
+                )
+            )
+            .Returns<Guid, DateOnly, DateOnly>(
+                (_, _, _) =>
                     Task.FromResult<IReadOnlyList<RecurringForecastOccurrenceResponse>>(
                         [
                             new RecurringForecastOccurrenceResponse
@@ -116,7 +122,13 @@ public class RecurringReminderNotificationServiceTests
 
         var recurringRuleService = new Mock<IRecurringRuleService>();
         recurringRuleService
-            .Setup(service => service.ReadForecastAsync(user.Id, It.IsAny<DateOnly>()))
+            .Setup(service =>
+                service.ReadExpectedPaymentsAsync(
+                    user.Id,
+                    It.IsAny<DateOnly>(),
+                    It.IsAny<DateOnly>()
+                )
+            )
             .ReturnsAsync((IReadOnlyList<RecurringForecastOccurrenceResponse>)[]);
         var dispatcher = new Mock<INotificationDispatcher>();
         var today = new DateOnly(2026, 11, 29);
@@ -164,7 +176,13 @@ public class RecurringReminderNotificationServiceTests
 
         var recurringRuleService = new Mock<IRecurringRuleService>();
         recurringRuleService
-            .Setup(service => service.ReadForecastAsync(user.Id, It.IsAny<DateOnly>()))
+            .Setup(service =>
+                service.ReadExpectedPaymentsAsync(
+                    user.Id,
+                    It.IsAny<DateOnly>(),
+                    It.IsAny<DateOnly>()
+                )
+            )
             .ReturnsAsync(
                 (IReadOnlyList<RecurringForecastOccurrenceResponse>)
                 [
@@ -206,6 +224,101 @@ public class RecurringReminderNotificationServiceTests
             item => item.DispatchAsync(It.IsAny<NotificationEvent>()),
             Times.Never
         );
+    }
+
+    [Theory]
+    // The first reminder covers everything up to the lead time.
+    [InlineData(null, null, 0, 5)]
+    // Synced yesterday: only the newly reached day.
+    [InlineData(-1, 4, 5, 5)]
+    // No sync for ten days: every day since, including payments that are already due.
+    [InlineData(-10, -5, -4, 5)]
+    // The lead time was longer or shorter for the last reminder.
+    [InlineData(-1, 9, null, null)]
+    [InlineData(-1, 1, 2, 5)]
+    // Reminders sent before the covered date was recorded.
+    [InlineData(-3, null, 3, 5)]
+    // Already reminded today.
+    [InlineData(0, 5, null, null)]
+    public async Task CheckAfterSyncAsync_ShouldCoverEveryDueDateSinceTheLastReminder(
+        int? lastReminder,
+        int? coveredThrough,
+        int? expectedStart,
+        int? expectedEnd
+    )
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<UserDataContext>()
+            .UseSqlite(connection)
+            .Options;
+        await using var context = new UserDataContext(options);
+        await context.Database.EnsureCreatedAsync();
+
+        const int leadTimeDays = 5;
+        var today = new DateOnly(2026, 11, 29);
+        var user = new ApplicationUserFaker().Generate();
+        user.LastRecurringReminderDate = ToDate(lastReminder);
+        user.RecurringRemindersCoveredThrough = ToDate(coveredThrough);
+        context.Users.Add(user);
+        context.UserSettings.Add(
+            new UserSettings { UserID = user.Id, RecurringReminderLeadTimeDays = leadTimeDays }
+        );
+        await context.SaveChangesAsync();
+
+        var ranges = new List<(DateOnly Start, DateOnly End)>();
+        var recurringRuleService = new Mock<IRecurringRuleService>();
+        recurringRuleService
+            .Setup(service =>
+                service.ReadExpectedPaymentsAsync(
+                    user.Id,
+                    It.IsAny<DateOnly>(),
+                    It.IsAny<DateOnly>()
+                )
+            )
+            .Callback<Guid, DateOnly, DateOnly>((_, start, end) => ranges.Add((start, end)))
+            .ReturnsAsync(
+                (IReadOnlyList<RecurringForecastOccurrenceResponse>)
+                    [new() { Date = today, MerchantName = "Electric bill" }]
+            );
+        var dispatcher = new Mock<INotificationDispatcher>();
+        dispatcher
+            .Setup(service =>
+                service.HasEnabledDeliveryAsync(user.Id, NotificationEventTypes.RecurringReminder)
+            )
+            .ReturnsAsync(true);
+        var nowProvider = new Mock<INowProvider>();
+        nowProvider.Setup(provider => provider.Today).Returns(today);
+
+        await CreateService(
+                context,
+                recurringRuleService.Object,
+                dispatcher.Object,
+                nowProvider.Object
+            )
+            .CheckAfterSyncAsync(user.Id);
+
+        dispatcher.Verify(
+            item => item.DispatchAsync(It.IsAny<NotificationEvent>()),
+            Times.Exactly(expectedStart is null ? 0 : 1)
+        );
+        if (expectedStart is null)
+        {
+            ranges.Should().BeEmpty();
+            return;
+        }
+
+        ranges.Should().Equal((ToDate(expectedStart)!.Value, ToDate(expectedEnd)!.Value));
+        (
+            await context
+                .ApplicationUsers.Where(applicationUser => applicationUser.Id == user.Id)
+                .Select(applicationUser => applicationUser.RecurringRemindersCoveredThrough)
+                .SingleAsync()
+        )
+            .Should()
+            .Be(today.AddDays(leadTimeDays));
+
+        DateOnly? ToDate(int? days) => days is null ? null : today.AddDays(days.Value);
     }
 
     private static RecurringReminderNotificationService CreateService(

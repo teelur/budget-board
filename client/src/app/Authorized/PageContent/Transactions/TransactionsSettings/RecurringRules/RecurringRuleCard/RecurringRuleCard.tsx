@@ -23,6 +23,7 @@ import { useUserSettings } from "~/providers/UserSettingsProvider/UserSettingsPr
 import DeleteRecurringRuleModal from "../DeleteRecurringRuleModal/DeleteRecurringRuleModal";
 import RecurringRuleAmountUpdate from "../RecurringRuleAmountUpdate/RecurringRuleAmountUpdate";
 import RecurringRuleMatchesModal from "../RecurringRuleMatchesModal/RecurringRuleMatchesModal";
+import RecurringRulePayment from "../RecurringRulePayment/RecurringRulePayment";
 
 interface RecurringRuleCardProps {
   rule: IRecurringRuleResponse;
@@ -31,7 +32,7 @@ interface RecurringRuleCardProps {
 
 const RecurringRuleCard = (props: RecurringRuleCardProps): React.ReactNode => {
   const { t } = useTranslation();
-  const { dayjs, longDateFormat, intlLocale } = useLocale();
+  const { intlLocale } = useLocale();
   const { preferredCurrency, decimalPlaces } = useUserSettings();
   const { isPrivacyModeEnabled } = usePrivacyMode();
   const [matchesOpened, { open: openMatches, close: closeMatches }] =
@@ -90,15 +91,14 @@ const RecurringRuleCard = (props: RecurringRuleCardProps): React.ReactNode => {
               changedAmount={props.rule.changedAmount}
             />
           )}
-          {props.rule.nextOccurrenceDate && (
-            <BodyText tone="secondary" size="sm">
-              {t("recurring_next_occurrence", {
-                date: dayjs(props.rule.nextOccurrenceDate).format(
-                  longDateFormat,
-                ),
-              })}
-            </BodyText>
-          )}
+          {props.rule.payments.map((payment) => (
+            <RecurringRulePayment
+              key={payment.dueDate}
+              ruleID={props.rule.id}
+              payment={payment}
+              onReviewMatches={openMatches}
+            />
+          ))}
         </Stack>
         <Group gap="0.25rem" wrap="nowrap" style={{ alignSelf: "stretch" }}>
           {props.rule.isActive && !hasUnsupportedCadence && (

@@ -100,4 +100,9 @@ public class RecurringRule
     /// Transactions the user does not want associated with the recurring rule.
     /// </summary>
     public ICollection<RecurringRuleExclusion> Exclusions { get; set; } = [];
+
+    /// <summary>
+    /// Due dates on which the user does not expect a payment.
+    /// </summary>
+    public ICollection<RecurringRuleSkip> Skips { get; set; } = [];
 }
