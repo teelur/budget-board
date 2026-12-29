@@ -748,8 +748,6 @@
   "recurring_occurrences": "Fréquence par unité",
   "recurring_rule_active": "La règle est active",
   "recurring_rule_mode": "Mode de règle récurrente",
-  "recurring_rules": "Règles récurrentes",
-  "recurring_rules_description": "Créer des règles récurrentes pour planifier vos revenus et dépenses réguliers. Y associer une ou plusieurs transactions existantes afin que la règle puisse identifier les éléments à surveiller, prévoir les occurrences futures et associer automatiquement les transactions correspondantes dès leur apparition.",
   "recurring_transactions": "Opérations Récurrentes",
   "recurring_unit_day": "Jour",
   "recurring_unit_day_plural": "jours",
