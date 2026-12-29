@@ -6,6 +6,13 @@
 
 [![GitHub Release](https://img.shields.io/github/v/release/teelur/budget-board)](https://github.com/teelur/budget-board/releases)
 
+<a href="https://trendshift.io/repositories/14793?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-14793" target="_blank" rel="noopener noreferrer">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://trendshift.io/api/badge/trendshift/repositories/14793/daily?language=C%23&amp;theme=dark"/>
+    <img src="https://trendshift.io/api/badge/trendshift/repositories/14793/daily?language=C%23" alt="teelur/budget-board | Trendshift" width="250" height="55"/>
+  </picture>
+</a>
+
 A simple app for tracking monthly spending and working towards financial goals. I created this app to be a self-hosted alternative to the now-shut-down personal finance app Mint.
 
 [Live demo](https://demo.budgetboard.net) | [Documentation](https://budgetboard.net/) | [Releases](https://github.com/teelur/budget-board/releases)
@@ -56,10 +63,3 @@ Report bugs in an [issue](https://github.com/teelur/budget-board/issues/new?temp
 ## License
 
 Budget Board is licensed under the [GNU Affero General Public License v3.0](../LICENSE). The [AI disclosure](../AI-DISCLOSURE.md) describes how AI tools are used in this project.
-
-<a href="https://trendshift.io/repositories/14793?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-14793" target="_blank" rel="noopener noreferrer">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://trendshift.io/api/badge/trendshift/repositories/14793/daily?language=C%23&amp;theme=dark"/>
-    <img src="https://trendshift.io/api/badge/trendshift/repositories/14793/daily?language=C%23" alt="teelur/budget-board | Trendshift" width="250" height="55"/>
-  </picture>
-</a>
