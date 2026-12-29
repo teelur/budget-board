@@ -20,7 +20,10 @@ _Working draft: add to or refine these conventions as the project evolves._
 - Follow the existing structure: PascalCase component folders, one component per file, camelCase helper files, and no barrel `index.ts` files. Follow nearby export conventions.
 - Keep domain model interfaces in `client/src/models/` and prefix them with `I`; name component prop interfaces `<ComponentName>Props` without the prefix. Use separate request and response types where appropriate.
 - Use `useAuth()`'s `request()` for HTTP calls; do not call Axios directly. Prefer existing React Query hooks/providers, with query-key constants in `client/src/helpers/requests.ts`.
-- Use `@mantine/form` field/form patterns and keep validation with the field definitions. Use CSS Modules for component styles, Mantine props for layout, and existing CSS variables for design tokens; do not introduce Tailwind.
+- Use `@mantine/form` and keep validation with the field definitions. Use `useField` by default; use `useForm` when fields validate together or depend on each other. Use CSS Modules for component styles, Mantine props for layout, and existing CSS variables for design tokens; do not introduce Tailwind.
+- Save independent settings when they change. Give settings that only make sense together a Save button.
+- Show a small fixed set of options as checkboxes, grouped if useful. Use `MultiSelect` for long or user-defined lists.
+- When editing, leave saved secrets blank and treat blank as unchanged. Removing a saved secret needs an explicit control.
 - Use `useTranslation()` for rendered text, snake_case translation keys, and resource files rather than hardcoded user-visible strings. Add new client keys only to `client/public/locales/en-us/translation.json`; do not modify other locale files.
 - Keep client tests in `client/tests/` and use the existing Node test runner for focused pure-helper/business-logic tests. Avoid adding a separate test harness when the existing one covers the behavior.
 - Run client checks from `client/`: `yarn test` and `yarn build`; use Prettier on changed files.
