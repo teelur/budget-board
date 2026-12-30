@@ -22,7 +22,7 @@ export interface IGoalUpdateRequest {
 export interface IGoalResponse {
   id: string;
   name: string;
-  completeDate: Date;
+  completeDate: string;
   isCompleteDateEditable: boolean;
   amount: number;
   initialAmount: number;

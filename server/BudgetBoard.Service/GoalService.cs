@@ -96,10 +96,7 @@ public class GoalService(
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<IGoalResponse>> ReadGoalsAsync(
-        Guid userGuid,
-        bool includeInterest
-    )
+    public async Task<IReadOnlyList<IGoalResponse>> ReadGoalsAsync(Guid userGuid)
     {
         var userData = await GetCurrentUserAsync(userGuid);
         var today = nowProvider.Today;
@@ -109,8 +106,7 @@ public class GoalService(
         foreach (var goal in goals)
         {
             var payoffPlan = GoalPayoffPlanner.Plan(goal, today);
-            // A chosen strategy simulates each debt, so it replaces the estimates and always
-            // includes interest.
+            // A chosen strategy simulates each debt, so it replaces the estimates.
             var strategyPlan = goal.PayoffStrategy == null ? null : payoffPlan;
 
             goalsResponse.Add(
@@ -119,7 +115,7 @@ public class GoalService(
                     PayoffPlan = payoffPlan,
                     CompleteDate =
                         strategyPlan == null
-                            ? EstimateGoalCompleteDate(goal, today, includeInterest)
+                            ? EstimateGoalCompleteDate(goal, today)
                             : goal.CompleteDate
                                 ?? strategyPlan.PayoffDate
                                 ?? DateOnly.FromDateTime(DateTime.UnixEpoch),
@@ -127,7 +123,7 @@ public class GoalService(
                     IsCompleteDateEditable = goal.CompleteDate != null,
                     MonthlyContribution =
                         strategyPlan?.MonthlyPayment
-                        ?? EstimateGoalMonthlyContribution(goal, today, includeInterest),
+                        ?? EstimateGoalMonthlyContribution(goal, today),
                     // Have to manually set this, since we override the MonthlyContribution in the constructor.
                     IsMonthlyContributionEditable = goal.MonthlyContribution != null,
                     MonthlyContributionProgress = GetGoalMonthlyContributionProgress(
@@ -399,11 +395,7 @@ public class GoalService(
         return goal;
     }
 
-    private DateOnly EstimateGoalCompleteDate(
-        Goal goal,
-        DateOnly asOfDate,
-        bool includeInterest = false
-    )
+    private DateOnly EstimateGoalCompleteDate(Goal goal, DateOnly asOfDate)
     {
         if (goal.CompleteDate.HasValue)
         {
@@ -431,68 +423,61 @@ public class GoalService(
             // The initial amount is the account balance at the time the goal was created.
             // If a user wishes to include the starting balance in the goal,
             // the initial amount will be set to zero.
-            amountLeft = goal.Amount - goal.InitialAmount - totalBalance;
+            amountLeft = goal.InitialAmount + goal.Amount - totalBalance;
         }
 
         var numberOfMonthsLeftWithoutInterest = Math.Ceiling(
             amountLeft / (goal.MonthlyContribution ?? 0)
         );
 
-        if (includeInterest)
+        var monthlyInterestRate = CalculateAverageInterestRate(goal, asOfDate) / 12;
+        // A payment that never outpaces the interest on a debt leaves no completion date.
+        if (
+            goal.Amount == 0
+            && monthlyInterestRate > 0
+            && goal.MonthlyContribution <= monthlyInterestRate * amountLeft
+        )
         {
-            var monthlyInterestRate = CalculateAverageInterestRate(goal, asOfDate) / 12;
-            double numberOfMonthsLeftWithInterest = (double)numberOfMonthsLeftWithoutInterest;
-            if (monthlyInterestRate > 0)
-            {
-                if (goal.Amount == 0)
-                {
-                    numberOfMonthsLeftWithInterest = Math.Ceiling(
-                        Math.Log(
-                            (double)(
-                                (goal.MonthlyContribution ?? 0)
-                                / monthlyInterestRate
-                                / (
-                                    ((goal.MonthlyContribution ?? 0) / monthlyInterestRate)
-                                    - amountLeft
-                                )
-                            )
-                        ) / Math.Log(1 + (double)monthlyInterestRate)
-                    );
-                }
-                else
-                {
-                    numberOfMonthsLeftWithInterest = Math.Ceiling(
-                        Math.Log(
-                            (double)(
-                                (
-                                    (goal.MonthlyContribution ?? 0)
-                                    + monthlyInterestRate * goal.Amount
-                                )
-                                / (
-                                    (goal.MonthlyContribution ?? 0)
-                                    + monthlyInterestRate * totalBalance
-                                )
-                            )
-                        ) / Math.Log(1 + (double)monthlyInterestRate)
-                    );
-                }
-            }
+            return DateOnly.FromDateTime(DateTime.UnixEpoch);
+        }
 
-            return new DateOnly(asOfDate.Year, asOfDate.Month, 1).AddMonths(
-                (int)numberOfMonthsLeftWithInterest
-            );
+        double numberOfMonthsLeftWithInterest = (double)numberOfMonthsLeftWithoutInterest;
+        if (monthlyInterestRate > 0)
+        {
+            if (goal.Amount == 0)
+            {
+                numberOfMonthsLeftWithInterest = Math.Ceiling(
+                    Math.Log(
+                        (double)(
+                            (goal.MonthlyContribution ?? 0)
+                            / monthlyInterestRate
+                            / (((goal.MonthlyContribution ?? 0) / monthlyInterestRate) - amountLeft)
+                        )
+                    ) / Math.Log(1 + (double)monthlyInterestRate)
+                );
+            }
+            else
+            {
+                numberOfMonthsLeftWithInterest = Math.Ceiling(
+                    Math.Log(
+                        (double)(
+                            (
+                                (goal.MonthlyContribution ?? 0)
+                                + monthlyInterestRate * (goal.InitialAmount + goal.Amount)
+                            )
+                            / ((goal.MonthlyContribution ?? 0) + monthlyInterestRate * totalBalance)
+                        )
+                    ) / Math.Log(1 + (double)monthlyInterestRate)
+                );
+            }
         }
 
         return new DateOnly(asOfDate.Year, asOfDate.Month, 1).AddMonths(
-            (int)numberOfMonthsLeftWithoutInterest
+            (int)numberOfMonthsLeftWithInterest
         );
     }
 
-    private decimal EstimateGoalMonthlyContribution(
-        Goal goal,
-        DateOnly asOfDate,
-        bool includeInterest = false
-    )
+    private decimal EstimateGoalMonthlyContribution(Goal goal, DateOnly asOfDate)
     {
         if (goal.MonthlyContribution.HasValue)
         {
@@ -535,58 +520,44 @@ public class GoalService(
 
         var monthlyPaymentsWithoutInterest = amountLeft / numberOfMonthsLeft;
 
-        // For now, we will just apply this to loans.
-        if (includeInterest)
+        var monthlyInterestRate = CalculateAverageInterestRate(goal, asOfDate) / 12;
+        decimal monthlyPaymentsWithInterest = monthlyPaymentsWithoutInterest;
+
+        if (monthlyInterestRate > 0)
         {
-            var monthlyInterestRate = CalculateAverageInterestRate(goal, asOfDate) / 12;
-            decimal monthlyPaymentsWithInterest = monthlyPaymentsWithoutInterest;
-
-            if (monthlyInterestRate > 0)
+            if (goal.Amount == 0)
             {
-                if (goal.Amount == 0)
-                {
-                    monthlyPaymentsWithInterest =
-                        amountLeft
-                        * (
-                            monthlyInterestRate
-                            * (decimal)Math.Pow(1 + (double)monthlyInterestRate, numberOfMonthsLeft)
-                            / (
-                                (
-                                    (decimal)
-                                        Math.Pow(
-                                            1 + (double)monthlyInterestRate,
-                                            numberOfMonthsLeft
-                                        )
-                                ) - 1
-                            )
-                        );
-                }
-                else
-                {
-                    monthlyPaymentsWithInterest =
-                        (
-                            monthlyInterestRate
-                            * (
-                                goal.Amount
-                                - totalBalance
-                                    * (decimal)
-                                        Math.Pow(
-                                            (double)(1 + monthlyInterestRate),
-                                            numberOfMonthsLeft
-                                        )
-                            )
-                        )
+                monthlyPaymentsWithInterest =
+                    amountLeft
+                    * (
+                        monthlyInterestRate
+                        * (decimal)Math.Pow(1 + (double)monthlyInterestRate, numberOfMonthsLeft)
                         / (
-                            (decimal)Math.Pow((double)(1 + monthlyInterestRate), numberOfMonthsLeft)
+                            ((decimal)Math.Pow(1 + (double)monthlyInterestRate, numberOfMonthsLeft))
                             - 1
-                        );
-                }
+                        )
+                    );
             }
-
-            return monthlyPaymentsWithInterest;
+            else
+            {
+                monthlyPaymentsWithInterest =
+                    (
+                        monthlyInterestRate
+                        * (
+                            goal.InitialAmount
+                            + goal.Amount
+                            - totalBalance
+                                * (decimal)
+                                    Math.Pow((double)(1 + monthlyInterestRate), numberOfMonthsLeft)
+                        )
+                    )
+                    / (
+                        (decimal)Math.Pow((double)(1 + monthlyInterestRate), numberOfMonthsLeft) - 1
+                    );
+            }
         }
 
-        return monthlyPaymentsWithoutInterest;
+        return monthlyPaymentsWithInterest;
     }
 
     private static decimal GetGoalMonthlyContributionProgress(
