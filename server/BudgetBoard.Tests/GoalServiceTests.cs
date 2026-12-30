@@ -476,7 +476,7 @@ public class GoalServiceTests
         helper.UserDataContext.SaveChanges();
 
         // Act
-        var result = await goalService.ReadGoalsAsync(helper.demoUser.Id, false);
+        var result = await goalService.ReadGoalsAsync(helper.demoUser.Id);
 
         // Assert
         var readGoal = result.Single();
@@ -490,22 +490,20 @@ public class GoalServiceTests
         readGoal.IsMonthlyContributionEditable.Should().Be(false);
         readGoal.InterestRate.Should().Be(0);
         readGoal.Completed.Should().Be(goal.Completed);
-        readGoal.Accounts.Should()
+        readGoal
+            .Accounts.Should()
             .BeEquivalentTo(accounts.Select(a => new AccountResponse(a, fakeNowProvider.Today)));
         readGoal.UserID.Should().Be(goal.UserID);
     }
 
     // This test is created with an APR of 48%. The expected values were validated with an online calculator.
     [Theory]
-    [InlineData(-54080, -60000, 0, false, 19)]
-    [InlineData(-54080, -60000, 0, true, 33)]
-    [InlineData(32000, 0, 600000, false, 190)]
-    [InlineData(32000, 0, 600000, true, 47)]
+    [InlineData(-54080, -60000, 0, 33)]
+    [InlineData(32000, 0, 600000, 47)]
     public async Task ReadGoalsAsync_WhenNoCompleteDate_ShouldEstimateCompleteDate(
         int balance,
         int goalInitialAmount,
         int goalTargetAmount,
-        bool includeInterest,
         int monthsToPayoff
     )
     {
@@ -553,7 +551,7 @@ public class GoalServiceTests
         helper.UserDataContext.SaveChanges();
 
         // Act
-        var result = await goalService.ReadGoalsAsync(helper.demoUser.Id, includeInterest);
+        var result = await goalService.ReadGoalsAsync(helper.demoUser.Id);
 
         // Assert
         result
@@ -568,17 +566,71 @@ public class GoalServiceTests
             );
     }
 
+    [Theory]
+    [InlineData(2000)]
+    [InlineData(1000)]
+    public async Task ReadGoalsAsync_ShouldReturnUnixEpochWhenInterestOutpacesPayments(
+        int monthlyContribution
+    )
+    {
+        // Arrange
+        var helper = new TestHelper();
+        var fakeNowProvider = CreateNowProviderMock();
+        var goalService = new GoalService(
+            Mock.Of<ILogger<IGoalService>>(),
+            helper.UserDataContext,
+            fakeNowProvider,
+            TestHelper.CreateMockLocalizer<ResponseStrings>(),
+            TestHelper.CreateMockLocalizer<LogStrings>(),
+            Mock.Of<INotificationDispatcher>()
+        );
+
+        var accountFaker = new AccountFaker(helper.demoUser.Id);
+        var account = accountFaker.Generate();
+        account.InterestRate = 0.48M;
+
+        var balanceFaker = new BalanceFaker([account.ID]);
+
+        var balance0 = balanceFaker.Generate();
+        balance0.Amount = -50000;
+        balance0.Date = fakeNowProvider.Today;
+
+        var futureBalance = balanceFaker.Generate();
+        futureBalance.Amount = -60000;
+        futureBalance.Date = fakeNowProvider.Today.AddDays(1);
+
+        account.Balances = [balance0, futureBalance];
+
+        helper.UserDataContext.Balances.AddRange(balance0, futureBalance);
+        helper.UserDataContext.Accounts.Add(account);
+
+        var goalFaker = new GoalFaker(helper.demoUser.Id);
+        var goal = goalFaker.Generate();
+
+        goal.Accounts = [account];
+        goal.CompleteDate = null;
+        goal.Amount = 0;
+        goal.InitialAmount = -60000;
+        goal.MonthlyContribution = monthlyContribution;
+
+        helper.UserDataContext.Goals.Add(goal);
+        helper.UserDataContext.SaveChanges();
+
+        // Act
+        var result = await goalService.ReadGoalsAsync(helper.demoUser.Id);
+
+        // Assert
+        result.Single().CompleteDate.Should().Be(DateOnly.FromDateTime(DateTime.UnixEpoch));
+    }
+
     // This test is created with an APR of 48%. The expected values were validated with an online calculator.
     [Theory]
-    [InlineData(-54080, -60000, 0, false, 901)]
-    [InlineData(-54080, -60000, 0, true, 2390)]
-    [InlineData(32000, 0, 600000, false, 9466)]
-    [InlineData(32000, 0, 600000, true, 1106)]
+    [InlineData(-54080, -60000, 0, 2390)]
+    [InlineData(32000, 0, 600000, 1106)]
     public async Task ReadGoalsAsync_WhenNoMonthlyContribution_ShouldEstimateMonthlyContribution(
         int balance,
         int goalInitialAmount,
         int goalTargetAmount,
-        bool includeInterest,
         decimal monthlyContribution
     )
     {
@@ -626,7 +678,7 @@ public class GoalServiceTests
         helper.UserDataContext.SaveChanges();
 
         // Act
-        var result = await goalService.ReadGoalsAsync(helper.demoUser.Id, includeInterest);
+        var result = await goalService.ReadGoalsAsync(helper.demoUser.Id);
 
         // Assert
         result.Single().MonthlyContribution.Should().BeApproximately(monthlyContribution, 1);
@@ -708,7 +760,7 @@ public class GoalServiceTests
         helper.UserDataContext.SaveChanges();
 
         // Act
-        var result = await goalService.ReadGoalsAsync(helper.demoUser.Id, false);
+        var result = await goalService.ReadGoalsAsync(helper.demoUser.Id);
 
         // Assert
         result.Single().MonthlyContributionProgress.Should().BeApproximately(3000, 1);
@@ -716,7 +768,11 @@ public class GoalServiceTests
         result
             .Single()
             .CompleteDate.Should()
-            .Be(new DateOnly(fakeNowProvider.Today.Year, fakeNowProvider.Today.Month, 1).AddMonths(4));
+            .Be(
+                new DateOnly(fakeNowProvider.Today.Year, fakeNowProvider.Today.Month, 1).AddMonths(
+                    4
+                )
+            );
         result.Single().Accounts.Single().CurrentBalance.Should().Be(30000);
         result.Single().Accounts.Single().BalanceDate.Should().Be(fakeNowProvider.Today);
     }
@@ -738,16 +794,31 @@ public class GoalServiceTests
         var firstAccount = accountFaker.Generate();
         firstAccount.InterestRate = 0.1M;
         firstAccount.Balances.Add(
-            new Balance { AccountID = firstAccount.ID, Date = today, Amount = 1000 }
+            new Balance
+            {
+                AccountID = firstAccount.ID,
+                Date = today,
+                Amount = 1000,
+            }
         );
         firstAccount.Balances.Add(
-            new Balance { AccountID = firstAccount.ID, Date = today.AddDays(1), Amount = 100000 }
+            new Balance
+            {
+                AccountID = firstAccount.ID,
+                Date = today.AddDays(1),
+                Amount = 100000,
+            }
         );
 
         var secondAccount = accountFaker.Generate();
         secondAccount.InterestRate = 0.2M;
         secondAccount.Balances.Add(
-            new Balance { AccountID = secondAccount.ID, Date = today, Amount = 1000 }
+            new Balance
+            {
+                AccountID = secondAccount.ID,
+                Date = today,
+                Amount = 1000,
+            }
         );
         helper.UserDataContext.Accounts.AddRange(firstAccount, secondAccount);
         helper.UserDataContext.Balances.AddRange(
@@ -764,7 +835,7 @@ public class GoalServiceTests
         helper.UserDataContext.SaveChanges();
 
         // Act
-        var result = await goalService.ReadGoalsAsync(helper.demoUser.Id, true);
+        var result = await goalService.ReadGoalsAsync(helper.demoUser.Id);
 
         // Assert
         result.Single().InterestRate.Should().BeApproximately(0.15M, 0.0001M);
@@ -799,7 +870,7 @@ public class GoalServiceTests
         helper.UserDataContext.SaveChanges();
 
         // Act
-        var result = await goalService.ReadGoalsAsync(helper.demoUser.Id, false);
+        var result = await goalService.ReadGoalsAsync(helper.demoUser.Id);
 
         // Assert
         result.Single().CompleteDate.Should().Be(DateOnly.FromDateTime(DateTime.UnixEpoch));
@@ -840,7 +911,7 @@ public class GoalServiceTests
         helper.UserDataContext.SaveChanges();
 
         // Act
-        var result = await goalService.ReadGoalsAsync(helper.demoUser.Id, false);
+        var result = await goalService.ReadGoalsAsync(helper.demoUser.Id);
 
         // Assert
         result
@@ -892,7 +963,7 @@ public class GoalServiceTests
         helper.UserDataContext.SaveChanges();
 
         // Act
-        var result = await goalService.ReadGoalsAsync(helper.demoUser.Id, false);
+        var result = await goalService.ReadGoalsAsync(helper.demoUser.Id);
 
         // Assert
         result.Single().MonthlyContribution.Should().Be(100);
@@ -939,7 +1010,7 @@ public class GoalServiceTests
         helper.UserDataContext.SaveChanges();
 
         // Act
-        var result = await goalService.ReadGoalsAsync(helper.demoUser.Id, false);
+        var result = await goalService.ReadGoalsAsync(helper.demoUser.Id);
 
         // Assert
         result.Single().MonthlyContribution.Should().Be(30000);
@@ -978,7 +1049,7 @@ public class GoalServiceTests
         helper.UserDataContext.SaveChanges();
 
         // Act
-        var result = await goalService.ReadGoalsAsync(helper.demoUser.Id, false);
+        var result = await goalService.ReadGoalsAsync(helper.demoUser.Id);
 
         // Assert
         result.Single().MonthlyContributionProgress.Should().Be(0);
@@ -1017,7 +1088,7 @@ public class GoalServiceTests
         helper.UserDataContext.SaveChanges();
 
         // Act
-        var result = await goalService.ReadGoalsAsync(helper.demoUser.Id, false);
+        var result = await goalService.ReadGoalsAsync(helper.demoUser.Id);
 
         // Assert
         result.Single().PercentComplete.Should().Be(0);
@@ -1063,7 +1134,7 @@ public class GoalServiceTests
         helper.UserDataContext.SaveChanges();
 
         // Act
-        var result = await goalService.ReadGoalsAsync(helper.demoUser.Id, false);
+        var result = await goalService.ReadGoalsAsync(helper.demoUser.Id);
 
         // Assert
         result.Single().PercentComplete.Should().Be(100);
@@ -1693,7 +1764,8 @@ public class GoalServiceTests
 
         var completedDate = fakeNowProvider.Today.AddDays(-1);
         EntityState? stateAtDispatch = null;
-        dispatcher.Setup(d => d.DispatchAsync(It.IsAny<NotificationEvent>()))
+        dispatcher
+            .Setup(d => d.DispatchAsync(It.IsAny<NotificationEvent>()))
             .Callback(() => stateAtDispatch = helper.UserDataContext.Entry(goal).State)
             .Returns(Task.CompletedTask);
 
@@ -1704,12 +1776,18 @@ public class GoalServiceTests
         helper.UserDataContext.Goals.Should().ContainSingle();
         helper.UserDataContext.Goals.Single().Completed.Should().NotBeNull();
         stateAtDispatch.Should().Be(EntityState.Unchanged);
-        dispatcher.Verify(d => d.DispatchAsync(It.Is<NotificationEvent>(e =>
-            e.UserId == helper.demoUser.Id
-            && e.Type == NotificationEventTypes.GoalReached
-            && e.FinancialDetails == goal.Name
-            && e.Message == "NotificationGoalReached"
-        )), Times.Once);
+        dispatcher.Verify(
+            d =>
+                d.DispatchAsync(
+                    It.Is<NotificationEvent>(e =>
+                        e.UserId == helper.demoUser.Id
+                        && e.Type == NotificationEventTypes.GoalReached
+                        && e.FinancialDetails == goal.Name
+                        && e.Message == "NotificationGoalReached"
+                    )
+                ),
+            Times.Once
+        );
     }
 
     [Fact]
@@ -1718,7 +1796,8 @@ public class GoalServiceTests
         var helper = new TestHelper();
         var now = CreateNowProviderMock();
         var dispatcher = new Mock<INotificationDispatcher>();
-        dispatcher.Setup(d => d.DispatchAsync(It.IsAny<NotificationEvent>()))
+        dispatcher
+            .Setup(d => d.DispatchAsync(It.IsAny<NotificationEvent>()))
             .ThrowsAsync(new InvalidOperationException("delivery failed"));
         var service = new GoalService(
             Mock.Of<ILogger<IGoalService>>(),
@@ -1817,9 +1896,7 @@ public class GoalServiceTests
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync();
-        var options = new DbContextOptionsBuilder<UserDataContext>()
-            .UseSqlite(connection)
-            .Options;
+        var options = new DbContextOptionsBuilder<UserDataContext>().UseSqlite(connection).Options;
         await using var firstContext = new UserDataContext(options);
         await using var secondContext = new UserDataContext(options);
         await firstContext.Database.EnsureCreatedAsync();
@@ -1851,8 +1928,8 @@ public class GoalServiceTests
         firstContext.Accounts.Add(account);
         firstContext.Goals.Add(goal);
         await firstContext.SaveChangesAsync();
-        await secondContext.Goals
-            .Include(currentGoal => currentGoal.Accounts)
+        await secondContext
+            .Goals.Include(currentGoal => currentGoal.Accounts)
             .ThenInclude(currentAccount => currentAccount.Balances)
             .SingleAsync(currentGoal => currentGoal.ID == goal.ID);
 
@@ -1867,8 +1944,16 @@ public class GoalServiceTests
         var today = new DateOnly(2026, 11, 28);
         var nowProvider = new Mock<INowProvider>();
         nowProvider.Setup(provider => provider.Today).Returns(today);
-        var firstService = CreateGoalService(firstContext, nowProvider.Object, firstDispatcher.Object);
-        var secondService = CreateGoalService(secondContext, nowProvider.Object, secondDispatcher.Object);
+        var firstService = CreateGoalService(
+            firstContext,
+            nowProvider.Object,
+            firstDispatcher.Object
+        );
+        var secondService = CreateGoalService(
+            secondContext,
+            nowProvider.Object,
+            secondDispatcher.Object
+        );
 
         if (completeAutomatically)
         {
@@ -1880,7 +1965,8 @@ public class GoalServiceTests
             await firstService.CompleteGoalAsync(user.Id, goal.ID, today);
             var action = () => secondService.CompleteGoalAsync(user.Id, goal.ID, today);
 
-            await action.Should()
+            await action
+                .Should()
                 .ThrowAsync<BudgetBoardServiceException>()
                 .WithMessage("GoalCompleteAlreadyCompletedError");
         }
@@ -1893,7 +1979,11 @@ public class GoalServiceTests
             dispatcher => dispatcher.DispatchAsync(It.IsAny<NotificationEvent>()),
             Times.Never
         );
-        (await firstContext.Goals.AsNoTracking().SingleAsync(currentGoal => currentGoal.ID == goal.ID))
+        (
+            await firstContext
+                .Goals.AsNoTracking()
+                .SingleAsync(currentGoal => currentGoal.ID == goal.ID)
+        )
             .Completed.Should()
             .Be(today);
     }
@@ -1967,11 +2057,17 @@ public class GoalServiceTests
             .UserDataContext.Goals.Single(g => g.ID == ineligibleGoal.ID)
             .Completed.Should()
             .BeNull();
-        dispatcher.Verify(d => d.DispatchAsync(It.Is<NotificationEvent>(e =>
-            e.UserId == helper.demoUser.Id
-            && e.Type == NotificationEventTypes.GoalReached
-            && e.FinancialDetails == eligibleGoal.Name
-        )), Times.Once);
+        dispatcher.Verify(
+            d =>
+                d.DispatchAsync(
+                    It.Is<NotificationEvent>(e =>
+                        e.UserId == helper.demoUser.Id
+                        && e.Type == NotificationEventTypes.GoalReached
+                        && e.FinancialDetails == eligibleGoal.Name
+                    )
+                ),
+            Times.Once
+        );
 
         await goalService.CompleteEligibleGoalsAsync(helper.demoUser.Id);
         dispatcher.Verify(d => d.DispatchAsync(It.IsAny<NotificationEvent>()), Times.Once);

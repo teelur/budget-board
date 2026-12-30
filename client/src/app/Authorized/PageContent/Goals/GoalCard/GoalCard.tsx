@@ -7,7 +7,6 @@ import { Card } from "@teelur/budget-board-ui";
 
 interface GoalCardProps {
   goal: IGoalResponse;
-  includeInterest: boolean;
   /** Makes the card a link to the goal; without it the goal can be edited. */
   onOpen?: () => void;
 }
@@ -29,13 +28,11 @@ const GoalCard = (props: GoalCardProps): React.ReactNode => {
       {isEditing ? (
         <EditableGoalCardContent
           goal={props.goal}
-          includeInterest={props.includeInterest}
           toggleIsSelected={toggleEdit}
         />
       ) : (
         <GoalCardContent
           goal={props.goal}
-          includeInterest={props.includeInterest}
           toggleIsSelected={props.onOpen ? undefined : toggleEdit}
         />
       )}

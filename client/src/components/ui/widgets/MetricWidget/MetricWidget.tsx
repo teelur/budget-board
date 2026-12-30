@@ -108,7 +108,6 @@ const MetricWidget = ({
   });
 
   const goalsQuery = useGoalsQuery({
-    includeInterest: false,
     enabled: requirements.needsGoals,
   });
 

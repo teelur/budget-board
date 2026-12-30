@@ -18,9 +18,8 @@ public interface IGoalService
     /// Retrieves financial goals for the specified user.
     /// </summary>
     /// <param name="userGuid">The unique identifier of the user.</param>
-    /// <param name="includeInterest">If true, includes interest calculations in the response.</param>
     /// <returns>A collection of goal details.</returns>
-    Task<IReadOnlyList<IGoalResponse>> ReadGoalsAsync(Guid userGuid, bool includeInterest);
+    Task<IReadOnlyList<IGoalResponse>> ReadGoalsAsync(Guid userGuid);
 
     /// <summary>
     /// Updates an existing financial goal.

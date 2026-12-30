@@ -1,6 +1,5 @@
 import { Group, Stack } from "@mantine/core";
 import { BodyText, Skeleton } from "@teelur/budget-board-ui";
-import { useDidUpdate, useDisclosure } from "@mantine/hooks";
 import { IGoalResponse } from "~/models/goal";
 import { AxiosError } from "axios";
 import { useNavigate } from "react-router";
@@ -20,14 +19,13 @@ export enum GoalCategory {
 }
 
 const Goals = (): React.ReactNode => {
-  const [includeInterest, { toggle: toggleIncludeInterest }] = useDisclosure();
   const [goalCategory, setGoalCategory] = React.useState<string>(
     GoalCategory.InProgress,
   );
 
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const goalsQuery = useGoalsQuery({ includeInterest });
+  const goalsQuery = useGoalsQuery();
 
   React.useEffect(() => {
     if (goalsQuery.isError) {
@@ -37,10 +35,6 @@ const Goals = (): React.ReactNode => {
       });
     }
   }, [goalsQuery.isError]);
-
-  useDidUpdate(() => {
-    goalsQuery.refetch();
-  }, [includeInterest]);
 
   const activeGoals = React.useMemo(
     () => (goalsQuery.data ?? []).filter((goal) => goal.completed == null),
@@ -87,10 +81,7 @@ const Goals = (): React.ReactNode => {
             <GoalCard
               key={goal.id}
               goal={goal}
-              includeInterest={includeInterest}
-              onOpen={() =>
-                navigate(`/goals/${goal.id}`, { state: { includeInterest } })
-              }
+              onOpen={() => navigate(`/goals/${goal.id}`)}
             />
           ))}
         </Stack>
@@ -102,8 +93,6 @@ const Goals = (): React.ReactNode => {
   return (
     <Stack w="100%" maw={1400} gap="0.75rem">
       <GoalsHeader
-        includeInterest={includeInterest}
-        toggleIncludeInterest={toggleIncludeInterest}
         goalCategory={goalCategory}
         setGoalCategory={setGoalCategory}
       />
