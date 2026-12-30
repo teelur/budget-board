@@ -12,7 +12,7 @@ import React from "react";
 import { useUserSettings } from "~/providers/UserSettingsProvider/UserSettingsProvider";
 import { sumAccountsTotalBalance } from "~/helpers/accounts";
 import { SignDisplay } from "~/helpers/currency";
-import { getGoalTargetAmount } from "~/helpers/goals";
+import { getGoalProjection, getGoalTargetAmount } from "~/helpers/goals";
 import { IGoalResponse } from "~/models/goal";
 import { PencilIcon } from "lucide-react";
 import { useSensitiveAmountFormatter } from "~/hooks/useSensitiveAmountFormatter";
@@ -36,16 +36,7 @@ const GoalCardContent = (props: GoalCardContentProps): React.ReactNode => {
   const formatSensitiveAmount = (amount: number): string =>
     formatAmount(amount, SignDisplay.Auto, undefined, 0);
 
-  // A forecast is more accurate than the goal's own estimates, so prefer it.
-  const plan = props.goal.payoffPlan;
-  const projectedDate = props.goal.isCompleteDateEditable
-    ? props.goal.completeDate
-    : plan
-      ? plan.payoffDate
-      : props.goal.completeDate;
-  const monthlyPayment = props.goal.isMonthlyContributionEditable
-    ? props.goal.monthlyContribution
-    : (plan?.monthlyPayment ?? props.goal.monthlyContribution);
+  const { completeDate, monthlyPayment } = getGoalProjection(props.goal);
 
   return (
     <Group style={{ containerType: "inline-size" }} wrap="nowrap">
@@ -130,7 +121,7 @@ const GoalCardContent = (props: GoalCardContentProps): React.ReactNode => {
               {t("projected_colon")}
             </BodyText>
             <BodyText tone="primary" size="sm" key="date-not-edit">
-              {projectedDate ? dayjs(projectedDate).format("MMMM YYYY") : "—"}
+              {completeDate ? dayjs(completeDate).format("MMMM YYYY") : "—"}
             </BodyText>
           </Group>
           <Flex justify="flex-end" align="center" gap="0.25rem">

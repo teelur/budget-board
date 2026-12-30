@@ -121,6 +121,23 @@ public class GoalPayoffStrategyTests
         goal.PayoffPlan.OtherStrategyTotalInterest.Should().BeNull();
     }
 
+    [Fact]
+    public async Task ReadGoalsAsync_WithCompletedStrategyGoal_ShouldNotForecast()
+    {
+        var (helper, service, accounts) = Arrange(-1200M, -2400M);
+        await service.CreateGoalAsync(
+            helper.demoUser.Id,
+            CreateRequest(accounts, GoalPayoffStrategy.Snowball, monthly: 300M)
+        );
+        var id = helper.UserDataContext.Goals.Single().ID;
+        await service.CompleteGoalAsync(helper.demoUser.Id, id, _today);
+
+        var goal = (await service.ReadGoalsAsync(helper.demoUser.Id, false)).Single();
+
+        goal.PayoffStrategy.Should().Be(GoalPayoffStrategy.Snowball);
+        goal.PayoffPlan.Should().BeNull();
+    }
+
     [Theory]
     [InlineData("fastest", -1000)]
     [InlineData(GoalPayoffStrategy.Snowball, 1000)]

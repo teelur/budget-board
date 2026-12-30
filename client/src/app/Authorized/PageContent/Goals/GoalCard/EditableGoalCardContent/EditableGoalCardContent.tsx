@@ -21,7 +21,7 @@ import { NotificationType, showNotification } from "~/helpers/notifications";
 import { PencilIcon, TrashIcon } from "lucide-react";
 import { useField } from "@mantine/form";
 import { DateValue } from "@mantine/dates";
-import { getGoalTargetAmount } from "~/helpers/goals";
+import { getGoalProjection, getGoalTargetAmount } from "~/helpers/goals";
 import { StatusColorType } from "~/helpers/budgets";
 import { Trans, useTranslation } from "react-i18next";
 import { useLocale } from "~/providers/LocaleProvider/LocaleProvider";
@@ -54,6 +54,8 @@ const EditableGoalCardContent = (
   const updateGoalMutation = useUpdateGoalMutation();
   const deleteGoalMutation = useDeleteGoalMutation();
   const completeGoalMutation = useCompleteGoalMutation();
+
+  const { completeDate, monthlyPayment } = getGoalProjection(props.goal);
 
   const goalNameField = useField<string>({
     initialValue: props.goal.name,
@@ -114,7 +116,7 @@ const EditableGoalCardContent = (
 
     return (
       <AmountText
-        amount={props.goal.monthlyContribution}
+        amount={monthlyPayment}
         size="md"
         disableStatusColor
         isSensitive={isPrivacyModeEnabled}
@@ -162,7 +164,7 @@ const EditableGoalCardContent = (
 
     return (
       <BodyText tone="primary" size="sm" key="date-not-edit">
-        {dayjs(props.goal.completeDate).format("MMMM YYYY")}
+        {completeDate ? dayjs(completeDate).format("MMMM YYYY") : "—"}
       </BodyText>
     );
   };
@@ -334,7 +336,7 @@ const EditableGoalCardContent = (
                   <AmountText
                     amount={props.goal.monthlyContributionProgress}
                     size="md"
-                    total={props.goal.monthlyContribution}
+                    total={monthlyPayment}
                     type={StatusColorType.Target}
                     isSensitive={isPrivacyModeEnabled}
                     locale={intlLocale}
