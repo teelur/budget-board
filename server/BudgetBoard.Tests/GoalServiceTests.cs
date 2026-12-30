@@ -496,6 +496,73 @@ public class GoalServiceTests
         readGoal.UserID.Should().Be(goal.UserID);
     }
 
+    [Theory]
+    [InlineData(0, 10)]
+    [InlineData(0.48, 6)]
+    public async Task ReadGoalsAsync_WhenInitialBalanceExcluded_ShouldAddItToTargetBalance(
+        double interestRate,
+        int monthsToPayoff
+    )
+    {
+        // Arrange
+        var helper = new TestHelper();
+        var fakeNowProvider = CreateNowProviderMock();
+        var goalService = new GoalService(
+            Mock.Of<ILogger<IGoalService>>(),
+            helper.UserDataContext,
+            fakeNowProvider,
+            TestHelper.CreateMockLocalizer<ResponseStrings>(),
+            TestHelper.CreateMockLocalizer<LogStrings>(),
+            Mock.Of<INotificationDispatcher>()
+        );
+
+        var accountFaker = new AccountFaker(helper.demoUser.Id);
+        var account = accountFaker.Generate();
+        account.InterestRate = (decimal)interestRate;
+
+        var balanceFaker = new BalanceFaker([account.ID]);
+
+        var balance0 = balanceFaker.Generate();
+        balance0.Amount = 42000;
+        balance0.Date = fakeNowProvider.Today;
+
+        var futureBalance = balanceFaker.Generate();
+        futureBalance.Amount = 142000;
+        futureBalance.Date = fakeNowProvider.Today.AddDays(1);
+
+        account.Balances = [balance0, futureBalance];
+
+        helper.UserDataContext.Balances.AddRange(balance0, futureBalance);
+        helper.UserDataContext.Accounts.Add(account);
+
+        var goalFaker = new GoalFaker(helper.demoUser.Id);
+        var goal = goalFaker.Generate();
+
+        goal.Accounts = [account];
+        goal.CompleteDate = null;
+        goal.Amount = 62000;
+        goal.InitialAmount = 10000;
+        goal.MonthlyContribution = 3000;
+
+        helper.UserDataContext.Goals.Add(goal);
+        helper.UserDataContext.SaveChanges();
+
+        // Act
+        var result = await goalService.ReadGoalsAsync(helper.demoUser.Id);
+
+        // Assert
+        result
+            .Single()
+            .CompleteDate.Should()
+            .Be(
+                new DateOnly(
+                    fakeNowProvider.Today.AddMonths(monthsToPayoff).Year,
+                    fakeNowProvider.Today.AddMonths(monthsToPayoff).Month,
+                    1
+                )
+            );
+    }
+
     // This test is created with an APR of 48%. The expected values were validated with an online calculator.
     [Theory]
     [InlineData(-54080, -60000, 0, 33)]
@@ -770,7 +837,7 @@ public class GoalServiceTests
             .CompleteDate.Should()
             .Be(
                 new DateOnly(fakeNowProvider.Today.Year, fakeNowProvider.Today.Month, 1).AddMonths(
-                    4
+                    10
                 )
             );
         result.Single().Accounts.Single().CurrentBalance.Should().Be(30000);

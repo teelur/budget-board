@@ -423,7 +423,7 @@ public class GoalService(
             // The initial amount is the account balance at the time the goal was created.
             // If a user wishes to include the starting balance in the goal,
             // the initial amount will be set to zero.
-            amountLeft = goal.Amount - goal.InitialAmount - totalBalance;
+            amountLeft = goal.InitialAmount + goal.Amount - totalBalance;
         }
 
         var numberOfMonthsLeftWithoutInterest = Math.Ceiling(
@@ -461,7 +461,10 @@ public class GoalService(
                 numberOfMonthsLeftWithInterest = Math.Ceiling(
                     Math.Log(
                         (double)(
-                            ((goal.MonthlyContribution ?? 0) + monthlyInterestRate * goal.Amount)
+                            (
+                                (goal.MonthlyContribution ?? 0)
+                                + monthlyInterestRate * (goal.InitialAmount + goal.Amount)
+                            )
                             / ((goal.MonthlyContribution ?? 0) + monthlyInterestRate * totalBalance)
                         )
                     ) / Math.Log(1 + (double)monthlyInterestRate)
@@ -541,7 +544,8 @@ public class GoalService(
                     (
                         monthlyInterestRate
                         * (
-                            goal.Amount
+                            goal.InitialAmount
+                            + goal.Amount
                             - totalBalance
                                 * (decimal)
                                     Math.Pow((double)(1 + monthlyInterestRate), numberOfMonthsLeft)
