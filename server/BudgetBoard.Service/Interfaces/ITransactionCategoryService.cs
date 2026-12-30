@@ -40,10 +40,19 @@ public interface ITransactionCategoryService
 
     /// <summary>
     /// Clears built-in category references from the user's transactions and custom categories.
+    /// "Goals" is kept as a custom category while a goal's category is in it.
     /// This only changes the current EF unit of work; the caller owns SaveChangesAsync.
     /// </summary>
     /// <param name="userGuid">The unique identifier of the user.</param>
     Task ClearBuiltInTransactionCategoryReferencesAsync(Guid userGuid);
+
+    /// <summary>
+    /// Removes the custom "Goals" category that stands in for the built-in one while those are
+    /// disabled, so the built-in one takes its place. References are by name and stay as they are.
+    /// This only changes the current EF unit of work; the caller owns SaveChangesAsync.
+    /// </summary>
+    /// <param name="userGuid">The unique identifier of the user.</param>
+    Task RemoveCustomGoalsCategoryAsync(Guid userGuid);
 
     /// <summary>
     /// Deletes a transaction category.
@@ -51,4 +60,13 @@ public interface ITransactionCategoryService
     /// <param name="userGuid">The unique identifier of the user.</param>
     /// <param name="guid">The unique identifier of the category to delete.</param>
     Task DeleteTransactionCategoryAsync(Guid userGuid, Guid guid);
+
+    /// <summary>
+    /// Deletes a custom category without losing history: its transactions and rules move to its
+    /// parent category, and its budgets and icon are removed. Changes the caller has made to the
+    /// same unit of work are saved with it.
+    /// </summary>
+    /// <param name="userGuid">The unique identifier of the user.</param>
+    /// <param name="guid">The unique identifier of the category to delete.</param>
+    Task DeleteTransactionCategoryIntoParentAsync(Guid userGuid, Guid guid);
 }

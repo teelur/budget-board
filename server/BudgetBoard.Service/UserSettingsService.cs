@@ -271,6 +271,10 @@ public class UserSettingsService(
                     userGuid
                 );
             }
+            else
+            {
+                await transactionCategoryService.RemoveCustomGoalsCategoryAsync(userGuid);
+            }
 
             userSettings.DisableBuiltInTransactionCategories = request
                 .DisableBuiltInTransactionCategories

@@ -972,15 +972,9 @@ public class BudgetService(
         var start = new DateOnly(fromMonth.Year, fromMonth.Month, 1);
         var end = new DateOnly(toMonth.Year, toMonth.Month, 1).AddMonths(1).AddDays(-1);
 
-        var transactions = await userDataContext
-            .Transactions.Where(t =>
-                t.Account!.UserID == userId
-                && t.Account.HideTransactions == false
-                && t.Deleted == null
-                && t.Category != TransactionCategoriesConstants.HideFromBudgetsCategory
-                && t.Date >= start
-                && t.Date <= end
-            )
+        var transactions = await CategorySpendHelpers
+            .QueryBudgetedTransactions(userDataContext, userId)
+            .Where(t => t.Date >= start && t.Date <= end)
             .Select(t => new
             {
                 t.Category,

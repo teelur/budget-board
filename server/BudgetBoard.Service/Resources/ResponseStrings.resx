@@ -223,6 +223,9 @@
     <data name="GoalBothDateAndContributionError" xml:space="preserve">
         <value>A goal cannot have both a target date and a monthly contribution.</value>
     </data>
+    <data name="GoalCategoryNotSupportedError" xml:space="preserve">
+        <value>Payoff goals cannot be tracked with a category.</value>
+    </data>
     <data name="GoalCompleteAlreadyCompletedError" xml:space="preserve">
         <value>The goal you are trying to complete has already been completed.</value>
     </data>
@@ -240,6 +243,9 @@
     </data>
     <data name="GoalNotFoundError" xml:space="preserve">
         <value>The goal you are trying to access does not exist.</value>
+    </data>
+    <data name="GoalUpdateAccountsError" xml:space="preserve">
+        <value>Only goals with a category can change their accounts.</value>
     </data>
     <data name="GoalUpdateNoMonthlyContributionError" xml:space="preserve">
         <value>A goal must have a monthly contribution greater than 0.</value>
@@ -429,6 +435,9 @@
     </data>
     <data name="TransactionCategoryIconTooLongError" xml:space="preserve">
         <value>The transaction category icon is too long.</value>
+    </data>
+    <data name="TransactionCategoryLinkedToGoalError" xml:space="preserve">
+        <value>This category is used by a goal. Delete the goal to remove its category.</value>
     </data>
     <data name="TransactionCategoryNotFoundError" xml:space="preserve">
         <value>The transaction category you are trying to access does not exist.</value>

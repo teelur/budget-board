@@ -102,6 +102,7 @@ public class TransactionCategoryService(
             request.Value,
             userData.AutomaticRules.SelectMany(r => r.Actions)
         );
+        UpdateRecurringRulesUsingCategory(oldValue, request.Value, userData.RecurringRules);
         UpdateIconsUsingCategory(oldValue, request.Value, userData.TransactionCategoryIcons);
 
         UpdateChildrenCategoryType(
@@ -123,6 +124,21 @@ public class TransactionCategoryService(
             {
                 if (budget.Category.Equals(oldValue, StringComparison.OrdinalIgnoreCase))
                     budget.Category = newValue;
+            }
+        }
+
+        static void UpdateRecurringRulesUsingCategory(
+            string oldValue,
+            string newValue,
+            IEnumerable<RecurringRule> rules
+        )
+        {
+            foreach (var rule in rules)
+            {
+                if (oldValue.Equals(rule.Category, StringComparison.OrdinalIgnoreCase))
+                    rule.Category = newValue;
+                if (oldValue.Equals(rule.Subcategory, StringComparison.OrdinalIgnoreCase))
+                    rule.Subcategory = newValue;
             }
         }
 
@@ -232,6 +248,60 @@ public class TransactionCategoryService(
             StringComparer.OrdinalIgnoreCase
         );
 
+        // Goal categories stay under "Goals", so their budgets are not counted next to the "Goals"
+        // budget. A custom "Goals" category replaces the built-in one.
+        if (
+            userData.Goals.Any(g =>
+                g.Category != null
+                && g.Category.Parent.Equals(
+                    TransactionCategoriesConstants.GoalsCategory,
+                    StringComparison.OrdinalIgnoreCase
+                )
+            )
+        )
+        {
+            builtInCategoryValues.Remove(TransactionCategoriesConstants.GoalsCategory);
+            if (
+                !userData.TransactionCategories.Any(c =>
+                    c.Value.Equals(
+                        TransactionCategoriesConstants.GoalsCategory,
+                        StringComparison.OrdinalIgnoreCase
+                    )
+                )
+            )
+            {
+                userDataContext.TransactionCategories.Add(
+                    new Category
+                    {
+                        Value = TransactionCategoriesConstants.GoalsCategory,
+                        Parent = string.Empty,
+                        CategoryType = TransactionCategoryTypes.Expense,
+                        UserID = userData.Id,
+                    }
+                );
+            }
+        }
+
+        // Clearing both fields would erase a goal's progress, so when its category is used under
+        // another built-in category, it moves up to be the transaction's category.
+        var goalCategoryValues = userData
+            .Goals.Where(g => g.Category != null)
+            .Select(g => g.Category!.Value)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var transaction in transactions)
+        {
+            if (
+                transaction.Category != null
+                && builtInCategoryValues.Contains(transaction.Category)
+                && transaction.Subcategory != null
+                && goalCategoryValues.Contains(transaction.Subcategory)
+            )
+            {
+                transaction.Category = transaction.Subcategory;
+                transaction.Subcategory = null;
+            }
+        }
+
         foreach (var category in builtInCategoryValues)
         {
             UpdateTransactionsUsingCategory(category, null, transactions, true);
@@ -248,12 +318,46 @@ public class TransactionCategoryService(
     }
 
     /// <inheritdoc />
+    public async Task RemoveCustomGoalsCategoryAsync(Guid userGuid)
+    {
+        var userData = await GetCurrentUserAsync(userGuid);
+
+        // Only a category identical to the built-in one can be replaced by it.
+        var goalsCategory = userData.TransactionCategories.FirstOrDefault(c =>
+            c.Value.Equals(
+                TransactionCategoriesConstants.GoalsCategory,
+                StringComparison.OrdinalIgnoreCase
+            )
+            && string.IsNullOrEmpty(c.Parent)
+            && c.CategoryType == TransactionCategoryTypes.Expense
+            && userData.Goals.All(g => g.CategoryID != c.ID)
+        );
+        if (goalsCategory != null)
+        {
+            userData.TransactionCategories.Remove(goalsCategory);
+        }
+    }
+
+    /// <inheritdoc />
     public async Task DeleteTransactionCategoryAsync(Guid userGuid, Guid guid)
     {
         var userData = await GetCurrentUserAsync(userGuid);
         var transactionCategory = GetTransactionCategoryById(userData, guid);
         var allTransactionCategories = TransactionCategoriesHelpers.GetAllTransactionCategories(
             userData
+        );
+
+        ThrowIfLinkedToGoal(
+            userData,
+            userData
+                .TransactionCategories.Where(c =>
+                    c.ID == transactionCategory.ID
+                    || c.Parent.Equals(
+                        transactionCategory.Value,
+                        StringComparison.OrdinalIgnoreCase
+                    )
+                )
+                .Select(c => c.ID)
         );
 
         RemoveChildrenUsingCategory(transactionCategory.Value);
@@ -318,6 +422,101 @@ public class TransactionCategoryService(
         }
     }
 
+    /// <inheritdoc />
+    public async Task DeleteTransactionCategoryIntoParentAsync(Guid userGuid, Guid guid)
+    {
+        var userData = await GetCurrentUserAsync(userGuid);
+        var transactionCategory = GetTransactionCategoryById(userData, guid);
+
+        ThrowIfLinkedToGoal(userData, [transactionCategory.ID]);
+
+        var value = transactionCategory.Value;
+        var parent = string.IsNullOrEmpty(transactionCategory.Parent)
+            ? null
+            : transactionCategory.Parent;
+
+        // Subcategories of the deleted category move up to its parent (or to the top level).
+        var children = userData
+            .TransactionCategories.Where(c =>
+                c.Parent.Equals(value, StringComparison.OrdinalIgnoreCase)
+            )
+            .ToList();
+        foreach (var child in children)
+        {
+            child.Parent = parent ?? string.Empty;
+        }
+
+        // Unlike UpdateTransactionsUsingCategory, this keeps the parent when the subcategory
+        // matches, so the transaction stays in the parent category instead of becoming
+        // uncategorized.
+        var childValues = children.Select(c => c.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var transaction in userData.Accounts.SelectMany(a => a.Transactions))
+        {
+            (transaction.Category, transaction.Subcategory) = MoveToParent(
+                transaction.Category,
+                transaction.Subcategory
+            );
+        }
+
+        // Recurring rules only match transactions with the same category, so they move along.
+        foreach (var rule in userData.RecurringRules)
+        {
+            (rule.Category, rule.Subcategory) = MoveToParent(rule.Category, rule.Subcategory);
+        }
+
+        foreach (
+            var budget in userData
+                .Budgets.Where(b => b.Category.Equals(value, StringComparison.OrdinalIgnoreCase))
+                .ToList()
+        )
+        {
+            userData.Budgets.Remove(budget);
+        }
+
+        UpdateRuleActionsUsingCategory(
+            value,
+            parent,
+            userData.AutomaticRules.SelectMany(r => r.Actions)
+        );
+        RemoveIconsUsingCategory(value, userData.TransactionCategoryIcons);
+
+        userData.TransactionCategories.Remove(transactionCategory);
+        await userDataContext.SaveChangesAsync();
+
+        (string? Category, string? Subcategory) MoveToParent(string? category, string? subcategory)
+        {
+            var categoryMatches = value.Equals(category, StringComparison.OrdinalIgnoreCase);
+            if (categoryMatches && childValues.Contains(subcategory ?? string.Empty))
+            {
+                return parent == null ? (subcategory, null) : (parent, subcategory);
+            }
+
+            return categoryMatches || value.Equals(subcategory, StringComparison.OrdinalIgnoreCase)
+                ? (parent, null)
+                : (category, subcategory);
+        }
+    }
+
+    private void ThrowIfLinkedToGoal(ApplicationUser userData, IEnumerable<Guid> categoryIds)
+    {
+        var ids = categoryIds.ToHashSet();
+
+        // Ignore goals that are already being deleted in this unit of work.
+        if (
+            userData.Goals.Any(g =>
+                g.CategoryID.HasValue
+                && ids.Contains(g.CategoryID.Value)
+                && userDataContext.Entry(g).State != EntityState.Deleted
+            )
+        )
+        {
+            logger.LogError("{LogMessage}", logLocalizer["TransactionCategoryLinkedToGoalLog"]);
+            throw new BudgetBoardServiceException(
+                responseLocalizer["TransactionCategoryLinkedToGoalError"]
+            );
+        }
+    }
+
     private async Task<ApplicationUser> GetCurrentUserAsync(Guid id)
     {
         return await UserDataServiceHelper.GetCurrentUserAsync(
@@ -335,7 +534,9 @@ public class TransactionCategoryService(
                     .Include(u => u.Budgets)
                     .Include(u => u.AutomaticRules)
                     .ThenInclude(r => r.Actions)
+                    .Include(u => u.RecurringRules)
                     .Include(u => u.UserSettings)
+                    .Include(u => u.Goals)
         );
     }
 
