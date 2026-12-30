@@ -47,18 +47,19 @@ export const sumTransactionsForGoalForMonth = (
  * estimates. Values the user set themselves are always kept.
  *
  * @param {IGoalResponse} goal - The goal to show.
- * @returns The date, which is null if the debt is never paid off, and the payment.
+ * @returns The date, which is null if there is none, and the payment.
  */
 export const getGoalProjection = (
   goal: IGoalResponse,
 ): { completeDate: Date | string | null; monthlyPayment: number } => {
   const plan = goal.payoffPlan;
+  // The server sends the Unix epoch when it has no date to estimate.
+  const estimatedDate =
+    goal.completeDate === "1970-01-01" ? null : goal.completeDate;
 
   return {
     completeDate:
-      goal.isCompleteDateEditable || !plan
-        ? goal.completeDate
-        : plan.payoffDate,
+      goal.isCompleteDateEditable || !plan ? estimatedDate : plan.payoffDate,
     monthlyPayment:
       goal.isMonthlyContributionEditable || !plan
         ? goal.monthlyContribution

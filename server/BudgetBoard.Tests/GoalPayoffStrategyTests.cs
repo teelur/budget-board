@@ -25,7 +25,7 @@ public class GoalPayoffStrategyTests
             CreateRequest(accounts, GoalPayoffStrategy.Snowball, monthly: 600M)
         );
 
-        var goal = (await service.ReadGoalsAsync(helper.demoUser.Id, false)).Single();
+        var goal = (await service.ReadGoalsAsync(helper.demoUser.Id)).Single();
 
         var plan = goal.PayoffPlan!;
         plan.Status.Should().Be(GoalPayoffPlanStatus.PaidOff);
@@ -48,7 +48,7 @@ public class GoalPayoffStrategyTests
             CreateRequest(accounts, GoalPayoffStrategy.Avalanche, completeDate: target)
         );
 
-        var goal = (await service.ReadGoalsAsync(helper.demoUser.Id, false)).Single();
+        var goal = (await service.ReadGoalsAsync(helper.demoUser.Id)).Single();
 
         goal.CompleteDate.Should().Be(target);
         goal.MonthlyContribution.Should().Be(goal.PayoffPlan!.MonthlyPayment);
@@ -98,7 +98,7 @@ public class GoalPayoffStrategyTests
             CreateRequest(accounts, GoalPayoffStrategy.Snowball, monthly: 300M)
         );
 
-        var plan = (await service.ReadGoalsAsync(helper.demoUser.Id, false)).Single().PayoffPlan!;
+        var plan = (await service.ReadGoalsAsync(helper.demoUser.Id)).Single().PayoffPlan!;
 
         plan.UsualMonthlyPayment.Should().Be(200M);
         plan.IsRough.Should().BeFalse();
@@ -113,7 +113,7 @@ public class GoalPayoffStrategyTests
             CreateRequest(accounts, null, monthly: 100M)
         );
 
-        var goal = (await service.ReadGoalsAsync(helper.demoUser.Id, false)).Single();
+        var goal = (await service.ReadGoalsAsync(helper.demoUser.Id)).Single();
 
         goal.PayoffStrategy.Should().BeNull();
         goal.PayoffPlan!.Status.Should().Be(GoalPayoffPlanStatus.PaidOff);
@@ -132,7 +132,7 @@ public class GoalPayoffStrategyTests
         var id = helper.UserDataContext.Goals.Single().ID;
         await service.CompleteGoalAsync(helper.demoUser.Id, id, _today);
 
-        var goal = (await service.ReadGoalsAsync(helper.demoUser.Id, false)).Single();
+        var goal = (await service.ReadGoalsAsync(helper.demoUser.Id)).Single();
 
         goal.PayoffStrategy.Should().Be(GoalPayoffStrategy.Snowball);
         goal.PayoffPlan.Should().BeNull();

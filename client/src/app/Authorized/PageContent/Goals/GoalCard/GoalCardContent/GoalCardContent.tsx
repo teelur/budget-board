@@ -23,7 +23,6 @@ import { usePrivacyMode } from "~/providers/PrivacyModeProvider/PrivacyModeProvi
 
 interface GoalCardContentProps {
   goal: IGoalResponse;
-  includeInterest: boolean;
   toggleIsSelected?: () => void;
 }
 
@@ -46,7 +45,7 @@ const GoalCardContent = (props: GoalCardContentProps): React.ReactNode => {
             <BodyText tone="primary" size="lg" fw={500}>
               {props.goal.name}
             </BodyText>
-            {props.includeInterest && props.goal.interestRate && (
+            {!!props.goal.interestRate && (
               <Badge variant="light" color="primary" size="xs">
                 {t("interest_rate_apr", {
                   rate: new Intl.NumberFormat(intlLocale, {

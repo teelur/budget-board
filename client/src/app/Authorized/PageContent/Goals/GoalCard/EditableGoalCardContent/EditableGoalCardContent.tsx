@@ -33,7 +33,6 @@ import { usePrivacyMode } from "~/providers/PrivacyModeProvider/PrivacyModeProvi
 
 interface GoalCardContentProps {
   goal: IGoalResponse;
-  includeInterest: boolean;
   toggleIsSelected: () => void;
 }
 
@@ -254,7 +253,7 @@ const EditableGoalCardContent = (
                 }}
                 onClick={(e) => e.stopPropagation()}
               />
-              {props.includeInterest && props.goal.interestRate && (
+              {!!props.goal.interestRate && (
                 <Badge variant="light" color="primary" size="xs">
                   {t("interest_rate_apr", {
                     rate: new Intl.NumberFormat(intlLocale, {

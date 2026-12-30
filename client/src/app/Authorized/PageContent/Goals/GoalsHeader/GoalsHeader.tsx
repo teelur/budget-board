@@ -1,13 +1,11 @@
 import { Group } from "@mantine/core";
-import { Button, SegmentedControl } from "@teelur/budget-board-ui";
+import { SegmentedControl } from "@teelur/budget-board-ui";
 import React from "react";
 import AddGoalModal from "./AddGoalModal/AddGoalModal";
 import { useTranslation } from "react-i18next";
 import { GoalCategory } from "../Goals";
 
 interface GoalsHeaderProps {
-  includeInterest: boolean;
-  toggleIncludeInterest: () => void;
   goalCategory: string;
   setGoalCategory: React.Dispatch<React.SetStateAction<string>>;
 }
@@ -29,18 +27,7 @@ const GoalsHeader = (props: GoalsHeaderProps): React.ReactNode => {
         ]}
         aria-label={t("goal_category")}
       />
-      <Group gap="0.5rem">
-        <Button
-          variant="filled"
-          color="primary"
-          size="xs"
-          selected={props.includeInterest}
-          onClick={props.toggleIncludeInterest}
-        >
-          {t("include_interest")}
-        </Button>
-        <AddGoalModal />
-      </Group>
+      <AddGoalModal />
     </Group>
   );
 };

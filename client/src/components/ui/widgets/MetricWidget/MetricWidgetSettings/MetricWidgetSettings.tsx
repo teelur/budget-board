@@ -53,7 +53,6 @@ const MetricWidgetSettings = ({
     enabled: opened,
   });
   const goalsQuery = useGoalsQuery({
-    includeInterest: false,
     enabled: opened,
   });
 

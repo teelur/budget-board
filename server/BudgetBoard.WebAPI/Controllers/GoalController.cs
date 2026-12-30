@@ -41,7 +41,7 @@ public class GoalController(
 
     [HttpGet]
     [Authorize]
-    public async Task<IActionResult> Read(bool includeInterest = false)
+    public async Task<IActionResult> Read()
     {
         return await HandleRequestAsync(async () =>
         {
@@ -52,7 +52,7 @@ public class GoalController(
                 return Unauthorized();
             }
 
-            return Ok(await goalService.ReadGoalsAsync(parsedUserId, includeInterest));
+            return Ok(await goalService.ReadGoalsAsync(parsedUserId));
         });
     }
 

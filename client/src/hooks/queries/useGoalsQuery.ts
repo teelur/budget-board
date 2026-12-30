@@ -5,23 +5,18 @@ import { IGoalResponse } from "~/models/goal";
 import { useAuth } from "~/providers/AuthProvider/AuthProvider";
 
 interface UseGoalsQueryProps {
-  includeInterest: boolean;
   enabled?: boolean;
 }
 
-export const useGoalsQuery = ({
-  includeInterest,
-  enabled = true,
-}: UseGoalsQueryProps) => {
+export const useGoalsQuery = ({ enabled = true }: UseGoalsQueryProps = {}) => {
   const { request } = useAuth();
 
   return useQuery({
-    queryKey: [goalsQueryKey, { includeInterest }],
+    queryKey: [goalsQueryKey],
     queryFn: async (): Promise<IGoalResponse[]> => {
       const res: AxiosResponse = await request({
         url: "/api/goal",
         method: "GET",
-        params: { includeInterest },
       });
 
       return res.data as IGoalResponse[];
