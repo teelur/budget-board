@@ -1,5 +1,5 @@
 import { Flex, Group, Stack } from "@mantine/core";
-import { BodyText, Card, HeadingText, Skeleton } from "@teelur/budget-board-ui";
+import { BodyText, Card, Skeleton, CardHeader } from "@teelur/budget-board-ui";
 import React from "react";
 import BudgetSummaryItem from "./BudgetSummaryItem/BudgetSummaryItem";
 import { IBudget } from "~/models/budget";
@@ -108,15 +108,8 @@ const BudgetSummaryCard = (props: BudgetSummaryCardProps): React.ReactNode => {
 
   return (
     <Card>
-      <Card.Section p="0.25rem" separatorThickness="thick">
-        <Group gap="0.25rem">
-          <PiggyBankIcon color="var(--bbui-color-text-secondary)" />
-          <HeadingText tone="heading" level={4}>
-            {t("budget_summary")}
-          </HeadingText>
-        </Group>
-      </Card.Section>
-      <Card.Section p="0.25rem">
+      <CardHeader icon={<PiggyBankIcon />} title={t("budget_summary")} />
+      <Card.Section py="0.25rem" px="0.5rem">
         {props.isForecastError && (
           <Group gap="0.25rem" px="0.75rem" mt="0.25rem">
             <BodyText tone="secondary" size="xs">
@@ -157,7 +150,7 @@ const BudgetSummaryCard = (props: BudgetSummaryCardProps): React.ReactNode => {
           </Stack>
         )}
       </Card.Section>
-      <Card.Section p="0.25rem">
+      <Card.Section py="0.25rem" px="0.5rem">
         {props.isPending ? (
           <Flex h="100%" w="100%">
             <Skeleton h={43} />
@@ -175,7 +168,7 @@ const BudgetSummaryCard = (props: BudgetSummaryCardProps): React.ReactNode => {
           </Stack>
         )}
       </Card.Section>
-      <Card.Section p="0.25rem">
+      <Card.Section py="0.25rem" px="0.5rem">
         {props.isPending ? (
           <Flex h="100%" w="100%">
             <Skeleton h={43} />

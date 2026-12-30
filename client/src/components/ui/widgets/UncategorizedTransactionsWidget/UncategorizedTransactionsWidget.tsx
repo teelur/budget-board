@@ -1,10 +1,12 @@
-import { Group, ScrollArea, Stack } from "@mantine/core";
+import classes from "./UncategorizedTransactionsWidget.module.css";
+
+import { ScrollArea, Stack } from "@mantine/core";
 import {
   BodyText,
   Card,
-  HeadingText,
   Pagination,
   Skeleton,
+  CardHeader,
 } from "@teelur/budget-board-ui";
 import {
   getTransactionsByCategory,
@@ -82,7 +84,7 @@ const UncategorizedTransactionsWidget = (): React.ReactNode => {
         offsetScrollbars="present"
         style={{ flex: "1 1 0", minHeight: 0 }}
       >
-        <Stack gap="0.3rem">
+        <Stack gap={0} className={classes.list}>
           {currentPageTransactions.map((transaction: ITransaction) => (
             <TransactionCard
               key={transaction.id}
@@ -90,7 +92,7 @@ const UncategorizedTransactionsWidget = (): React.ReactNode => {
               categories={transactionCategories}
               selected={selectedIds.has(transaction.id)}
               onToggleSelect={onToggleSelect}
-              surface="elevated"
+              className={classes.row}
             />
           ))}
         </Stack>
@@ -105,14 +107,10 @@ const UncategorizedTransactionsWidget = (): React.ReactNode => {
         h="100%"
         style={{ display: "flex", flexDirection: "column", minHeight: 0 }}
       >
-        <Card.Section separatorThickness="thick">
-          <Group gap="0.25rem">
-            <TagsIcon size="1.5rem" color="var(--bbui-color-primary)" />
-            <HeadingText tone="heading" level={4}>
-              {t("uncategorized_transactions")}
-            </HeadingText>
-          </Group>
-        </Card.Section>
+        <CardHeader
+          icon={<TagsIcon />}
+          title={t("uncategorized_transactions")}
+        />
         <Card.Section
           p="0.5rem"
           style={{

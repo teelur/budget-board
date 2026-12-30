@@ -1,10 +1,10 @@
-import { Box, Group, Stack } from "@mantine/core";
+import { Box, Stack } from "@mantine/core";
 import {
   Alert,
   BodyText,
   Card,
-  HeadingText,
   Skeleton,
+  CardHeader,
 } from "@teelur/budget-board-ui";
 import TransactionTrendsChart from "~/components/Charts/TransactionTrendsChart/TransactionTrendsChart";
 import { SignDisplay } from "~/helpers/currency";
@@ -181,17 +181,13 @@ const TransactionTrendsWidget = ({
   return (
     <>
       <Card h="100%" w="100%">
-        <Card.Section separatorThickness="thick">
-          <Group gap="0.25rem">
-            <LineChartIcon size="1.5rem" color="var(--bbui-color-primary)" />
-            <HeadingText level={4}>{t("transaction_trends")}</HeadingText>
-            {categoryValues.length > 0 && (
-              <BodyText tone="secondary" size="xs" ta="right">
-                {t("categories")}: {categoryValues.join(", ")}
-              </BodyText>
-            )}
-          </Group>
-        </Card.Section>
+        <CardHeader icon={<LineChartIcon />} title={t("transaction_trends")}>
+          {categoryValues.length > 0 && (
+            <BodyText tone="secondary" size="xs" ta="right">
+              {t("categories")}: {categoryValues.join(", ")}
+            </BodyText>
+          )}
+        </CardHeader>
         <Card.Section
           style={{
             display: "flex",

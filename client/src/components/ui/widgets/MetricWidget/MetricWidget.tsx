@@ -250,7 +250,7 @@ const MetricWidget = ({
         overflow: "hidden",
       }}
     >
-      <Card.Section p="0.25rem" separatorThickness="thick">
+      <Card.Section py="0.25rem" px="0.5rem">
         <Flex
           w="100%"
           justify="center"

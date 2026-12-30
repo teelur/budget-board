@@ -20,7 +20,7 @@ const DeletedTransactionsCard = (
   const restoreTransactionMutation = useRestoreTransactionMutation();
 
   return (
-    <Card p="0.25rem">
+    <Card py="0.25rem" px="0.5rem">
       <Group justify="space-between" wrap="nowrap">
         <Stack gap={0}>
           <BodyText tone="primary" size="sm" fw={500}>

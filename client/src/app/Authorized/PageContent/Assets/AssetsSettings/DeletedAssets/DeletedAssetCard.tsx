@@ -13,7 +13,7 @@ const DeletedAssetCard = (props: DeletedAssetCardProps): React.ReactNode => {
   const restoreAssetMutation = useRestoreAssetsMutation();
 
   return (
-    <Card p="0.25rem">
+    <Card py="0.25rem" px="0.5rem">
       <Group justify="space-between">
         <Stack gap={0}>
           <BodyText tone="primary" size="sm" fw={500}>
