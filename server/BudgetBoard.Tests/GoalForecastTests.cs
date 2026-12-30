@@ -229,6 +229,23 @@ public class GoalForecastTests
     }
 
     [Fact]
+    public async Task ReadGoalsAsync_WithOverdrawnSavingsAccount_ShouldEarnInterestOnTheRest()
+    {
+        var (helper, service, accounts) = Arrange(1000M, -900M);
+        accounts[0].InterestRate = 0.12M;
+        accounts[1].InterestRate = 0M;
+        helper.UserDataContext.SaveChanges();
+        await service.CreateGoalAsync(
+            helper.demoUser.Id,
+            CreateSavingsRequest(accounts, 200M, monthly: 100M)
+        );
+
+        var forecast = (await service.ReadGoalsAsync(helper.demoUser.Id)).Single().Forecast!;
+
+        forecast.Balances.Select(b => b.Balance).Should().Equal(100M, 210M, 321.10M);
+    }
+
+    [Fact]
     public async Task ReadGoalsAsync_WithSavingsTargetDate_ShouldSolveForMonthlyContribution()
     {
         var (helper, service, accounts) = Arrange(1000M);

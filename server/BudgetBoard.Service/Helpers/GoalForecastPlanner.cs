@@ -151,6 +151,9 @@ public static class GoalForecastPlanner
                 ? accounts.Sum(a => Math.Max(a.Balance, 0) * a.Account.InterestRate)
                     / interestBearing
                 : 0;
+        // Overdrawn accounts earn nothing, so they are set aside and interest is earned on the
+        // rest in full.
+        var overdrawn = interestBearing - balance;
 
         var monthlyContribution =
             contributionOverride
@@ -158,8 +161,8 @@ public static class GoalForecastPlanner
             ?? (
                 goal.CompleteDate is DateOnly completeDate
                     ? SavingsForecastCalculator.CalculateRequiredMonthlyContribution(
-                        balance,
-                        target,
+                        interestBearing,
+                        target + overdrawn,
                         interestRate,
                         GetMonthsUntil(completeDate, today)
                     )
@@ -167,8 +170,8 @@ public static class GoalForecastPlanner
             );
 
         var result = SavingsForecastCalculator.Calculate(
-            balance,
-            target,
+            interestBearing,
+            target + overdrawn,
             interestRate,
             monthlyContribution
         );
@@ -186,7 +189,8 @@ public static class GoalForecastPlanner
             balances.Add(new GoalForecastBalanceResponse(thisMonth, balance));
             balances.AddRange(
                 result.Balances.Select(
-                    (b, i) => new GoalForecastBalanceResponse(thisMonth.AddMonths(i + 1), b)
+                    (b, i) =>
+                        new GoalForecastBalanceResponse(thisMonth.AddMonths(i + 1), b - overdrawn)
                 )
             );
         }
