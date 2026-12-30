@@ -56,6 +56,24 @@ public class GoalController(
         });
     }
 
+    [HttpGet]
+    [Authorize]
+    [Route("[action]")]
+    public async Task<IActionResult> Payoff(Guid goalId, decimal monthlyPayment)
+    {
+        return await HandleRequestAsync(async () =>
+        {
+            var userId = userManager.GetUserId(User);
+
+            if (string.IsNullOrWhiteSpace(userId) || !Guid.TryParse(userId, out var parsedUserId))
+            {
+                return Unauthorized();
+            }
+
+            return Ok(await goalService.ReadPayoffPlanAsync(parsedUserId, goalId, monthlyPayment));
+        });
+    }
+
     [HttpPut]
     [Authorize]
     public async Task<IActionResult> Update([FromBody] GoalUpdateRequest editedGoal)

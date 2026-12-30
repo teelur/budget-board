@@ -529,4 +529,7 @@
     <data name="OutboundTargetsAllowedLog" xml:space="preserve">
         <value>Outbound targets allowed by ALLOWED_OUTBOUND_TARGETS: {0}</value>
     </data>
+    <data name="GoalInvalidPayoffStrategyLog" xml:space="preserve">
+        <value>Attempted to set an invalid payoff strategy on a goal.</value>
+    </data>
 </root>
