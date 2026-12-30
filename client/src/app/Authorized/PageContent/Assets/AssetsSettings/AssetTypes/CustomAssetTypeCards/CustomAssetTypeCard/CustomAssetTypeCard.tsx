@@ -142,7 +142,7 @@ const CustomAssetTypeCard = (
   return (
     <Group w="100%" maw={600} wrap="nowrap">
       {props.isChildCard && <CornerDownRight />}
-      <Card flex={1} p="0.25rem">
+      <Card flex={1} py="0.25rem" px="0.5rem">
         <Group justify="space-between">
           <Group gap="0.5rem">
             <BodyText

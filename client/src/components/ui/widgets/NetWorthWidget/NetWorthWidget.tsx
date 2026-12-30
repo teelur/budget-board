@@ -1,5 +1,5 @@
-import { Flex, Group } from "@mantine/core";
-import { Card, HeadingText, Skeleton } from "@teelur/budget-board-ui";
+import { Flex } from "@mantine/core";
+import { Card, Skeleton, CardHeader } from "@teelur/budget-board-ui";
 import React from "react";
 import { filterVisibleAccounts } from "~/helpers/accounts";
 import { filterVisibleAssets } from "~/helpers/assets";
@@ -69,6 +69,11 @@ const NetWorthWidget = ({
           validAccounts={validAccounts}
           validAssets={validAssets}
           orderedGroups={orderedGroups}
+          // A closing group of one line is the grand total.
+          isTotal={
+            group === orderedGroups[orderedGroups.length - 1] &&
+            group.lines.length === 1
+          }
         />
       </Card.Section>
     ));
@@ -84,16 +89,7 @@ const NetWorthWidget = ({
         flexDirection: "column",
       }}
     >
-      <Card.Section separatorThickness="thick">
-        <Group w="100%" justify="space-between">
-          <Group gap="0.25rem">
-            <TrendingUpIcon size="1.5rem" color="var(--bbui-color-primary)" />
-            <HeadingText tone="heading" level={4}>
-              {t("net_worth")}
-            </HeadingText>
-          </Group>
-        </Group>
-      </Card.Section>
+      <CardHeader icon={<TrendingUpIcon />} title={t("net_worth")} />
       <Flex
         w="100%"
         p={0}

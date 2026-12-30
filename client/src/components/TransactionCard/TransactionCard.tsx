@@ -112,7 +112,8 @@ const TransactionCard = ({
     >
       <Card
         w={cardProps.w ?? "100%"}
-        p={cardProps.p ?? "0.2rem"}
+        py="0.25rem"
+        px="0.5rem"
         {...cardProps}
         style={{ containerType: "inline-size" }}
         onClick={

@@ -77,7 +77,6 @@ const TransactionTransferGroup = ({
               selected={selectedIds.has(transaction.id)}
               onToggleSelect={onToggleSelect}
               expandOnHover={expandOnHover}
-              p="0.2rem"
             />
           </div>
         ))}

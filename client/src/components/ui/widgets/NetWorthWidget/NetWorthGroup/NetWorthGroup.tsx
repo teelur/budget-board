@@ -15,6 +15,7 @@ interface NetWorthGroupProps {
   validAccounts: IAccountResponse[];
   validAssets: IAssetResponse[];
   orderedGroups: INetWorthWidgetGroup[];
+  isTotal?: boolean;
 }
 
 const NetWorthGroup = ({
@@ -22,6 +23,7 @@ const NetWorthGroup = ({
   validAccounts,
   validAssets,
   orderedGroups,
+  isTotal,
 }: NetWorthGroupProps): React.ReactNode => {
   const { allAccountTypes } = useAccountTypes();
   const { allAssetTypes } = useAssetTypes();
@@ -38,6 +40,7 @@ const NetWorthGroup = ({
         <NetWorthItem
           key={line.id}
           title={line.name}
+          isTotal={isTotal}
           totalBalance={calculateLineTotal(
             line,
             validAccounts,

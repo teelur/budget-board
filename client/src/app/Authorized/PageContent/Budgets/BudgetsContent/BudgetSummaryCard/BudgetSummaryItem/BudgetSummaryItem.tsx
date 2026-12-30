@@ -147,7 +147,7 @@ const BudgetSummaryItem = (props: BudgetSummaryItemProps): React.ReactNode => {
     <Stack gap={0}>
       <Group gap="0.25rem" justify="space-between" align="center">
         <Flex style={{ flex: "1 1 auto", minWidth: 0 }}>
-          <BodyText tone="primary" size="md" fw={500}>
+          <BodyText tone="primary" size="md">
             {props.label}
           </BodyText>
         </Flex>

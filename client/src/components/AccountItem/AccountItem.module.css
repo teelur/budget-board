@@ -16,7 +16,7 @@
 }
 
 .timestamp {
-  font-size: var(--mantine-font-size-sm);
+  font-size: var(--mantine-font-size-xs);
 
   @container (max-width: 380px) {
     font-size: var(--mantine-font-size-xs);
