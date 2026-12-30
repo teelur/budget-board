@@ -24,7 +24,7 @@ import { usePrivacyMode } from "~/providers/PrivacyModeProvider/PrivacyModeProvi
 interface GoalCardContentProps {
   goal: IGoalResponse;
   includeInterest: boolean;
-  toggleIsSelected: () => void;
+  toggleIsSelected?: () => void;
 }
 
 const GoalCardContent = (props: GoalCardContentProps): React.ReactNode => {
@@ -35,6 +35,17 @@ const GoalCardContent = (props: GoalCardContentProps): React.ReactNode => {
   const formatAmount = useSensitiveAmountFormatter();
   const formatSensitiveAmount = (amount: number): string =>
     formatAmount(amount, SignDisplay.Auto, undefined, 0);
+
+  // A forecast is more accurate than the goal's own estimates, so prefer it.
+  const plan = props.goal.payoffPlan;
+  const projectedDate = props.goal.isCompleteDateEditable
+    ? props.goal.completeDate
+    : plan
+      ? plan.payoffDate
+      : props.goal.completeDate;
+  const monthlyPayment = props.goal.isMonthlyContributionEditable
+    ? props.goal.monthlyContribution
+    : (plan?.monthlyPayment ?? props.goal.monthlyContribution);
 
   return (
     <Group style={{ containerType: "inline-size" }} wrap="nowrap">
@@ -54,17 +65,19 @@ const GoalCardContent = (props: GoalCardContentProps): React.ReactNode => {
                 })}
               </Badge>
             )}
-            <ActionIcon
-              variant="ghost"
-              color="primary"
-              size="compact-xs"
-              onClick={(e) => {
-                e.stopPropagation();
-                props.toggleIsSelected();
-              }}
-            >
-              <PencilIcon size={16} />
-            </ActionIcon>
+            {props.toggleIsSelected && (
+              <ActionIcon
+                variant="ghost"
+                color="primary"
+                size="compact-xs"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  props.toggleIsSelected?.();
+                }}
+              >
+                <PencilIcon size={16} />
+              </ActionIcon>
+            )}
           </Group>
           <Flex justify="flex-end" align="center" gap="0.25rem">
             <Trans
@@ -117,20 +130,20 @@ const GoalCardContent = (props: GoalCardContentProps): React.ReactNode => {
               {t("projected_colon")}
             </BodyText>
             <BodyText tone="primary" size="sm" key="date-not-edit">
-              {dayjs(props.goal.completeDate).format("MMMM YYYY")}
+              {projectedDate ? dayjs(projectedDate).format("MMMM YYYY") : "—"}
             </BodyText>
           </Group>
           <Flex justify="flex-end" align="center" gap="0.25rem">
             <Trans
               i18nKey="x_of_y_this_month"
               values={{
-                total: formatSensitiveAmount(props.goal.monthlyContribution),
+                total: formatSensitiveAmount(monthlyPayment),
               }}
               components={[
                 <AmountText
                   amount={props.goal.monthlyContributionProgress}
                   size="md"
-                  total={props.goal.monthlyContribution}
+                  total={monthlyPayment}
                   type={StatusColorType.Target}
                   isSensitive={isPrivacyModeEnabled}
                   locale={intlLocale}
@@ -140,7 +153,7 @@ const GoalCardContent = (props: GoalCardContentProps): React.ReactNode => {
                 />,
                 <BodyText tone="secondary" size="sm" key="of" />,
                 <AmountText
-                  amount={props.goal.monthlyContribution}
+                  amount={monthlyPayment}
                   size="md"
                   disableStatusColor
                   isSensitive={isPrivacyModeEnabled}

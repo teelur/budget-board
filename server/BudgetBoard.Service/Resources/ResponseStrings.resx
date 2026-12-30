@@ -634,4 +634,7 @@
     <data name="InvalidOutboundTargetError" xml:space="preserve">
         <value>Invalid ALLOWED_OUTBOUND_TARGETS entry '{0}'. Use '*', an IP address, a CIDR range, or a hostname.</value>
     </data>
+    <data name="GoalInvalidPayoffStrategyError" xml:space="preserve">
+        <value>Only pay off goals can use a snowball or avalanche strategy.</value>
+    </data>
 </root>

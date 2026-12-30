@@ -74,8 +74,14 @@ public class GoalService(
             accounts.Add(account);
         }
 
+        if (request.PayoffStrategy != null)
+        {
+            ValidatePayoffStrategy(request.PayoffStrategy, runningBalance);
+        }
+
         var newGoal = new Goal
         {
+            PayoffStrategy = request.PayoffStrategy,
             Name = request.Name,
             CompleteDate = request.CompleteDate,
             Amount = request.Amount,
@@ -102,17 +108,26 @@ public class GoalService(
         var goals = userData.Goals.ToList();
         foreach (var goal in goals)
         {
+            var payoffPlan = GoalPayoffPlanner.Plan(goal, today);
+            // A chosen strategy simulates each debt, so it replaces the estimates and always
+            // includes interest.
+            var strategyPlan = goal.PayoffStrategy == null ? null : payoffPlan;
+
             goalsResponse.Add(
                 new GoalResponse(goal, today)
                 {
-                    CompleteDate = EstimateGoalCompleteDate(goal, today, includeInterest),
+                    PayoffPlan = payoffPlan,
+                    CompleteDate =
+                        strategyPlan == null
+                            ? EstimateGoalCompleteDate(goal, today, includeInterest)
+                            : goal.CompleteDate
+                                ?? strategyPlan.PayoffDate
+                                ?? DateOnly.FromDateTime(DateTime.UnixEpoch),
                     // Have to manually set this, since we override the CompleteDate in the constructor.
                     IsCompleteDateEditable = goal.CompleteDate != null,
-                    MonthlyContribution = EstimateGoalMonthlyContribution(
-                        goal,
-                        today,
-                        includeInterest
-                    ),
+                    MonthlyContribution =
+                        strategyPlan?.MonthlyPayment
+                        ?? EstimateGoalMonthlyContribution(goal, today, includeInterest),
                     // Have to manually set this, since we override the MonthlyContribution in the constructor.
                     IsMonthlyContributionEditable = goal.MonthlyContribution != null,
                     MonthlyContributionProgress = GetGoalMonthlyContributionProgress(
@@ -126,6 +141,19 @@ public class GoalService(
         }
 
         return goalsResponse;
+    }
+
+    /// <inheritdoc />
+    public async Task<GoalPayoffPlanResponse?> ReadPayoffPlanAsync(
+        Guid userGuid,
+        Guid goalID,
+        decimal monthlyPayment
+    )
+    {
+        var userData = await GetCurrentUserAsync(userGuid);
+        var goal = GetGoalById(userData, goalID);
+
+        return GoalPayoffPlanner.Plan(goal, nowProvider.Today, Math.Max(monthlyPayment, 0));
     }
 
     /// <inheritdoc />
@@ -187,6 +215,11 @@ public class GoalService(
             );
         }
 
+        if (request.PayoffStrategy.IsSpecified && request.PayoffStrategy.Value != null)
+        {
+            ValidatePayoffStrategy(request.PayoffStrategy.Value, goal.InitialAmount);
+        }
+
         if (!string.IsNullOrEmpty(request.Name))
         {
             goal.Name = request.Name;
@@ -202,6 +235,11 @@ public class GoalService(
         if (request.MonthlyContribution.IsSpecified)
         {
             goal.MonthlyContribution = request.MonthlyContribution.Value;
+        }
+
+        if (request.PayoffStrategy.IsSpecified)
+        {
+            goal.PayoffStrategy = request.PayoffStrategy.Value;
         }
 
         await userDataContext.SaveChangesAsync();
@@ -223,10 +261,7 @@ public class GoalService(
         var userData = await GetCurrentUserAsync(userGuid);
         var goal = GetGoalById(userData, goalID);
 
-        if (
-            goal.Completed.HasValue
-            || !await TryCompleteGoalAsync(userGuid, goal, completedDate)
-        )
+        if (goal.Completed.HasValue || !await TryCompleteGoalAsync(userGuid, goal, completedDate))
         {
             logger.LogError("{LogMessage}", logLocalizer["GoalCompleteAlreadyCompletedLog"]);
             throw new BudgetBoardServiceException(
@@ -264,11 +299,18 @@ public class GoalService(
         }
     }
 
-    private async Task<bool> TryCompleteGoalAsync(
-        Guid userGuid,
-        Goal goal,
-        DateOnly completedDate
-    )
+    private void ValidatePayoffStrategy(string strategy, decimal startingBalance)
+    {
+        if (!GoalPayoffStrategy.IsValid(strategy) || startingBalance >= 0)
+        {
+            logger.LogError("{LogMessage}", logLocalizer["GoalInvalidPayoffStrategyLog"]);
+            throw new BudgetBoardServiceException(
+                responseLocalizer["GoalInvalidPayoffStrategyError"]
+            );
+        }
+    }
+
+    private async Task<bool> TryCompleteGoalAsync(Guid userGuid, Goal goal, DateOnly completedDate)
     {
         if (!userDataContext.Database.IsRelational())
         {
@@ -282,8 +324,8 @@ public class GoalService(
             return true;
         }
 
-        var updatedCount = await userDataContext.Goals
-            .Where(currentGoal =>
+        var updatedCount = await userDataContext
+            .Goals.Where(currentGoal =>
                 currentGoal.ID == goal.ID
                 && currentGoal.UserID == userGuid
                 && currentGoal.Completed == null
@@ -297,7 +339,9 @@ public class GoalService(
         }
 
         goal.Completed = completedDate;
-        var completedProperty = userDataContext.Entry(goal).Property(currentGoal => currentGoal.Completed);
+        var completedProperty = userDataContext
+            .Entry(goal)
+            .Property(currentGoal => currentGoal.Completed);
         completedProperty.OriginalValue = completedDate;
         completedProperty.IsModified = false;
         return true;
@@ -557,9 +601,7 @@ public class GoalService(
 
         return transactions
             .Where(t =>
-                t.Date <= asOfDate
-                && t.Date.Year == asOfDate.Year
-                && t.Date.Month == asOfDate.Month
+                t.Date <= asOfDate && t.Date.Year == asOfDate.Year && t.Date.Month == asOfDate.Month
             )
             .Sum(t => t.Amount);
     }

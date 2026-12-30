@@ -1,6 +1,7 @@
 import React from "react";
 import { Group, Stack } from "@mantine/core";
 import {
+  BodyText,
   Button,
   DateInput,
   NumberInput,
@@ -14,9 +15,17 @@ import { useDidUpdate } from "@mantine/hooks";
 import { mantineDateFormat } from "~/helpers/datetime";
 import { useUserSettings } from "~/providers/UserSettingsProvider/UserSettingsProvider";
 
+import PayoffStrategyControl from "../../../PayoffStrategyControl/PayoffStrategyControl";
+import { PayoffStrategy } from "~/models/goal";
+
 interface SetTargetProps {
+  showPayoffStrategy: boolean;
   goBackToPreviousDialog: () => void;
-  createGoal: (completeDate: Date | null, monthlyContribution: number) => void;
+  createGoal: (
+    completeDate: Date | null,
+    monthlyContribution: number,
+    payoffStrategy: PayoffStrategy | null,
+  ) => void;
   isCreatingGoal: boolean;
 }
 
@@ -24,6 +33,8 @@ const SetTarget = (props: SetTargetProps): React.ReactNode => {
   const [targetType, setTargetType] = React.useState<
     "completeDate" | "monthlyContribution"
   >("completeDate");
+  const [payoffStrategy, setPayoffStrategy] =
+    React.useState<PayoffStrategy | null>(PayoffStrategy.Avalanche);
   const goalCompleteDateField = useField<Date | null>({
     initialValue: null,
   });
@@ -91,6 +102,16 @@ const SetTarget = (props: SetTargetProps): React.ReactNode => {
           {...goalMonthlyContributionField.getInputProps()}
         />
       )}
+      {props.showPayoffStrategy && (
+        <Stack gap="0.25rem">
+          <BodyText size="sm">{t("payoff_strategy")}</BodyText>
+          <PayoffStrategyControl
+            allowNone
+            value={payoffStrategy}
+            onChange={setPayoffStrategy}
+          />
+        </Stack>
+      )}
       <Group w="100%">
         <Button
           variant="filled"
@@ -110,6 +131,7 @@ const SetTarget = (props: SetTargetProps): React.ReactNode => {
             props.createGoal(
               goalCompleteDateField.getValue(),
               goalMonthlyContributionField.getValue(),
+              props.showPayoffStrategy ? payoffStrategy : null,
             );
           }}
           disabled={!isTargetValid || props.isCreatingGoal}
