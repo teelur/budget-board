@@ -43,7 +43,7 @@ export const sumTransactionsForGoalForMonth = (
 /**
  * Gets the completion date and monthly payment to show for a goal.
  *
- * A payoff forecast includes interest, so it is preferred over the goal's own
+ * A forecast includes interest, so it is preferred over the goal's own
  * estimates. Values the user set themselves are always kept.
  *
  * @param {IGoalResponse} goal - The goal to show.
@@ -52,17 +52,19 @@ export const sumTransactionsForGoalForMonth = (
 export const getGoalProjection = (
   goal: IGoalResponse,
 ): { completeDate: Date | string | null; monthlyPayment: number } => {
-  const plan = goal.payoffPlan;
+  const forecast = goal.forecast;
   // The server sends the Unix epoch when it has no date to estimate.
   const estimatedDate =
     goal.completeDate === "1970-01-01" ? null : goal.completeDate;
 
   return {
     completeDate:
-      goal.isCompleteDateEditable || !plan ? estimatedDate : plan.payoffDate,
+      goal.isCompleteDateEditable || !forecast
+        ? estimatedDate
+        : forecast.completionDate,
     monthlyPayment:
-      goal.isMonthlyContributionEditable || !plan
+      goal.isMonthlyContributionEditable || !forecast
         ? goal.monthlyContribution
-        : plan.monthlyPayment,
+        : forecast.monthlyContribution,
   };
 };

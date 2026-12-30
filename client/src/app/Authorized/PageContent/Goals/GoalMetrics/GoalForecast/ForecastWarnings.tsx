@@ -3,28 +3,32 @@ import { BodyText, Button } from "@teelur/budget-board-ui";
 import React from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
-import { IGoalPayoffPlanResponse, PayoffPlanStatus } from "~/models/goal";
+import { ForecastStatus, IGoalForecastResponse } from "~/models/goal";
 
-interface PayoffWarningsProps {
-  plan: IGoalPayoffPlanResponse;
+interface ForecastWarningsProps {
+  isDebt: boolean;
+  forecast: IGoalForecastResponse;
 }
 
-const PayoffWarnings = (props: PayoffWarningsProps): React.ReactNode => {
+const ForecastWarnings = (props: ForecastWarningsProps): React.ReactNode => {
   const { t } = useTranslation();
   const navigate = useNavigate();
 
-  const withoutRate = props.plan.debts
+  const withoutRate = props.forecast.debts
     .filter((debt) => debt.interestRate === 0)
     .map((debt) => debt.name);
+  // Saving less than usual needs no warning; underpaying a lender does.
   const isBelowUsual =
-    props.plan.usualMonthlyPayment !== null &&
-    props.plan.monthlyPayment < props.plan.usualMonthlyPayment;
+    props.isDebt &&
+    props.forecast.usualMonthlyContribution !== null &&
+    props.forecast.monthlyContribution <
+      props.forecast.usualMonthlyContribution;
 
   return (
     <Stack gap="0.25rem">
-      {props.plan.status === PayoffPlanStatus.NeverPaidOff ? (
+      {props.forecast.status === ForecastStatus.NeverReached ? (
         <BodyText tone="primary" size="sm">
-          {t("payoff_never")}
+          {props.isDebt ? t("payoff_never") : t("savings_never")}
         </BodyText>
       ) : (
         isBelowUsual && (
@@ -33,7 +37,7 @@ const PayoffWarnings = (props: PayoffWarningsProps): React.ReactNode => {
           </BodyText>
         )
       )}
-      {props.plan.isRough && (
+      {props.forecast.isRough && (
         <BodyText tone="secondary" size="sm">
           {t("payoff_rough_note")}
         </BodyText>
@@ -60,4 +64,4 @@ const PayoffWarnings = (props: PayoffWarningsProps): React.ReactNode => {
   );
 };
 
-export default PayoffWarnings;
+export default ForecastWarnings;

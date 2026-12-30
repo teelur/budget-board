@@ -3,15 +3,15 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import { SignDisplay } from "~/helpers/currency";
 import { useSensitiveAmountFormatter } from "~/hooks/useSensitiveAmountFormatter";
-import { IGoalPayoffBalanceResponse } from "~/models/goal";
+import { IGoalForecastBalanceResponse } from "~/models/goal";
 import { useLocale } from "~/providers/LocaleProvider/LocaleProvider";
 
-interface PayoffBalanceChartProps {
-  balances: IGoalPayoffBalanceResponse[];
+interface ForecastBalanceChartProps {
+  balances: IGoalForecastBalanceResponse[];
 }
 
-const PayoffBalanceChart = (
-  props: PayoffBalanceChartProps,
+const ForecastBalanceChart = (
+  props: ForecastBalanceChartProps,
 ): React.ReactNode => {
   const { t } = useTranslation();
   const { dayjs } = useLocale();
@@ -33,4 +33,4 @@ const PayoffBalanceChart = (
   );
 };
 
-export default PayoffBalanceChart;
+export default ForecastBalanceChart;
