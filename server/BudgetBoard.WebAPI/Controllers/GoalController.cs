@@ -59,7 +59,7 @@ public class GoalController(
     [HttpGet]
     [Authorize]
     [Route("[action]")]
-    public async Task<IActionResult> Payoff(Guid goalId, decimal monthlyPayment)
+    public async Task<IActionResult> Forecast(Guid goalId, decimal monthlyContribution)
     {
         return await HandleRequestAsync(async () =>
         {
@@ -70,7 +70,9 @@ public class GoalController(
                 return Unauthorized();
             }
 
-            return Ok(await goalService.ReadPayoffPlanAsync(parsedUserId, goalId, monthlyPayment));
+            return Ok(
+                await goalService.ReadForecastAsync(parsedUserId, goalId, monthlyContribution)
+            );
         });
     }
 

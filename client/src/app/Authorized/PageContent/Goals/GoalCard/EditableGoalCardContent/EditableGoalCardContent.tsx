@@ -76,8 +76,8 @@ const EditableGoalCardContent = (
   });
 
   const getElementForMonthlyContribution = () => {
-    // A goal with a forecast changes its payment there.
-    if (props.goal.isMonthlyContributionEditable && !props.goal.payoffPlan) {
+    // A goal with a forecast changes its contribution there.
+    if (props.goal.isMonthlyContributionEditable && !props.goal.forecast) {
       return (
         <NumberInput
           key={goalMonthlyContributionField.key}

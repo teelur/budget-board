@@ -12,12 +12,12 @@ using Moq;
 namespace BudgetBoard.IntegrationTests;
 
 [Collection("IntegrationTests")]
-public class GoalPayoffStrategyTests
+public class GoalForecastTests
 {
     private static readonly DateOnly _today = new(2026, 12, 15);
 
     [Fact]
-    public async Task ReadGoalsAsync_WithStrategy_ShouldReturnPayoffPlan()
+    public async Task ReadGoalsAsync_WithStrategy_ShouldReturnForecast()
     {
         var (helper, service, accounts) = Arrange(-1200M, -2400M);
         await service.CreateGoalAsync(
@@ -27,14 +27,14 @@ public class GoalPayoffStrategyTests
 
         var goal = (await service.ReadGoalsAsync(helper.demoUser.Id)).Single();
 
-        var plan = goal.PayoffPlan!;
-        plan.Status.Should().Be(GoalPayoffPlanStatus.PaidOff);
-        plan.MonthlyPayment.Should().Be(600M);
+        var plan = goal.Forecast!;
+        plan.Status.Should().Be(GoalForecastStatus.Reached);
+        plan.MonthlyContribution.Should().Be(600M);
         plan.Debts.Select(d => d.AccountID).Should().Equal(accounts[0].ID, accounts[1].ID);
         plan.Balances[0].Balance.Should().Be(3600M);
         plan.Balances[^1].Balance.Should().Be(0M);
-        plan.PayoffDate.Should().Be(plan.Balances[^1].Date);
-        goal.CompleteDate.Should().Be(plan.PayoffDate!.Value);
+        plan.CompletionDate.Should().Be(plan.Balances[^1].Date);
+        goal.CompleteDate.Should().Be(plan.CompletionDate!.Value);
         plan.OtherStrategyTotalInterest.Should().NotBeNull();
     }
 
@@ -51,12 +51,12 @@ public class GoalPayoffStrategyTests
         var goal = (await service.ReadGoalsAsync(helper.demoUser.Id)).Single();
 
         goal.CompleteDate.Should().Be(target);
-        goal.MonthlyContribution.Should().Be(goal.PayoffPlan!.MonthlyPayment);
-        goal.PayoffPlan.PayoffDate.Should().Be(new DateOnly(2027, 12, 1));
+        goal.MonthlyContribution.Should().Be(goal.Forecast!.MonthlyContribution);
+        goal.Forecast.CompletionDate.Should().Be(new DateOnly(2027, 12, 1));
     }
 
     [Fact]
-    public async Task ReadPayoffPlanAsync_ShouldForecastTriedPaymentWithoutSavingIt()
+    public async Task ReadForecastAsync_ShouldForecastTriedPaymentWithoutSavingIt()
     {
         var (helper, service, accounts) = Arrange(-1200M, -2400M);
         await service.CreateGoalAsync(
@@ -65,13 +65,13 @@ public class GoalPayoffStrategyTests
         );
         var id = helper.UserDataContext.Goals.Single().ID;
 
-        var slower = await service.ReadPayoffPlanAsync(helper.demoUser.Id, id, 200M);
-        var faster = await service.ReadPayoffPlanAsync(helper.demoUser.Id, id, 600M);
-        var never = await service.ReadPayoffPlanAsync(helper.demoUser.Id, id, 10M);
+        var slower = await service.ReadForecastAsync(helper.demoUser.Id, id, 200M);
+        var faster = await service.ReadForecastAsync(helper.demoUser.Id, id, 600M);
+        var never = await service.ReadForecastAsync(helper.demoUser.Id, id, 10M);
 
         faster!.Months.Should().BeLessThan(slower!.Months);
-        never!.Status.Should().Be(GoalPayoffPlanStatus.NeverPaidOff);
-        never.PayoffDate.Should().BeNull();
+        never!.Status.Should().Be(GoalForecastStatus.NeverReached);
+        never.CompletionDate.Should().BeNull();
         never.Debts.Select(d => d.AccountID).Should().Equal(accounts[0].ID, accounts[1].ID);
         helper.UserDataContext.Goals.Single().MonthlyContribution.Should().Be(300M);
     }
@@ -98,9 +98,9 @@ public class GoalPayoffStrategyTests
             CreateRequest(accounts, GoalPayoffStrategy.Snowball, monthly: 300M)
         );
 
-        var plan = (await service.ReadGoalsAsync(helper.demoUser.Id)).Single().PayoffPlan!;
+        var plan = (await service.ReadGoalsAsync(helper.demoUser.Id)).Single().Forecast!;
 
-        plan.UsualMonthlyPayment.Should().Be(200M);
+        plan.UsualMonthlyContribution.Should().Be(200M);
         plan.IsRough.Should().BeFalse();
     }
 
@@ -116,9 +116,9 @@ public class GoalPayoffStrategyTests
         var goal = (await service.ReadGoalsAsync(helper.demoUser.Id)).Single();
 
         goal.PayoffStrategy.Should().BeNull();
-        goal.PayoffPlan!.Status.Should().Be(GoalPayoffPlanStatus.PaidOff);
-        goal.PayoffPlan.IsRough.Should().BeFalse();
-        goal.PayoffPlan.OtherStrategyTotalInterest.Should().BeNull();
+        goal.Forecast!.Status.Should().Be(GoalForecastStatus.Reached);
+        goal.Forecast.IsRough.Should().BeFalse();
+        goal.Forecast.OtherStrategyTotalInterest.Should().BeNull();
     }
 
     [Fact]
@@ -135,7 +135,7 @@ public class GoalPayoffStrategyTests
         var goal = (await service.ReadGoalsAsync(helper.demoUser.Id)).Single();
 
         goal.PayoffStrategy.Should().Be(GoalPayoffStrategy.Snowball);
-        goal.PayoffPlan.Should().BeNull();
+        goal.Forecast.Should().BeNull();
     }
 
     [Theory]
@@ -184,6 +184,100 @@ public class GoalPayoffStrategyTests
         );
         helper.UserDataContext.Goals.Single().PayoffStrategy.Should().BeNull();
     }
+
+    [Fact]
+    public async Task ReadGoalsAsync_WithSeveralDebtsAndNoStrategy_ShouldForecastThemAsOne()
+    {
+        var (helper, service, accounts) = Arrange(-1200M, -2400M);
+        accounts[0].InterestRate = 0.3M;
+        accounts[1].InterestRate = 0M;
+        helper.UserDataContext.SaveChanges();
+        await service.CreateGoalAsync(
+            helper.demoUser.Id,
+            CreateRequest(accounts, null, monthly: 600M)
+        );
+
+        var forecast = (await service.ReadGoalsAsync(helper.demoUser.Id)).Single().Forecast!;
+
+        // 3600 owed at an average of 10%.
+        forecast.Status.Should().Be(GoalForecastStatus.Reached);
+        forecast.Balances[1].Balance.Should().Be(3030M);
+        forecast.IsRough.Should().BeFalse();
+        forecast.OtherStrategyTotalInterest.Should().BeNull();
+        forecast.Debts.Should().HaveCount(2).And.OnlyContain(d => d.PayoffDate == null);
+    }
+
+    [Fact]
+    public async Task ReadGoalsAsync_WithSavingsGoal_ShouldForecastContributionsAndInterest()
+    {
+        var (helper, service, accounts) = Arrange(1000M);
+        accounts[0].InterestRate = 0.12M;
+        helper.UserDataContext.SaveChanges();
+        await service.CreateGoalAsync(
+            helper.demoUser.Id,
+            CreateSavingsRequest(accounts, 2000M, monthly: 1000M)
+        );
+
+        var goal = (await service.ReadGoalsAsync(helper.demoUser.Id)).Single();
+
+        var forecast = goal.Forecast!;
+        forecast.Status.Should().Be(GoalForecastStatus.Reached);
+        forecast.Balances.Select(b => b.Balance).Should().Equal(1000M, 2010M, 3030.10M);
+        forecast.TotalInterest.Should().Be(30.10M);
+        forecast.CompletionDate.Should().Be(new DateOnly(2027, 2, 1));
+        forecast.Debts.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ReadGoalsAsync_WithSavingsTargetDate_ShouldSolveForMonthlyContribution()
+    {
+        var (helper, service, accounts) = Arrange(1000M);
+        accounts[0].InterestRate = 0M;
+        helper.UserDataContext.SaveChanges();
+        await service.CreateGoalAsync(
+            helper.demoUser.Id,
+            CreateSavingsRequest(accounts, 1200M, completeDate: _today.AddMonths(12))
+        );
+
+        var forecast = (await service.ReadGoalsAsync(helper.demoUser.Id)).Single().Forecast!;
+
+        forecast.MonthlyContribution.Should().Be(100M);
+        forecast.CompletionDate.Should().Be(new DateOnly(2027, 12, 1));
+    }
+
+    [Fact]
+    public async Task ReadForecastAsync_WithSavingsAndNothingAdded_ShouldNeverReachTheTarget()
+    {
+        var (helper, service, accounts) = Arrange(1000M);
+        accounts[0].InterestRate = 0M;
+        helper.UserDataContext.SaveChanges();
+        await service.CreateGoalAsync(
+            helper.demoUser.Id,
+            CreateSavingsRequest(accounts, 1200M, monthly: 100M)
+        );
+        var id = helper.UserDataContext.Goals.Single().ID;
+
+        var forecast = await service.ReadForecastAsync(helper.demoUser.Id, id, 0M);
+
+        forecast!.Status.Should().Be(GoalForecastStatus.NeverReached);
+        forecast.CompletionDate.Should().BeNull();
+        forecast.Balances.Should().BeEmpty();
+    }
+
+    private static GoalCreateRequest CreateSavingsRequest(
+        IReadOnlyList<Account> accounts,
+        decimal amount,
+        decimal? monthly = null,
+        DateOnly? completeDate = null
+    ) =>
+        new()
+        {
+            Name = "Savings",
+            Amount = amount,
+            AccountIds = [.. accounts.Select(a => a.ID)],
+            MonthlyContribution = monthly,
+            CompleteDate = completeDate,
+        };
 
     private static GoalCreateRequest CreateRequest(
         IReadOnlyList<Account> accounts,

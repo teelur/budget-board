@@ -62,17 +62,17 @@ public interface IGoalResponse
     IEnumerable<IAccountResponse> Accounts { get; }
     Guid UserID { get; }
     string? PayoffStrategy { get; }
-    GoalPayoffPlanResponse? PayoffPlan { get; }
+    GoalForecastResponse? Forecast { get; }
 }
 
-public static class GoalPayoffPlanStatus
+public static class GoalForecastStatus
 {
-    public const string PaidOff = "paid_off";
-    public const string NeverPaidOff = "never_paid_off";
+    public const string Reached = "reached";
+    public const string NeverReached = "never_reached";
 }
 
 /// <summary>
-/// One debt in a payoff plan.
+/// One debt in a payoff forecast.
 /// </summary>
 public record GoalPayoffDebtResponse(
     Guid AccountID,
@@ -83,24 +83,25 @@ public record GoalPayoffDebtResponse(
     DateOnly? PayoffDate
 );
 
-public record GoalPayoffBalanceResponse(DateOnly Date, decimal Balance);
+public record GoalForecastBalanceResponse(DateOnly Date, decimal Balance);
 
-/// <param name="UsualMonthlyPayment">What has typically been paid on these debts.</param>
+/// <param name="UsualMonthlyContribution">What has typically been paid or saved each month.</param>
 /// <param name="IsRough">True if the split between debts is not yet based on history.</param>
 /// <param name="OtherStrategyTotalInterest">Interest paid if the other strategy were used.</param>
-/// <param name="Debts">Debts in the order they are targeted.</param>
-/// <param name="Balances">Total owed at the end of each month, starting with today.</param>
-public record GoalPayoffPlanResponse(
+/// <param name="TotalInterest">Interest paid on debts, or earned on savings.</param>
+/// <param name="Debts">Debts in the order they are targeted; empty for savings.</param>
+/// <param name="Balances">Total owed or saved at the end of each month, starting with today.</param>
+public record GoalForecastResponse(
     string Status,
-    decimal MonthlyPayment,
-    decimal? UsualMonthlyPayment,
+    decimal MonthlyContribution,
+    decimal? UsualMonthlyContribution,
     bool IsRough,
-    DateOnly? PayoffDate,
+    DateOnly? CompletionDate,
     int Months,
     decimal TotalInterest,
     decimal? OtherStrategyTotalInterest,
     IReadOnlyList<GoalPayoffDebtResponse> Debts,
-    IReadOnlyList<GoalPayoffBalanceResponse> Balances
+    IReadOnlyList<GoalForecastBalanceResponse> Balances
 );
 
 public class GoalResponse : IGoalResponse
@@ -120,7 +121,7 @@ public class GoalResponse : IGoalResponse
     public IEnumerable<IAccountResponse> Accounts { get; set; } = [];
     public Guid UserID { get; set; } = Guid.NewGuid();
     public string? PayoffStrategy { get; set; } = null;
-    public GoalPayoffPlanResponse? PayoffPlan { get; set; } = null;
+    public GoalForecastResponse? Forecast { get; set; } = null;
 
     public GoalResponse(Goal goal, DateOnly asOfDate)
     {

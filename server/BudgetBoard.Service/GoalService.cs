@@ -105,24 +105,24 @@ public class GoalService(
         var goals = userData.Goals.ToList();
         foreach (var goal in goals)
         {
-            var payoffPlan = GoalPayoffPlanner.Plan(goal, today);
+            var forecast = GoalForecastPlanner.Plan(goal, today);
             // A chosen strategy simulates each debt, so it replaces the estimates.
-            var strategyPlan = goal.PayoffStrategy == null ? null : payoffPlan;
+            var strategyPlan = goal.PayoffStrategy == null ? null : forecast;
 
             goalsResponse.Add(
                 new GoalResponse(goal, today)
                 {
-                    PayoffPlan = payoffPlan,
+                    Forecast = forecast,
                     CompleteDate =
                         strategyPlan == null
                             ? EstimateGoalCompleteDate(goal, today)
                             : goal.CompleteDate
-                                ?? strategyPlan.PayoffDate
+                                ?? strategyPlan.CompletionDate
                                 ?? DateOnly.FromDateTime(DateTime.UnixEpoch),
                     // Have to manually set this, since we override the CompleteDate in the constructor.
                     IsCompleteDateEditable = goal.CompleteDate != null,
                     MonthlyContribution =
-                        strategyPlan?.MonthlyPayment
+                        strategyPlan?.MonthlyContribution
                         ?? EstimateGoalMonthlyContribution(goal, today),
                     // Have to manually set this, since we override the MonthlyContribution in the constructor.
                     IsMonthlyContributionEditable = goal.MonthlyContribution != null,
@@ -140,16 +140,16 @@ public class GoalService(
     }
 
     /// <inheritdoc />
-    public async Task<GoalPayoffPlanResponse?> ReadPayoffPlanAsync(
+    public async Task<GoalForecastResponse?> ReadForecastAsync(
         Guid userGuid,
         Guid goalID,
-        decimal monthlyPayment
+        decimal monthlyContribution
     )
     {
         var userData = await GetCurrentUserAsync(userGuid);
         var goal = GetGoalById(userData, goalID);
 
-        return GoalPayoffPlanner.Plan(goal, nowProvider.Today, Math.Max(monthlyPayment, 0));
+        return GoalForecastPlanner.Plan(goal, nowProvider.Today, Math.Max(monthlyContribution, 0));
     }
 
     /// <inheritdoc />
