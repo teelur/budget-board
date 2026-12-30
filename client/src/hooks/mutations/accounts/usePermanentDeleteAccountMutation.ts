@@ -4,6 +4,7 @@ import { AxiosError } from "axios";
 import {
   accountsQueryKey,
   balancesQueryKey,
+  goalsQueryKey,
   institutionsQueryKey,
   transactionsQueryKey,
   translateAxiosError,
@@ -26,6 +27,7 @@ export const usePermanentDeleteAccountMutation = () => {
       await queryClient.invalidateQueries({ queryKey: [accountsQueryKey] });
       await queryClient.invalidateQueries({ queryKey: [transactionsQueryKey] });
       await queryClient.invalidateQueries({ queryKey: [balancesQueryKey] });
+      await queryClient.invalidateQueries({ queryKey: [goalsQueryKey] });
     },
     onError: (error: AxiosError) => {
       showNotification({

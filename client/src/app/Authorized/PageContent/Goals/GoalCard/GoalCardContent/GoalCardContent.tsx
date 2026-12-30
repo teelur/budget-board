@@ -12,7 +12,11 @@ import React from "react";
 import { useUserSettings } from "~/providers/UserSettingsProvider/UserSettingsProvider";
 import { sumAccountsTotalBalance } from "~/helpers/accounts";
 import { SignDisplay } from "~/helpers/currency";
-import { getGoalProjection, getGoalTargetAmount } from "~/helpers/goals";
+import {
+  getGoalCurrentAmount,
+  getGoalProjection,
+  getGoalTargetAmount,
+} from "~/helpers/goals";
 import { IGoalResponse } from "~/models/goal";
 import { PencilIcon } from "lucide-react";
 import { useSensitiveAmountFormatter } from "~/hooks/useSensitiveAmountFormatter";
@@ -41,10 +45,15 @@ const GoalCardContent = (props: GoalCardContentProps): React.ReactNode => {
     <Group style={{ containerType: "inline-size" }} wrap="nowrap">
       <Stack w="100%" gap="0.1rem">
         <Flex className={classes.header}>
-          <Group align="center" gap={10} wrap="nowrap">
+          <Group align="center" gap={10}>
             <BodyText tone="primary" size="lg" fw={500}>
               {props.goal.name}
             </BodyText>
+            {props.goal.category && (
+              <Badge variant="light" color="secondary" size="xs" maw="100%">
+                {t("goal_category_badge", { category: props.goal.category })}
+              </Badge>
+            )}
             {!!props.goal.interestRate && (
               <Badge variant="light" color="primary" size="xs">
                 {t("interest_rate_apr", {
@@ -74,10 +83,10 @@ const GoalCardContent = (props: GoalCardContentProps): React.ReactNode => {
               i18nKey="x_of_y"
               components={[
                 <AmountText
-                  amount={
-                    sumAccountsTotalBalance(props.goal.accounts) -
-                    props.goal.initialAmount
-                  }
+                  amount={getGoalCurrentAmount(
+                    props.goal,
+                    sumAccountsTotalBalance(props.goal.accounts),
+                  )}
                   disableStatusColor
                   size="lg"
                   isSensitive={isPrivacyModeEnabled}

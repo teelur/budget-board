@@ -4,6 +4,8 @@ import { AxiosError } from "axios";
 import {
   automaticRulesQueryKey,
   budgetsQueryKey,
+  goalsQueryKey,
+  invalidateRecurringQueries,
   transactionCategoriesQueryKey,
   transactionsQueryKey,
   translateAxiosError,
@@ -35,6 +37,8 @@ export const useUpdateTransactionCategoryMutation = () => {
       await queryClient.invalidateQueries({
         queryKey: [automaticRulesQueryKey],
       });
+      await queryClient.invalidateQueries({ queryKey: [goalsQueryKey] });
+      await invalidateRecurringQueries(queryClient);
     },
     onError: (error: AxiosError) =>
       showNotification({
