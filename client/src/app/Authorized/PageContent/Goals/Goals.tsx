@@ -3,12 +3,12 @@ import { BodyText, Skeleton } from "@teelur/budget-board-ui";
 import { useDidUpdate, useDisclosure } from "@mantine/hooks";
 import { IGoalResponse } from "~/models/goal";
 import { AxiosError } from "axios";
+import { useNavigate } from "react-router";
 import React from "react";
 import GoalCard from "./GoalCard/GoalCard";
 import GoalsHeader from "./GoalsHeader/GoalsHeader";
 import { NotificationType, showNotification } from "~/helpers/notifications";
 import { translateAxiosError } from "~/helpers/requests";
-import GoalDetails from "./GoalDetails/GoalDetails";
 import { useTranslation } from "react-i18next";
 import { InfoIcon } from "lucide-react";
 import { useGoalsQuery } from "~/hooks/queries/useGoalsQuery";
@@ -21,18 +21,13 @@ export enum GoalCategory {
 
 const Goals = (): React.ReactNode => {
   const [includeInterest, { toggle: toggleIncludeInterest }] = useDisclosure();
-  const [isDetailsOpen, { open: openDetails, close: closeDetails }] =
-    useDisclosure();
   const [goalCategory, setGoalCategory] = React.useState<string>(
     GoalCategory.InProgress,
   );
 
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const goalsQuery = useGoalsQuery({ includeInterest });
-
-  const [selectedGoal, setSelectedGoal] = React.useState<IGoalResponse | null>(
-    null,
-  );
 
   React.useEffect(() => {
     if (goalsQuery.isError) {
@@ -56,11 +51,6 @@ const Goals = (): React.ReactNode => {
     () => (goalsQuery.data ?? []).filter((goal) => goal.completed != null),
     [goalsQuery.data],
   );
-
-  const openGoalDetails = (goal: IGoalResponse) => {
-    setSelectedGoal(goal);
-    openDetails();
-  };
 
   const getContent = () => {
     if (goalsQuery.isPending) {
@@ -98,7 +88,9 @@ const Goals = (): React.ReactNode => {
               key={goal.id}
               goal={goal}
               includeInterest={includeInterest}
-              openGoalDetails={openGoalDetails}
+              onOpen={() =>
+                navigate(`/goals/${goal.id}`, { state: { includeInterest } })
+              }
             />
           ))}
         </Stack>
@@ -109,11 +101,6 @@ const Goals = (): React.ReactNode => {
 
   return (
     <Stack w="100%" maw={1400} gap="0.75rem">
-      <GoalDetails
-        goal={selectedGoal}
-        isOpen={isDetailsOpen}
-        doClose={closeDetails}
-      />
       <GoalsHeader
         includeInterest={includeInterest}
         toggleIncludeInterest={toggleIncludeInterest}

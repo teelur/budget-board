@@ -55,6 +55,7 @@ const BudgetsSettings = lazy(
   () => import("./Budgets/BudgetsSettings/BudgetsSettings"),
 );
 const Goals = lazy(() => import("./Goals/Goals"));
+const GoalMetrics = lazy(() => import("./Goals/GoalMetrics/GoalMetrics"));
 const Trends = lazy(() => import("./Trends/Trends"));
 const TrendsTransactions = lazy(
   () => import("./Trends/TransactionTrendsTab/TransactionTrendsTab"),
@@ -177,7 +178,10 @@ const PageContent = (): React.ReactNode => {
               <Route index element={<Budgets />} />
               <Route path="settings" element={<BudgetsSettings />} />
             </Route>
-            <Route path="/goals" element={<Goals />} />
+            <Route path="/goals">
+              <Route index element={<Goals />} />
+              <Route path=":goalId" element={<GoalMetrics />} />
+            </Route>
             <Route path="/trends" element={<Trends />}>
               <Route
                 index

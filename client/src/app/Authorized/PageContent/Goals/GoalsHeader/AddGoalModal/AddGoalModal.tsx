@@ -10,7 +10,7 @@ import ConfigureGoal, {
 } from "./ConfigureGoal/ConfigureGoal";
 import SetTarget from "./SetTarget/SetTarget";
 import { useLocale } from "~/providers/LocaleProvider/LocaleProvider";
-import { IGoalCreateRequest } from "~/models/goal";
+import { GoalType, IGoalCreateRequest, PayoffStrategy } from "~/models/goal";
 import { useCreateGoalMutation } from "~/hooks/mutations/goals/useCreateGoalMutation";
 
 const AddGoalModal = (): React.ReactNode => {
@@ -48,6 +48,7 @@ const AddGoalModal = (): React.ReactNode => {
   const createGoal = (
     completeDate: Date | null,
     monthlyContribution: number,
+    payoffStrategy: PayoffStrategy | null,
   ) => {
     const parsedCompleteDate = dayjs(completeDate);
     const newGoal: IGoalCreateRequest = {
@@ -60,6 +61,7 @@ const AddGoalModal = (): React.ReactNode => {
       monthlyContribution:
         monthlyContribution === 0 ? null : monthlyContribution,
       accountIds: goalConfiguration.accounts,
+      payoffStrategy,
     };
 
     createGoalMutation.mutate(newGoal, {
@@ -97,6 +99,10 @@ const AddGoalModal = (): React.ReactNode => {
           </Stepper.Step>
           <Stepper.Step label={t("step_3")} description={t("set_target")}>
             <SetTarget
+              showPayoffStrategy={
+                selectedGoalType === GoalType.PayGoal &&
+                goalConfiguration.accounts.length > 1
+              }
               goBackToPreviousDialog={() => setActiveStep(1)}
               createGoal={createGoal}
               isCreatingGoal={createGoalMutation.isPending}

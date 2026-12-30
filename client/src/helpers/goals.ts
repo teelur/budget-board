@@ -14,7 +14,7 @@ import { ITransaction } from "~/models/transaction";
  */
 export const getGoalTargetAmount = (
   amount: number,
-  initialAmount: number
+  initialAmount: number,
 ): number => {
   if (initialAmount < 0) {
     return Math.abs(initialAmount);
@@ -34,8 +34,34 @@ export const getGoalTargetAmount = (
  */
 export const sumTransactionsForGoalForMonth = (
   goal: IGoalResponse,
-  transactionsForMonth: ITransaction[]
+  transactionsForMonth: ITransaction[],
 ): number =>
   transactionsForMonth
     .filter((t) => goal.accounts.some((a) => a.id === t.accountID))
     .reduce((n, { amount }) => n + amount, 0);
+
+/**
+ * Gets the completion date and monthly payment to show for a goal.
+ *
+ * A payoff forecast includes interest, so it is preferred over the goal's own
+ * estimates. Values the user set themselves are always kept.
+ *
+ * @param {IGoalResponse} goal - The goal to show.
+ * @returns The date, which is null if the debt is never paid off, and the payment.
+ */
+export const getGoalProjection = (
+  goal: IGoalResponse,
+): { completeDate: Date | string | null; monthlyPayment: number } => {
+  const plan = goal.payoffPlan;
+
+  return {
+    completeDate:
+      goal.isCompleteDateEditable || !plan
+        ? goal.completeDate
+        : plan.payoffDate,
+    monthlyPayment:
+      goal.isMonthlyContributionEditable || !plan
+        ? goal.monthlyContribution
+        : plan.monthlyPayment,
+  };
+};

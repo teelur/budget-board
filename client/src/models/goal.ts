@@ -7,6 +7,7 @@ export interface IGoalCreateRequest {
   applyExistingBalanceTowardsGoal: boolean;
   monthlyContribution: number | null;
   accountIds: string[];
+  payoffStrategy?: PayoffStrategy | null;
 }
 
 export interface IGoalUpdateRequest {
@@ -15,6 +16,7 @@ export interface IGoalUpdateRequest {
   completeDate?: string | null;
   amount?: number;
   monthlyContribution?: number | null;
+  payoffStrategy?: PayoffStrategy | null;
 }
 
 export interface IGoalResponse {
@@ -32,6 +34,45 @@ export interface IGoalResponse {
   percentComplete: number;
   accounts: IAccountResponse[];
   userID: string;
+  payoffStrategy: PayoffStrategy | null;
+  payoffPlan: IGoalPayoffPlanResponse | null;
+}
+
+export enum PayoffStrategy {
+  Snowball = "snowball",
+  Avalanche = "avalanche",
+}
+
+export enum PayoffPlanStatus {
+  PaidOff = "paid_off",
+  NeverPaidOff = "never_paid_off",
+}
+
+export interface IGoalPayoffDebtResponse {
+  accountID: string;
+  name: string;
+  balance: number;
+  interestRate: number;
+  usualPayment: number | null;
+  payoffDate: string | null;
+}
+
+export interface IGoalPayoffBalanceResponse {
+  date: string;
+  balance: number;
+}
+
+export interface IGoalPayoffPlanResponse {
+  status: PayoffPlanStatus;
+  monthlyPayment: number;
+  usualMonthlyPayment: number | null;
+  isRough: boolean;
+  months: number;
+  payoffDate: string | null;
+  totalInterest: number;
+  otherStrategyTotalInterest: number | null;
+  debts: IGoalPayoffDebtResponse[];
+  balances: IGoalPayoffBalanceResponse[];
 }
 
 export enum GoalType {
