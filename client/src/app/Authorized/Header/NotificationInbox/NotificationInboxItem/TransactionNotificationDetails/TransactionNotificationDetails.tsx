@@ -25,7 +25,8 @@ const TransactionNotificationDetails = ({
           <Card
             component="li"
             surface="sunken"
-            padding="0.3rem 0.4rem"
+            py="0.25rem"
+            px="0.5rem"
             key={`${item.date}-${item.merchant}-${item.amount}-${index}`}
           >
             <Group gap="0.75rem" wrap="nowrap">

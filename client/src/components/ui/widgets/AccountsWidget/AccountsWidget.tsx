@@ -1,5 +1,5 @@
-import { Flex, Group } from "@mantine/core";
-import { Card, HeadingText, Skeleton } from "@teelur/budget-board-ui";
+import { Flex } from "@mantine/core";
+import { Card, Skeleton, CardHeader } from "@teelur/budget-board-ui";
 import React from "react";
 import { IInstitution } from "~/models/institution";
 import InstitutionItem from "./InstitutionItem/InstitutionItem";
@@ -91,14 +91,7 @@ const AccountsWidget = ({
         flexDirection: "column",
       }}
     >
-      <Card.Section>
-        <Group gap="0.25rem">
-          <LandmarkIcon size="1.5rem" color="var(--bbui-color-primary)" />
-          <HeadingText tone="heading" level={4}>
-            {t("accounts")}
-          </HeadingText>
-        </Group>
-      </Card.Section>
+      <CardHeader icon={<LandmarkIcon />} title={t("accounts")} />
       <Flex
         w="100%"
         p={0}

@@ -11,7 +11,7 @@ interface ValueItemProps {
 const ValueItem = (props: ValueItemProps) => {
   const [isSelected, { open, close }] = useDisclosure(false);
   return (
-    <Card surface="elevated" p="0.25rem">
+    <Card surface="elevated" py="0.25rem" px="0.5rem">
       {isSelected ? (
         <EditableValueItemContent value={props.value} doUnSelect={close} />
       ) : (

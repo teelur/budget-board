@@ -119,7 +119,8 @@ const UnbudgetedCard = (props: UnbudgetedCardProps): React.ReactNode => {
             props.openDetails(props.categoryTree.value, props.selectedDate);
           }
         }}
-        p="0.25rem"
+        py="0.25rem"
+        px="0.5rem"
         hoverable
       >
         <LoadingOverlay visible={createBudgetMutation.isPending} />

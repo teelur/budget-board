@@ -1,0 +1,16 @@
+/* Transactions are rows of the widget card, not cards of their own. */
+.list .row:global(.mantine-Card-root) {
+  border-width: 0 0 1px;
+  border-radius: 0;
+}
+
+.list > :last-child .row:global(.mantine-Card-root) {
+  border-bottom-width: 0;
+}
+
+.list
+  .row:global(.mantine-Card-root):not(:hover):not(
+    [data-budget-board-selected="true"]
+  ) {
+  background-color: transparent;
+}

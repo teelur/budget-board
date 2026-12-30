@@ -30,10 +30,10 @@ const AccountItem = (props: AccountItemProps): React.ReactNode => {
       onClick={props.onClick}
     >
       <Stack h="100%" gap={0}>
-        <BodyText tone="primary" fw={500} className={classes.title}>
+        <BodyText tone="primary" className={classes.title}>
           {props.account.name}
         </BodyText>
-        <BodyText tone="secondary" className={classes.timestamp}>
+        <BodyText tone="secondary" size="xs" className={classes.timestamp}>
           {t("last_updated", {
             date: dayjs(props.account.balanceDate).isValid()
               ? dayjs(props.account.balanceDate).format(`${dateFormat}`)

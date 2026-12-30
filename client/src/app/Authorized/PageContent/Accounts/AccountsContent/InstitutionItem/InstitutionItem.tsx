@@ -112,7 +112,7 @@ const InstitutionItem = (props: IInstitutionItemProps) => {
     }
 
     return (
-      <Card.Section p="0.125rem" hoverable key={account.id}>
+      <Card.Section py="0.125rem" px={0} hoverable key={account.id}>
         <AccountItem
           account={account}
           isSortable={props.isSortable}
@@ -141,7 +141,7 @@ const InstitutionItem = (props: IInstitutionItemProps) => {
       )}
       <Card p={0} w="100%">
         <LoadingOverlay visible={orderAccountsMutation.isPending} />
-        <Card.Section px="0.5rem" py="0.25rem" separatorThickness="thick">
+        <Card.Section px="0.5rem" py="0.25rem">
           {isEditable ? (
             <EditableInstitutionItemContent
               institution={props.institution}

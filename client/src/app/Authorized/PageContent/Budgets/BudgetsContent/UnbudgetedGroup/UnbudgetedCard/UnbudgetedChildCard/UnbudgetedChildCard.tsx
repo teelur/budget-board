@@ -48,7 +48,8 @@ const UnbudgetedChildCard = (
       <CornerDownRightIcon size={20} />
       <Card
         surface="elevated"
-        p="0.25rem"
+        py="0.25rem"
+        px="0.5rem"
         w="100%"
         onClick={() => {
           if (props.selectedDate) {

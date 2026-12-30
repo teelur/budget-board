@@ -80,7 +80,7 @@ const AccountItemContent = (props: IAccountItemContentProps) => {
     <Stack gap={0} flex="1 1 auto">
       <Group justify="space-between" align="center">
         <Group gap="0.5rem" align="center">
-          <BodyText tone="primary" size="md" fw={500}>
+          <BodyText tone="primary" size="md">
             {props.account.name && props.account.name.length > 0
               ? props.account.name
               : t("no_name")}
@@ -133,7 +133,7 @@ const AccountItemContent = (props: IAccountItemContentProps) => {
       </Group>
       <Group justify="space-between" align="center">
         {getAccountTypeDisplay()}
-        <BodyText tone="secondary" size="sm">
+        <BodyText tone="secondary" size="xs">
           {t("last_updated", {
             date: dayjs(props.account.balanceDate).isValid()
               ? dayjs(props.account.balanceDate).format(`${dateFormat}`)

@@ -23,7 +23,7 @@ const InstitutionItemContent = (
   return (
     <Group justify="space-between" align="center">
       <Group gap="0.5rem">
-        <HeadingText tone="heading" level={4}>
+        <HeadingText tone="heading" level={4} fz="0.9375rem" fw={600}>
           {props.institution.name}
         </HeadingText>
         <ActionIcon

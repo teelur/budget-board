@@ -1,5 +1,4 @@
-import { Group } from "@mantine/core";
-import { BodyText, Card, HeadingText, Skeleton } from "@teelur/budget-board-ui";
+import { BodyText, Card, Skeleton, CardHeader } from "@teelur/budget-board-ui";
 import { GitBranchIcon } from "lucide-react";
 import React from "react";
 import { useTranslation } from "react-i18next";
@@ -65,21 +64,11 @@ const FlowsWidget = ({
   return (
     <>
       <Card w="100%" h="100%">
-        <Card.Section>
-          <Group gap="0.5rem" align="center" wrap="wrap">
-            <Group gap="0.5rem" align="center">
-              <GitBranchIcon
-                size="1.25rem"
-                color="var(--bbui-color-primary)"
-                aria-hidden="true"
-              />
-              <HeadingText level={4}>{t("flows")}</HeadingText>
-            </Group>
-            <BodyText tone="secondary" size="xs">
-              {t("flows_widget_month_range", { range: monthRange })}
-            </BodyText>
-          </Group>
-        </Card.Section>
+        <CardHeader icon={<GitBranchIcon />} title={t("flows")}>
+          <BodyText tone="secondary" size="xs">
+            {t("flows_widget_month_range", { range: monthRange })}
+          </BodyText>
+        </CardHeader>
         <Card.Section>
           {isPending ? (
             <Skeleton height="100%" />
