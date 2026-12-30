@@ -7,36 +7,40 @@ import { useSensitiveAmountFormatter } from "~/hooks/useSensitiveAmountFormatter
 import { useLocale } from "~/providers/LocaleProvider/LocaleProvider";
 import { useUserSettings } from "~/providers/UserSettingsProvider/UserSettingsProvider";
 
-const paymentStep = 25;
+const contributionStep = 25;
 
-interface PayoffPaymentControlProps {
-  payment: number;
-  savedPayment: number;
-  usualPayment: number | null;
+interface ForecastContributionControlProps {
+  isDebt: boolean;
+  contribution: number;
+  savedContribution: number;
+  usualContribution: number | null;
   isChanged: boolean;
   isSaving: boolean;
-  onChange: (payment: number | null) => void;
+  onChange: (contribution: number | null) => void;
   onSave: () => void;
   onReset: () => void;
 }
 
-const PayoffPaymentControl = (
-  props: PayoffPaymentControlProps,
+const ForecastContributionControl = (
+  props: ForecastContributionControlProps,
 ): React.ReactNode => {
   const { t } = useTranslation();
   const { thousandsSeparator, decimalSeparator } = useLocale();
   const { preferredCurrency, decimalPlaces } = useUserSettings();
   const formatAmount = useSensitiveAmountFormatter();
 
-  // Room to try paying a lot more, without the range moving while dragging.
+  const label = props.isDebt ? t("monthly_payment") : t("monthly_contribution");
+
+  // Room to try putting in a lot more, without the range moving while dragging.
   const sliderMax = Math.max(
     500,
     Math.ceil(
-      Math.max(props.savedPayment, props.usualPayment ?? 0) / paymentStep,
+      Math.max(props.savedContribution, props.usualContribution ?? 0) /
+        contributionStep,
     ) *
-      paymentStep *
+      contributionStep *
       3,
-    props.payment,
+    props.contribution,
   );
 
   return (
@@ -45,15 +49,15 @@ const PayoffPaymentControl = (
         <NumberInput
           size="xs"
           maw={160}
-          label={t("monthly_payment")}
+          label={label}
           min={0}
-          step={paymentStep}
+          step={contributionStep}
           allowNegative={false}
           prefix={getCurrencySymbol(preferredCurrency)}
           thousandSeparator={thousandsSeparator}
           decimalSeparator={decimalSeparator}
           decimalScale={decimalPlaces}
-          value={props.payment}
+          value={props.contribution}
           onChange={(value) =>
             props.onChange(value === "" ? null : Number(value))
           }
@@ -65,10 +69,12 @@ const PayoffPaymentControl = (
               color="primary"
               size="xs"
               loading={props.isSaving}
-              disabled={props.payment <= 0}
+              disabled={props.contribution <= 0}
               onClick={props.onSave}
             >
-              {t("save_as_goal_payment")}
+              {props.isDebt
+                ? t("save_as_goal_payment")
+                : t("save_as_goal_contribution")}
             </Button>
             <Button
               variant="filled"
@@ -82,30 +88,35 @@ const PayoffPaymentControl = (
         )}
       </Group>
       <Slider
-        ariaLabel={t("monthly_payment")}
+        ariaLabel={label}
         min={0}
         max={sliderMax}
-        step={paymentStep}
-        value={props.payment}
+        step={contributionStep}
+        value={props.contribution}
         onChange={props.onChange}
         formatValue={(value) =>
           formatAmount(value, SignDisplay.Auto, undefined, 0)
         }
       />
-      {props.usualPayment !== null && (
+      {props.usualContribution !== null && (
         <BodyText tone="secondary" size="sm">
-          {t("payoff_usual_payment", {
-            amount: formatAmount(
-              props.usualPayment,
-              SignDisplay.Auto,
-              undefined,
-              0,
-            ),
-          })}
+          {t(
+            props.isDebt
+              ? "payoff_usual_payment"
+              : "savings_usual_contribution",
+            {
+              amount: formatAmount(
+                props.usualContribution,
+                SignDisplay.Auto,
+                undefined,
+                0,
+              ),
+            },
+          )}
         </BodyText>
       )}
     </Stack>
   );
 };
 
-export default PayoffPaymentControl;
+export default ForecastContributionControl;

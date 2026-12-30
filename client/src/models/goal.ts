@@ -35,7 +35,7 @@ export interface IGoalResponse {
   accounts: IAccountResponse[];
   userID: string;
   payoffStrategy: PayoffStrategy | null;
-  payoffPlan: IGoalPayoffPlanResponse | null;
+  forecast: IGoalForecastResponse | null;
 }
 
 export enum PayoffStrategy {
@@ -43,9 +43,9 @@ export enum PayoffStrategy {
   Avalanche = "avalanche",
 }
 
-export enum PayoffPlanStatus {
-  PaidOff = "paid_off",
-  NeverPaidOff = "never_paid_off",
+export enum ForecastStatus {
+  Reached = "reached",
+  NeverReached = "never_reached",
 }
 
 export interface IGoalPayoffDebtResponse {
@@ -57,22 +57,22 @@ export interface IGoalPayoffDebtResponse {
   payoffDate: string | null;
 }
 
-export interface IGoalPayoffBalanceResponse {
+export interface IGoalForecastBalanceResponse {
   date: string;
   balance: number;
 }
 
-export interface IGoalPayoffPlanResponse {
-  status: PayoffPlanStatus;
-  monthlyPayment: number;
-  usualMonthlyPayment: number | null;
+export interface IGoalForecastResponse {
+  status: ForecastStatus;
+  monthlyContribution: number;
+  usualMonthlyContribution: number | null;
   isRough: boolean;
   months: number;
-  payoffDate: string | null;
+  completionDate: string | null;
   totalInterest: number;
   otherStrategyTotalInterest: number | null;
   debts: IGoalPayoffDebtResponse[];
-  balances: IGoalPayoffBalanceResponse[];
+  balances: IGoalForecastBalanceResponse[];
 }
 
 export enum GoalType {

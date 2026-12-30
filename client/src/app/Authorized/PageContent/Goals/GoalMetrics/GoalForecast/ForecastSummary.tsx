@@ -5,19 +5,20 @@ import { useTranslation } from "react-i18next";
 import { SignDisplay } from "~/helpers/currency";
 import { useSensitiveAmountFormatter } from "~/hooks/useSensitiveAmountFormatter";
 import {
-  IGoalPayoffPlanResponse,
-  PayoffPlanStatus,
+  ForecastStatus,
+  IGoalForecastResponse,
   PayoffStrategy,
 } from "~/models/goal";
 import { useLocale } from "~/providers/LocaleProvider/LocaleProvider";
 
-interface PayoffSummaryProps {
-  plan: IGoalPayoffPlanResponse;
-  savedPlan: IGoalPayoffPlanResponse;
+interface ForecastSummaryProps {
+  isDebt: boolean;
+  forecast: IGoalForecastResponse;
+  savedForecast: IGoalForecastResponse;
   strategy: PayoffStrategy | null;
 }
 
-const PayoffSummary = (props: PayoffSummaryProps): React.ReactNode => {
+const ForecastSummary = (props: ForecastSummaryProps): React.ReactNode => {
   const { t } = useTranslation();
   const { dayjs } = useLocale();
   const formatAmount = useSensitiveAmountFormatter();
@@ -25,19 +26,19 @@ const PayoffSummary = (props: PayoffSummaryProps): React.ReactNode => {
   const format = (amount: number): string =>
     formatAmount(amount, SignDisplay.Auto, undefined, 0);
 
-  const isPaidOff = props.plan.status === PayoffPlanStatus.PaidOff;
-  // Differences only mean something between two plans that both finish.
+  const isReached = props.forecast.status === ForecastStatus.Reached;
+  // Differences only mean something between two forecasts that both finish.
   const isComparable =
-    isPaidOff &&
-    props.plan !== props.savedPlan &&
-    props.savedPlan.status === PayoffPlanStatus.PaidOff;
+    isReached &&
+    props.forecast !== props.savedForecast &&
+    props.savedForecast.status === ForecastStatus.Reached;
 
   const getMonthsDifference = (): string | undefined => {
     if (!isComparable) {
       return undefined;
     }
 
-    const sooner = props.savedPlan.months - props.plan.months;
+    const sooner = props.savedForecast.months - props.forecast.months;
     if (sooner === 0) {
       return t("payoff_same_month");
     }
@@ -52,19 +53,20 @@ const PayoffSummary = (props: PayoffSummaryProps): React.ReactNode => {
       return undefined;
     }
 
-    const more = props.plan.totalInterest - props.savedPlan.totalInterest;
+    const more =
+      props.forecast.totalInterest - props.savedForecast.totalInterest;
     return more > 0
       ? t("payoff_interest_more", { amount: format(more) })
       : t("payoff_interest_less", { amount: format(-more) });
   };
 
   const getStrategyComparison = (): string | null => {
-    if (!isPaidOff || props.plan.otherStrategyTotalInterest === null) {
+    if (!isReached || props.forecast.otherStrategyTotalInterest === null) {
       return null;
     }
 
     const savings =
-      props.plan.otherStrategyTotalInterest - props.plan.totalInterest;
+      props.forecast.otherStrategyTotalInterest - props.forecast.totalInterest;
     const other =
       props.strategy === PayoffStrategy.Snowball
         ? t("avalanche")
@@ -87,18 +89,18 @@ const PayoffSummary = (props: PayoffSummaryProps): React.ReactNode => {
       <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="0.5rem">
         <MetricTile
           variant="plain"
-          label={t("debt_free")}
+          label={props.isDebt ? t("debt_free") : t("goal_reached")}
           value={
-            isPaidOff
-              ? dayjs(props.plan.payoffDate).format("MMM YYYY")
+            isReached
+              ? dayjs(props.forecast.completionDate).format("MMM YYYY")
               : t("never")
           }
           detail={getMonthsDifference()}
         />
         <MetricTile
           variant="plain"
-          label={t("total_interest")}
-          value={isPaidOff ? format(props.plan.totalInterest) : "—"}
+          label={props.isDebt ? t("total_interest") : t("interest_earned")}
+          value={isReached ? format(props.forecast.totalInterest) : "—"}
           detail={getInterestDifference()}
         />
       </SimpleGrid>
@@ -109,4 +111,4 @@ const PayoffSummary = (props: PayoffSummaryProps): React.ReactNode => {
   );
 };
 
-export default PayoffSummary;
+export default ForecastSummary;

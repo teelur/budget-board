@@ -51,15 +51,15 @@ public interface IGoalService
     Task CompleteEligibleGoalsAsync(Guid userGuid);
 
     /// <summary>
-    /// Forecasts a goal's payoff plan for a monthly payment, without changing the goal.
+    /// Forecasts a goal for a monthly contribution, without changing the goal.
     /// </summary>
     /// <param name="userGuid">The unique identifier of the user.</param>
     /// <param name="goalID">The unique identifier of the goal.</param>
-    /// <param name="monthlyPayment">The monthly payment to try.</param>
-    /// <returns>The plan, or null if there is no payoff strategy or nothing left to pay.</returns>
-    Task<GoalPayoffPlanResponse?> ReadPayoffPlanAsync(
+    /// <param name="monthlyContribution">The monthly contribution to try.</param>
+    /// <returns>The forecast, or null if the goal is completed or has nothing left to do.</returns>
+    Task<GoalForecastResponse?> ReadForecastAsync(
         Guid userGuid,
         Guid goalID,
-        decimal monthlyPayment
+        decimal monthlyContribution
     );
 }
