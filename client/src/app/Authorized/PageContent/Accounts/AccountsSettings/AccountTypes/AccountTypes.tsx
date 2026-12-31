@@ -4,23 +4,21 @@ import { useTranslation } from "react-i18next";
 import AddAccountType from "./AddAccountType/AddAccountType";
 import CustomAccountTypeCards from "./CustomAccountTypeCards/CustomAccountTypeCards";
 import DisableBuiltInAccountTypes from "./DisableBuiltInAccountTypes/DisableBuiltInAccountTypes";
-import { BodyText } from "@teelur/budget-board-ui";
+import { Divider } from "@teelur/budget-board-ui";
+import SettingSectionHeading from "~/components/SettingSectionHeading/SettingSectionHeading";
 
 const AccountTypes = (): React.ReactNode => {
   const { t } = useTranslation();
 
   return (
-    <Stack gap="0.5rem">
+    <Stack gap="0.75rem">
       <DisableBuiltInAccountTypes />
-      <Stack gap={0}>
-        <BodyText tone="heading" size="sm" fw={500}>
-          {t("custom_account_types")}
-        </BodyText>
-        <BodyText tone="secondary" size="xs">
-          {t("custom_account_types_description")}
-        </BodyText>
-      </Stack>
-      <AddAccountType />
+      <Divider />
+      <SettingSectionHeading
+        title={t("custom_account_types")}
+        description={t("custom_account_types_description")}
+        action={<AddAccountType />}
+      />
       <CustomAccountTypeCards />
     </Stack>
   );

@@ -1,13 +1,12 @@
-import { Box, Flex, Group, Stack } from "@mantine/core";
-import { ActionIcon, NumberInput } from "@teelur/budget-board-ui";
+import { Box, Stack } from "@mantine/core";
+import { NumberInput } from "@teelur/budget-board-ui";
 import { useField } from "@mantine/form";
-import { NotificationType, showNotification } from "~/helpers/notifications";
-import { SendIcon } from "lucide-react";
 import React from "react";
 import { useTranslation } from "react-i18next";
 import SettingsHeading from "~/components/SettingsHeading/SettingsHeading";
 import { useUserSettings } from "~/providers/UserSettingsProvider/UserSettingsProvider";
 import { useUpdateUserSettingsMutation } from "~/hooks/mutations/userSettings/useUpdateUserSettingsMutation";
+import SettingRow from "~/components/SettingRow/SettingRow";
 
 const BudgetsSettings = (): React.ReactNode => {
   const { t } = useTranslation();
@@ -21,6 +20,17 @@ const BudgetsSettings = (): React.ReactNode => {
         ? t("budget_warning_threshold_invalid_message")
         : null,
   });
+
+  const saveBudgetWarningThreshold = () => {
+    const value = budgetWarningThresholdField.getValue();
+    if (typeof value !== "number" || value < 0 || value > 100) {
+      budgetWarningThresholdField.setValue(budgetWarningThreshold);
+      return;
+    }
+    if (value !== budgetWarningThreshold) {
+      updateUserSettingsMutation.mutate({ budgetWarningThreshold: value });
+    }
+  };
 
   const navItems = [{ path: "settings", label: t("settings") }];
 
@@ -44,42 +54,19 @@ const BudgetsSettings = (): React.ReactNode => {
         maw={800}
         style={{ flex: 1, minWidth: 0 }}
       >
-        <Group gap="0.5rem" wrap="nowrap">
+        <SettingRow
+          title={t("budget_warning_threshold")}
+          description={t("budget_warning_threshold_description")}
+        >
           <NumberInput
-            flex="1 1 auto"
-            label={t("budget_warning_threshold")}
-            description={t("budget_warning_threshold_description")}
+            aria-label={t("budget_warning_threshold")}
             min={0}
             max={100}
             suffix="%"
             {...budgetWarningThresholdField.getInputProps()}
+            onBlur={saveBudgetWarningThreshold}
           />
-          <Flex style={{ alignSelf: "stretch" }} p={0}>
-            <ActionIcon
-              variant="filled"
-              color="primary"
-              size="compact-xs"
-              loading={updateUserSettingsMutation.isPending}
-              h="100%"
-              onClick={() => {
-                if (budgetWarningThresholdField.error) {
-                  showNotification({
-                    type: NotificationType.Error,
-                    message: budgetWarningThresholdField.error,
-                  });
-                  return;
-                }
-
-                updateUserSettingsMutation.mutate({
-                  budgetWarningThreshold:
-                    budgetWarningThresholdField.getValue(),
-                });
-              }}
-            >
-              <SendIcon size={20} />
-            </ActionIcon>
-          </Flex>
-        </Group>
+        </SettingRow>
       </Box>
     </Stack>
   );

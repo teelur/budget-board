@@ -1,11 +1,13 @@
-import { Stack } from "@mantine/core";
+import { Box, Stack } from "@mantine/core";
 import React from "react";
 import ExternalAccountsContent from "./ExternalAccountsContent/ExternalAccountsContent";
 
 const ExternalAccounts = (): React.ReactNode => {
   return (
-    <Stack w="100%" maw={1400} h="100%" flex="1" justify="space-between">
-      <ExternalAccountsContent />
+    <Stack w="100%" p="0.5rem">
+      <Box maw={800}>
+        <ExternalAccountsContent />
+      </Box>
     </Stack>
   );
 };

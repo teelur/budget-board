@@ -1,5 +1,6 @@
-import { Group, Stack } from "@mantine/core";
-import { Button } from "@teelur/budget-board-ui";
+import { useDisclosure } from "@mantine/hooks";
+import { Stack } from "@mantine/core";
+import { Button, Modal } from "@teelur/budget-board-ui";
 import React from "react";
 import { NotificationType, showNotification } from "~/helpers/notifications";
 import {
@@ -16,6 +17,7 @@ import { useTranslation } from "react-i18next";
 import { useCreateAutomaticRuleMutation } from "~/hooks/mutations/automaticRules/useCreateAutomaticRuleMutation";
 import { useRunAutomaticRuleMutation } from "~/hooks/mutations/automaticRules/useRunAutomaticRuleMutation";
 import { PlayIcon, PlusIcon } from "lucide-react";
+import { ModalActions } from "~/components/ModalActions/ModalActions";
 
 const AddAutomaticRule = (): React.ReactNode => {
   const defaultField =
@@ -43,6 +45,7 @@ const AddAutomaticRule = (): React.ReactNode => {
   ]);
 
   const { t } = useTranslation();
+  const [opened, { open, close }] = useDisclosure(false);
   const createAutomaticRuleMutation = useCreateAutomaticRuleMutation();
   const runAutomaticRuleMutation = useRunAutomaticRuleMutation();
 
@@ -56,6 +59,25 @@ const AddAutomaticRule = (): React.ReactNode => {
       type: NotificationType.Error,
     });
     return false;
+  };
+
+  const handleClose = () => {
+    setConditionItems([
+      {
+        field: defaultField,
+        operator:
+          Operators.filter((op) =>
+            op.type.includes(
+              FieldToOperatorType.get(defaultField) ?? OperatorTypes.STRING,
+            ),
+          )
+            .map((op) => op.value)
+            .at(0) ?? "",
+        value: "",
+      },
+    ]);
+    setActionItems([getDefaultAction()]);
+    close();
   };
 
   const onAddRuleClick = () => {
@@ -77,23 +99,7 @@ const AddAutomaticRule = (): React.ReactNode => {
     };
 
     createAutomaticRuleMutation.mutate(newAutomaticRule, {
-      onSuccess: () => {
-        setConditionItems([
-          {
-            field: defaultField,
-            operator:
-              Operators.filter((op) =>
-                op.type.includes(
-                  FieldToOperatorType.get(defaultField) ?? OperatorTypes.STRING,
-                ),
-              )
-                .map((op) => op.value)
-                .at(0) ?? "",
-            value: "",
-          },
-        ]);
-        setActionItems([getDefaultAction()]);
-      },
+      onSuccess: handleClose,
     });
   };
 
@@ -117,40 +123,50 @@ const AddAutomaticRule = (): React.ReactNode => {
   };
 
   return (
-    <Stack gap="0.5rem">
-      <EditableAutomaticRuleContent
-        conditionItems={conditionItems}
-        actionItems={actionItems}
-        setConditionItems={setConditionItems}
-        setActionItems={setActionItems}
-      />
-      <Group w="100%">
-        <Button
-          variant="filled"
-          color="primary"
-          size="compact-sm"
-          flex="1 1 auto"
-          rightSection={<PlusIcon size="1rem" />}
-          loading={createAutomaticRuleMutation.isPending}
-          onClick={() => {
-            onAddRuleClick();
-          }}
-        >
-          {t("add_rule")}
-        </Button>
-        <Button
-          variant="filled"
-          color="secondary"
-          size="compact-sm"
-          flex="1 1 auto"
-          rightSection={<PlayIcon size="0.8rem" />}
-          loading={runAutomaticRuleMutation.isPending}
-          onClick={onRunRuleClick}
-        >
-          {t("run_rule")}
-        </Button>
-      </Group>
-    </Stack>
+    <>
+      <Button
+        variant="filled"
+        color="primary"
+        size="compact-sm"
+        leftSection={<PlusIcon size="1rem" />}
+        onClick={open}
+      >
+        {t("add_rule")}
+      </Button>
+      <Modal
+        size="40rem"
+        opened={opened}
+        onClose={handleClose}
+        closeOnClickOutside={false}
+        closeOnEscape={false}
+        title={t("add_rule")}
+      >
+        <Stack gap="0.75rem">
+          <EditableAutomaticRuleContent
+            conditionItems={conditionItems}
+            actionItems={actionItems}
+            setConditionItems={setConditionItems}
+            setActionItems={setActionItems}
+          />
+          <Button
+            variant="filled"
+            color="secondary"
+            size="compact-sm"
+            rightSection={<PlayIcon size="0.8rem" />}
+            loading={runAutomaticRuleMutation.isPending}
+            onClick={onRunRuleClick}
+          >
+            {t("run_rule")}
+          </Button>
+          <ModalActions
+            actionLabel={t("add_rule")}
+            isPending={createAutomaticRuleMutation.isPending}
+            onAction={onAddRuleClick}
+            onCancel={handleClose}
+          />
+        </Stack>
+      </Modal>
+    </>
   );
 };
 

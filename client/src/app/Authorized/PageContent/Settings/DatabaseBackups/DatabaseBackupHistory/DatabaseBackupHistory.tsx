@@ -1,5 +1,5 @@
 import { Group, Stack } from "@mantine/core";
-import { BodyText, Button } from "@teelur/budget-board-ui";
+import { BodyText, Button, HeadingText } from "@teelur/budget-board-ui";
 import { DatabaseBackupIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import DatabaseBackupRuns, {
@@ -24,9 +24,9 @@ const DatabaseBackupHistory = ({
     <Stack gap="0.5rem">
       <Stack gap={0}>
         <Group justify="space-between" align="center">
-          <BodyText tone="heading" fw={500}>
+          <HeadingText tone="heading" level={5}>
             {t("database_backup_history_title")}
-          </BodyText>
+          </HeadingText>
           <Button
             variant="filled"
             color="primary"
