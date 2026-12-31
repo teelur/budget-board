@@ -798,6 +798,72 @@ public class TransactionCategoryServiceTests
             .Be(categoryUpdateRequest.Value);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TransactionCategory_WhenRemovedFromAutoUpdatingParent_ShouldLowerParentBudget(
+        bool isDeleted
+    )
+    {
+        // Arrange
+        var helper = new TestHelper();
+
+        var transactionCategoryService = new TransactionCategoryService(
+            Mock.Of<ILogger<ITransactionCategoryService>>(),
+            helper.UserDataContext,
+            TestHelper.CreateMockLocalizer<ResponseStrings>(),
+            TestHelper.CreateMockLocalizer<LogStrings>()
+        );
+
+        var category = new TransactionCategoryFaker(helper.demoUser.Id).Generate();
+        category.Value = "Side Work";
+        category.Parent = "Income";
+        helper.UserDataContext.TransactionCategories.Add(category);
+
+        Budget CreateBudget(string budgetCategory, decimal limit) =>
+            new()
+            {
+                Category = budgetCategory,
+                Limit = limit,
+                Month = new DateOnly(2026, 1, 1),
+                UserID = helper.demoUser.Id,
+            };
+
+        var parentBudget = CreateBudget("Income", 500);
+        parentBudget.AutoUpdateLimit = true;
+        helper.UserDataContext.Budgets.AddRange(
+            parentBudget,
+            CreateBudget("Paycheck", 200),
+            CreateBudget(category.Value, 300)
+        );
+        helper.UserDataContext.SaveChanges();
+
+        // Act
+        if (isDeleted)
+        {
+            await transactionCategoryService.DeleteTransactionCategoryAsync(
+                helper.demoUser.Id,
+                category.ID
+            );
+        }
+        else
+        {
+            await transactionCategoryService.UpdateTransactionCategoryAsync(
+                helper.demoUser.Id,
+                new TransactionCategoryUpdateRequest
+                {
+                    ID = category.ID,
+                    Value = category.Value,
+                    Parent = "Shopping",
+                    CategoryType = category.CategoryType,
+                }
+            );
+        }
+
+        // Assert
+        parentBudget.Limit.Should().Be(200);
+    }
+
     [Fact]
     public async Task UpdateTransactionCategoryAsync_WhenRenamed_ShouldUpdateBudgets()
     {

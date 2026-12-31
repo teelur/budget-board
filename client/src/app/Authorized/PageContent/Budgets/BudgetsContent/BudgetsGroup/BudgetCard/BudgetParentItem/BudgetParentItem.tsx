@@ -6,6 +6,7 @@ import {
   AmountText,
   BodyText,
   Button,
+  Checkbox,
   HeadingText,
   Popover,
   Progress,
@@ -114,6 +115,14 @@ const BudgetParentItem = (props: BudgetParentItemProps): React.ReactNode => {
       ).some((budget) => budget.rolloverStartMonth !== null),
   );
 
+  const hasBudgetedChildren = props.categoryNode.subCategories.some(
+    (subCategory) =>
+      props.categoryToBudgetsMap.has(subCategory.value.toLowerCase()),
+  );
+  // Without any subcategory budgets there is no total to follow, so the limit stays editable.
+  const isLimitAutoUpdated =
+    hasBudgetedChildren && (budget?.autoUpdateLimit ?? false);
+
   const limit = props.categoryToLimitsMap.get(categoryKey) ?? 0;
   const availableLimit = limit + rollover;
   const childLimitsTotal = props.categoryNode.subCategories.reduce(
@@ -141,7 +150,7 @@ const BudgetParentItem = (props: BudgetParentItemProps): React.ReactNode => {
   );
 
   const getElementForLimit = () => {
-    if (isEditing) {
+    if (isEditing && !isLimitAutoUpdated) {
       return (
         <BudgetLimitInput
           field={newLimitField}
@@ -185,6 +194,19 @@ const BudgetParentItem = (props: BudgetParentItemProps): React.ReactNode => {
         newRolloverStartMonth === undefined
           ? rolloverStartMonth
           : newRolloverStartMonth,
+    });
+  };
+
+  const handleAutoUpdateChange = (autoUpdateLimit: boolean) => {
+    if (!budget) {
+      return;
+    }
+    newLimitField.setValue(limit);
+    updateBudgetMutation.mutate({
+      id: budget.id,
+      limit,
+      rolloverStartMonth,
+      autoUpdateLimit,
     });
   };
 
@@ -301,6 +323,16 @@ const BudgetParentItem = (props: BudgetParentItemProps): React.ReactNode => {
           }
           isIncome={props.isIncome}
         />
+        {isEditing && hasBudgetedChildren && (
+          <Group mt="0.5rem" onClick={(e) => e.stopPropagation()}>
+            <Checkbox
+              checked={isLimitAutoUpdated}
+              onChange={(e) => handleAutoUpdateChange(e.target.checked)}
+              label={t("auto_update_budget_from_subcategories")}
+              size="xs"
+            />
+          </Group>
+        )}
       </Stack>
       {isEditing && (
         <Flex
