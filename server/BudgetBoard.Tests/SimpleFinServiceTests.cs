@@ -883,7 +883,8 @@ public class SimpleFinServiceTests
                 errors.Should().ContainSingle().Which.Should().Be("No credentials provided");
             }
             authorizations.Should().HaveCount(blocked ? 1 : redirectResponses == 6 ? 6 : 2);
-            authorizations.Skip(1).Should().OnlyContain(authorization => authorization == null);
+            var forwarded = sameOrigin ? authorizations[0] : null;
+            authorizations.Skip(1).Should().OnlyContain(authorization => authorization == forwarded);
             messages.Count(message =>
                 message.Contains("SimpleFinRedirectLog")
                 && message.Contains(activity.TraceId.ToString())
