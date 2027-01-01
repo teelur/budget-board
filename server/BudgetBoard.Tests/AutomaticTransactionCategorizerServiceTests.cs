@@ -418,6 +418,8 @@ public class AutomaticTransactionCategorizerServiceTests
         AddUserSettings(helper, modelObjectId: 12, minimumProbability: 0);
         var account = AddAccount(helper);
         var deletedAccount = AddAccount(helper, deleted: true);
+        var hiddenAccount = AddAccount(helper);
+        hiddenAccount.HideAccount = true;
         var uncategorized = CreateTransaction(account, "abc def ghi", null, amount: 1.0M);
         AddTransactions(
             helper,
@@ -432,6 +434,11 @@ public class AutomaticTransactionCategorizerServiceTests
             helper,
             deletedAccount,
             [CreateTransaction(deletedAccount, "abc def ghi", null)]
+        );
+        AddTransactions(
+            helper,
+            hiddenAccount,
+            [CreateTransaction(hiddenAccount, "abc def ghi", null)]
         );
         var service = CreateService(helper, new FakeLargeObjectStore { ModelToRead = ModelBytes });
 

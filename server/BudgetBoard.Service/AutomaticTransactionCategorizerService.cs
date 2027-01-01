@@ -118,7 +118,7 @@ public class AutomaticTransactionCategorizerService(
 
         var allCategories = TransactionCategoriesHelpers.GetAllTransactionCategories(userData);
         var uncategorizedTransactions = userData
-            .Accounts.Where(a => a.Deleted is null && !a.HideTransactions)
+            .Accounts.Where(a => a.Deleted is null && !a.HideTransactions && !a.HideAccount)
             .SelectMany(a => a.Transactions)
             .Where(t => t.Deleted is null && string.IsNullOrEmpty(t.Category))
             .ToList();
