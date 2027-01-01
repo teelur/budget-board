@@ -51,7 +51,7 @@ const Login = (props: LoginProps): React.ReactNode => {
     envVariables.VITE_OIDC_ENABLED?.toLowerCase() === "true";
 
   const usernameField = useField<string>({
-    initialValue: isDemoMode ? "demo@example.com" : "",
+    initialValue: isDemoMode ? "demo" : "",
     validate: hasLength({ min: 1 }, t("username_required_message")),
   });
 
