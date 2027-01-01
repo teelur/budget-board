@@ -264,6 +264,26 @@ public class TransactionService(
     }
 
     /// <inheritdoc />
+    public async Task<string> AutoCategorizeTransactionsAsync(Guid userGuid)
+    {
+        var predictions =
+            await automaticTransactionCategorizerService.PredictUncategorizedTransactionsAsync(
+                userGuid
+            );
+
+        if (predictions.Updates.Count > 0)
+        {
+            await UpdateTransactionsAsync(userGuid, predictions.Updates);
+        }
+
+        return responseLocalizer[
+            "AutoCategorizerRunSummary",
+            predictions.Updates.Count,
+            predictions.UncategorizedCount
+        ];
+    }
+
+    /// <inheritdoc />
     public async Task UpdateTransactionsAsync(
         Guid userGuid,
         IEnumerable<ITransactionUpdateRequest> requests,

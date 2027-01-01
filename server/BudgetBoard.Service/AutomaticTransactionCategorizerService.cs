@@ -83,51 +83,126 @@ public class AutomaticTransactionCategorizerService(
             );
         var allCategories = TransactionCategoriesHelpers.GetAllTransactionCategories(userData);
 
-        if (
-            autoCategorizer is not null
-            && transaction.MerchantName is not null
-            && transaction.MerchantName != string.Empty
-        )
+        if (autoCategorizer is not null)
         {
-            var (PredictionCategory, PredictionProbability) = autoCategorizer.PredictCategory(
-                transaction
-            );
-
-            logger.LogInformation(
-                "{LogMessage}",
-                logLocalizer[
-                    "AutoCategorizerPredictionLog",
-                    PredictionCategory,
-                    PredictionProbability,
-                    transaction.MerchantName,
-                    transaction.Account?.Name ?? "Unknown Account",
-                    transaction.Amount
-                ]
-            );
-
-            var minimumProbabilityPercentage = userData
-                .UserSettings!
-                .AutoCategorizerMinimumProbabilityPercentage;
-            if (PredictionProbability >= minimumProbabilityPercentage / 100f)
+            if (
+                TryPredictCategory(autoCategorizer, userData, transaction, allCategories)
+                is var (category, subcategory)
+            )
             {
-                (transaction.Category, transaction.Subcategory) =
-                    TransactionCategoriesHelpers.GetFullCategory(PredictionCategory, allCategories);
+                (transaction.Category, transaction.Subcategory) = (category, subcategory);
             }
-            else
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<AutoCategorizerPredictions> PredictUncategorizedTransactionsAsync(
+        Guid userGuid
+    )
+    {
+        var userData = await GetCurrentUserAsync(userGuid);
+
+        // Running manually only needs a trained model, even if new transactions are not
+        // being categorized automatically.
+        var autoCategorizer = await AutomaticTransactionCategorizerHelper.LoadAutoCategorizerAsync(
+            largeObjectStore,
+            userData
+        );
+        if (autoCategorizer is null)
+        {
+            logger.LogError("{LogMessage}", logLocalizer["AutoCategorizerRunNotTrainedLog"]);
+            throw new BudgetBoardServiceException(
+                responseLocalizer["AutoCategorizerRunNotTrainedError"]
+            );
+        }
+
+        var allCategories = TransactionCategoriesHelpers.GetAllTransactionCategories(userData);
+        var uncategorizedTransactions = userData
+            .Accounts.Where(a => a.Deleted is null && !a.HideTransactions)
+            .SelectMany(a => a.Transactions)
+            .Where(t => t.Deleted is null && string.IsNullOrEmpty(t.Category))
+            .ToList();
+
+        var updates = new List<ITransactionUpdateRequest>();
+        foreach (var transaction in uncategorizedTransactions)
+        {
+            if (
+                TryPredictCategory(autoCategorizer, userData, transaction, allCategories)
+                is var (category, subcategory)
+            )
             {
-                logger.LogInformation(
-                    "{LogMessage}",
-                    logLocalizer[
-                        "AutoCategorizerPredictionBelowThresholdLog",
-                        PredictionCategory,
-                        PredictionProbability,
-                        minimumProbabilityPercentage,
-                        transaction.MerchantName,
-                        transaction.Amount
-                    ]
+                updates.Add(
+                    new TransactionUpdateRequest
+                    {
+                        ID = transaction.ID,
+                        Category = new OptionalField<string?>(category),
+                        Subcategory = new OptionalField<string?>(subcategory),
+                    }
                 );
             }
         }
+
+        return new AutoCategorizerPredictions(updates, uncategorizedTransactions.Count);
+    }
+
+    /// <summary>
+    /// Predicts the category of a transaction, or returns null if there is no prediction that
+    /// meets the user's minimum probability.
+    /// </summary>
+    private (string Category, string Subcategory)? TryPredictCategory(
+        AutomaticTransactionCategorizerHelper autoCategorizer,
+        ApplicationUser userData,
+        Transaction transaction,
+        IEnumerable<ITransactionCategory> allCategories
+    )
+    {
+        if (string.IsNullOrEmpty(transaction.MerchantName))
+        {
+            return null;
+        }
+
+        var (predictionCategory, predictionProbability) = autoCategorizer.PredictCategory(
+            transaction
+        );
+
+        logger.LogInformation(
+            "{LogMessage}",
+            logLocalizer[
+                "AutoCategorizerPredictionLog",
+                predictionCategory,
+                predictionProbability,
+                transaction.MerchantName,
+                transaction.Account?.Name ?? "Unknown Account",
+                transaction.Amount
+            ]
+        );
+
+        var minimumProbabilityPercentage = userData
+            .UserSettings!
+            .AutoCategorizerMinimumProbabilityPercentage;
+        if (predictionProbability < minimumProbabilityPercentage / 100f)
+        {
+            logger.LogInformation(
+                "{LogMessage}",
+                logLocalizer[
+                    "AutoCategorizerPredictionBelowThresholdLog",
+                    predictionCategory,
+                    predictionProbability,
+                    minimumProbabilityPercentage,
+                    transaction.MerchantName,
+                    transaction.Amount
+                ]
+            );
+            return null;
+        }
+
+        var (category, subcategory) = TransactionCategoriesHelpers.GetFullCategory(
+            predictionCategory,
+            allCategories
+        );
+
+        // The model can still predict a category that has since been removed.
+        return string.IsNullOrEmpty(category) ? null : (category, subcategory);
     }
 
     private async Task<ApplicationUser> GetCurrentUserAsync(Guid id)
@@ -142,6 +217,7 @@ public class AutomaticTransactionCategorizerService(
                 users
                     .Include(u => u.Accounts)
                     .ThenInclude(a => a.Transactions)
+                    .Include(u => u.TransactionCategories)
                     .Include(u => u.UserSettings)
         );
     }

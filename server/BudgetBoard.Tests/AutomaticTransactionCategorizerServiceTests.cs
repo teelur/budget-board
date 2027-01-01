@@ -395,6 +395,71 @@ public class AutomaticTransactionCategorizerServiceTests
     }
     #endregion
 
+    #region PredictUncategorizedTransactionsAsync
+    [Fact]
+    public async Task PredictUncategorizedTransactionsAsync_WhenModelIsMissing_ThrowsNotTrainedError()
+    {
+        var helper = new TestHelper();
+        AddUserSettings(helper);
+        var service = CreateService(helper, new FakeLargeObjectStore());
+
+        Func<Task> act = async () =>
+            await service.PredictUncategorizedTransactionsAsync(helper.demoUser.Id);
+
+        await act.Should()
+            .ThrowAsync<BudgetBoardServiceException>()
+            .WithMessage("AutoCategorizerRunNotTrainedError");
+    }
+
+    [Fact]
+    public async Task PredictUncategorizedTransactionsAsync_WhenDisabled_PredictsOnlyUncategorizedTransactions()
+    {
+        var helper = new TestHelper();
+        AddUserSettings(helper, modelObjectId: 12, minimumProbability: 0);
+        var account = AddAccount(helper);
+        var deletedAccount = AddAccount(helper, deleted: true);
+        var uncategorized = CreateTransaction(account, "abc def ghi", null, amount: 1.0M);
+        AddTransactions(
+            helper,
+            account,
+            [
+                uncategorized,
+                CreateTransaction(account, "abc def ghi", "Education"),
+                CreateTransaction(account, "abc def ghi", null, deleted: FixedNow),
+            ]
+        );
+        AddTransactions(
+            helper,
+            deletedAccount,
+            [CreateTransaction(deletedAccount, "abc def ghi", null)]
+        );
+        var service = CreateService(helper, new FakeLargeObjectStore { ModelToRead = ModelBytes });
+
+        var result = await service.PredictUncategorizedTransactionsAsync(helper.demoUser.Id);
+
+        result.UncategorizedCount.Should().Be(1);
+        var update = result.Updates.Should().ContainSingle().Subject;
+        update.ID.Should().Be(uncategorized.ID);
+        update.Category.Value.Should().Be("Auto & Transport");
+        update.Subcategory.Value.Should().Be("Auto Insurance");
+    }
+
+    [Fact]
+    public async Task PredictUncategorizedTransactionsAsync_WhenBelowThreshold_ReturnsNoUpdates()
+    {
+        var helper = new TestHelper();
+        AddUserSettings(helper, modelObjectId: 12, minimumProbability: 101);
+        var account = AddAccount(helper);
+        AddTransactions(helper, account, [CreateTransaction(account, "abc def ghi", null)]);
+        var service = CreateService(helper, new FakeLargeObjectStore { ModelToRead = ModelBytes });
+
+        var result = await service.PredictUncategorizedTransactionsAsync(helper.demoUser.Id);
+
+        result.UncategorizedCount.Should().Be(1);
+        result.Updates.Should().BeEmpty();
+    }
+    #endregion
+
     private static AutomaticTransactionCategorizerService CreateService(
         TestHelper helper,
         FakeLargeObjectStore largeObjectStore

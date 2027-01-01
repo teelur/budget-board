@@ -17,6 +17,7 @@ public class AutomaticTransactionCategorizerController(
     ILogger<AutomaticTransactionCategorizerController> logger,
     UserManager<ApplicationUser> userManager,
     IAutomaticTransactionCategorizerService automaticTransactionCategorizerService,
+    ITransactionService transactionService,
     IStringLocalizer<ApiLogStrings> logLocalizer,
     IStringLocalizer<ApiResponseStrings> responseLocalizer
 )
@@ -45,6 +46,24 @@ public class AutomaticTransactionCategorizerController(
                 trainRequest
             );
             return Ok();
+        });
+    }
+
+    [HttpPost]
+    [Authorize]
+    [Route("[action]")]
+    public async Task<IActionResult> Run()
+    {
+        return await HandleRequestAsync(async () =>
+        {
+            var userId = userManager.GetUserId(User);
+
+            if (string.IsNullOrWhiteSpace(userId) || !Guid.TryParse(userId, out var parsedUserId))
+            {
+                return Unauthorized();
+            }
+
+            return Ok(await transactionService.AutoCategorizeTransactionsAsync(parsedUserId));
         });
     }
 }
