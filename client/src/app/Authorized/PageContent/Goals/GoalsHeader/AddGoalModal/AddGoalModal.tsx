@@ -23,7 +23,7 @@ const AddGoalModal = (): React.ReactNode => {
       accounts: [],
       targetAmount: 0,
       applyAccountAmount: false,
-      trackWithCategory: true,
+      trackWithCategory: false,
       categoryName: "",
     });
 
@@ -42,7 +42,7 @@ const AddGoalModal = (): React.ReactNode => {
         accounts: [],
         targetAmount: 0,
         applyAccountAmount: false,
-        trackWithCategory: true,
+        trackWithCategory: false,
         categoryName: "",
       });
       setActiveStep(0);

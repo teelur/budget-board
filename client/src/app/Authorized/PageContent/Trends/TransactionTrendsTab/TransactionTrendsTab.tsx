@@ -50,6 +50,7 @@ const TransactionTrendsTab = (): React.ReactNode => {
     React.useState<boolean>(true);
 
   const transactionsQuery = useTransactionsQuery({
+    onlyCountedInTotals: true,
     selectedDates: selectedMonths.map((month) => ({
       month: dayjs(month).month() + 1,
       year: dayjs(month).year(),

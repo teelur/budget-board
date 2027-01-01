@@ -62,7 +62,7 @@ const ConfigureGoal = (props: ConfigureGoalProps): React.ReactNode => {
       accounts: [],
       targetAmount: 0,
       applyAccountAmount: false,
-      trackWithCategory: true,
+      trackWithCategory: false,
       categoryName: "",
     });
   }, [props.selectedGoalType]);
@@ -111,7 +111,9 @@ const ConfigureGoal = (props: ConfigureGoalProps): React.ReactNode => {
           {...goalNameField.getInputProps()}
         />
         <AccountMultiSelect
-          label={t("accounts")}
+          label={
+            isTrackedWithCategory ? t("goal_accounts_label") : t("accounts")
+          }
           description={
             isTrackedWithCategory
               ? t("goal_accounts_optional_description")

@@ -128,6 +128,7 @@ export interface ITransaction {
   linkedDate: string | null;
   linkedAmount: number | null;
   linkedMerchantName: string | null;
+  excludedFromTotals?: boolean;
 }
 
 export interface IFilters {

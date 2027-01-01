@@ -89,6 +89,7 @@ const MetricWidget = ({
   );
 
   const transactionMonthQueries = useTransactionsQuery({
+    onlyCountedInTotals: true,
     selectedDates: requirements.transactionMonths.map((date) => ({
       month: dayjs(date).month() + 1,
       year: dayjs(date).year(),
@@ -98,6 +99,7 @@ const MetricWidget = ({
   });
 
   const allTimeTransactionsQuery = useTransactionsQuery({
+    onlyCountedInTotals: true,
     enabled:
       requirements.needsTransactions && requirements.needsAllTimeTransactions,
   });

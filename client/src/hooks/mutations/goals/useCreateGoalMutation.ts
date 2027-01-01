@@ -4,6 +4,7 @@ import {
   budgetsQueryKey,
   goalsQueryKey,
   transactionCategoriesQueryKey,
+  transactionsQueryKey,
   translateAxiosError,
 } from "~/helpers/requests";
 import { IGoalCreateRequest } from "~/models/goal";
@@ -27,6 +28,7 @@ export const useCreateGoalMutation = () => {
         queryKey: [transactionCategoriesQueryKey],
       });
       await queryClient.invalidateQueries({ queryKey: [budgetsQueryKey] });
+      await queryClient.invalidateQueries({ queryKey: [transactionsQueryKey] });
     },
     onError: (error: any) => {
       showNotification({

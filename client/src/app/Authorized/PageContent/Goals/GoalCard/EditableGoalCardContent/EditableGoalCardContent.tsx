@@ -60,6 +60,31 @@ const EditableGoalCardContent = (
 
   const { completeDate, monthlyPayment } = getGoalProjection(props.goal);
 
+  const savedAccountIds = props.goal.accounts
+    .filter((account) => account.deleted === null)
+    .map((account) => account.id);
+  // The selection is saved once, when the dropdown closes. Saving each change would build the next
+  // one from a list that does not have the previous one yet.
+  const [selectedAccountIds, setSelectedAccountIds] = React.useState<
+    string[] | null
+  >(null);
+  const isAccountDropdownOpen = React.useRef(false);
+
+  const saveAccounts = (accountIds: string[]) => {
+    const isUnchanged =
+      accountIds.length === savedAccountIds.length &&
+      accountIds.every((id) => savedAccountIds.includes(id));
+    if (isUnchanged) {
+      setSelectedAccountIds(null);
+      return;
+    }
+
+    updateGoalMutation.mutate(
+      { id: props.goal.id, accountIds },
+      { onSettled: () => setSelectedAccountIds(null) },
+    );
+  };
+
   const goalNameField = useField<string>({
     initialValue: props.goal.name,
   });
@@ -359,18 +384,29 @@ const EditableGoalCardContent = (
               </BodyText>
               <AccountMultiSelect
                 size="xs"
-                label={t("accounts")}
+                label={t("goal_accounts_label")}
                 description={
                   <BodyText tone="secondary" size="xs" span>
                     {t("goal_accounts_optional_description")}
                   </BodyText>
                 }
-                value={props.goal.accounts
-                  .filter((account) => account.deleted === null)
-                  .map((account) => account.id)}
-                onChange={(accountIds) =>
-                  updateGoalMutation.mutate({ id: props.goal.id, accountIds })
-                }
+                value={selectedAccountIds ?? savedAccountIds}
+                onDropdownOpen={() => {
+                  isAccountDropdownOpen.current = true;
+                }}
+                onDropdownClose={() => {
+                  isAccountDropdownOpen.current = false;
+                  if (selectedAccountIds !== null) {
+                    saveAccounts(selectedAccountIds);
+                  }
+                }}
+                onChange={(accountIds) => {
+                  setSelectedAccountIds(accountIds);
+                  // Removing an account or clearing them does not open the dropdown.
+                  if (!isAccountDropdownOpen.current) {
+                    saveAccounts(accountIds);
+                  }
+                }}
               />
             </Stack>
           )}

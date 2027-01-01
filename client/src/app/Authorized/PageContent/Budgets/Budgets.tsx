@@ -20,6 +20,7 @@ const Budgets = (): React.ReactNode => {
   });
 
   const transactionsQuery = useTransactionsQuery({
+    onlyCountedInTotals: true,
     selectedDates: selectedDates.map((month) => ({
       month: dayjs(month).month() + 1,
       year: dayjs(month).year(),
