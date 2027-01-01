@@ -550,4 +550,7 @@
   <data name="GoalCategoryTargetLog" xml:space="preserve">
     <value>Attempted to save a category goal without a positive target amount.</value>
   </data>
+  <data name="AutoCategorizerRunNotTrainedLog" xml:space="preserve">
+    <value>Attempted to run Auto-Categorizer without a trained model.</value>
+  </data>
 </root>
