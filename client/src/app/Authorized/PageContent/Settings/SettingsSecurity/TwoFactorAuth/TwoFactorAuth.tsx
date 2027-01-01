@@ -1,12 +1,12 @@
-import { Group, Stack, CopyButton } from "@mantine/core";
+import { Box, Group, Stack, CopyButton } from "@mantine/core";
 import {
   Badge,
   BodyText,
   Button,
-  Card,
   Code,
   HeadingText,
   LoadingOverlay,
+  Modal,
   PinInput,
   Skeleton,
 } from "@teelur/budget-board-ui";
@@ -19,10 +19,11 @@ import { useDisclosure } from "@mantine/hooks";
 import { useTranslation } from "react-i18next";
 import { useSetTwoFactorAuthenticationMutation } from "~/hooks/mutations/auth/useSetTwoFactorAuthenticationMutation";
 import { TwoFactorAuthRequest } from "~/models/twoFactorAuth";
+import SettingRow from "~/components/SettingRow/SettingRow";
 
 const TwoFactorAuth = (): React.ReactNode => {
   const [recoveryCodes, setRecoveryCodes] = React.useState<string[]>([]);
-  const [showAuthenticatorSetup, { toggle }] = useDisclosure();
+  const [opened, { open, close }] = useDisclosure(false);
 
   const { t } = useTranslation();
   const twoFactorAuthQuery = useTwoFactorAuthenticationQuery();
@@ -39,11 +40,17 @@ const TwoFactorAuth = (): React.ReactNode => {
     },
   });
 
-  const setTwoFactorAuth = (twoFactorAuthData: TwoFactorAuthRequest): void => {
-    setTwoFactorAuthenticationMutation.mutate({
-      twoFactorAuthData,
-      setRecoveryCodes,
-    });
+  const setTwoFactorAuth = (
+    twoFactorAuthData: TwoFactorAuthRequest,
+    onSuccess?: () => void,
+  ): void => {
+    setTwoFactorAuthenticationMutation.mutate(
+      {
+        twoFactorAuthData,
+        setRecoveryCodes,
+      },
+      { onSuccess },
+    );
   };
 
   const formatKey = (key: string): string => {
@@ -56,6 +63,12 @@ const TwoFactorAuth = (): React.ReactNode => {
 
   const buildAuthenticatorUrl = (sharedKey: string): string =>
     `otpauth://totp/Budget%20Board?secret=${sharedKey}`;
+
+  const handleClose = () => {
+    setRecoveryCodes([]);
+    validationCodeField.reset();
+    close();
+  };
 
   const getAuthenticatorCardContent = (): React.ReactNode => {
     if (twoFactorAuthQuery.data?.isTwoFactorEnabled) {
@@ -79,7 +92,7 @@ const TwoFactorAuth = (): React.ReactNode => {
                   <Button
                     variant="filled"
                     color="primary"
-                    size="xs"
+                    size="compact-sm"
                     onClick={() => {
                       copy();
                       showNotification({
@@ -98,15 +111,18 @@ const TwoFactorAuth = (): React.ReactNode => {
             <Button
               variant="filled"
               color="error"
-              size="xs"
+              size="compact-sm"
               flex="1 1 0"
               onClick={() =>
-                setTwoFactorAuth({
-                  enable: false,
-                  resetSharedKey: true,
-                  resetRecoveryCodes: true,
-                  forgetMachine: true,
-                })
+                setTwoFactorAuth(
+                  {
+                    enable: false,
+                    resetSharedKey: true,
+                    resetRecoveryCodes: true,
+                    forgetMachine: true,
+                  },
+                  handleClose,
+                )
               }
             >
               {t("disable")}
@@ -114,7 +130,7 @@ const TwoFactorAuth = (): React.ReactNode => {
             <Button
               variant="filled"
               color="primary"
-              size="xs"
+              size="compact-sm"
               flex="1 1 0"
               onClick={() =>
                 setTwoFactorAuth({
@@ -131,88 +147,80 @@ const TwoFactorAuth = (): React.ReactNode => {
       );
     }
 
-    if (showAuthenticatorSetup) {
-      return (
-        <Stack>
-          <Stack gap="0.5rem" align="center">
-            <BodyText tone="secondary" size="sm">
-              {t("scan_the_qr_code_with_your_authenticator_app")}
-            </BodyText>
-            <QRCodeSVG
-              value={buildAuthenticatorUrl(
-                twoFactorAuthQuery.data?.sharedKey ?? "",
-              )}
-              bgColor="var(--bbui-color-surface)"
-              fgColor="var(--bbui-color-text-heading)"
-            />
-            <Group>
-              <Code>{formatKey(twoFactorAuthQuery.data?.sharedKey ?? "")}</Code>
-              <CopyButton
-                value={formatKey(twoFactorAuthQuery.data?.sharedKey ?? "")}
-              >
-                {({ copy }) => (
-                  <Button
-                    variant="filled"
-                    color="primary"
-                    size="xs"
-                    onClick={() => {
-                      copy();
-                      showNotification({
-                        type: NotificationType.Information,
-                        message: t("code_copied_to_clipboard"),
-                      });
-                    }}
-                  >
-                    {t("copy_key")}
-                  </Button>
-                )}
-              </CopyButton>
-            </Group>
-          </Stack>
-          <Stack justify="center" align="center" gap="0.5rem">
-            <BodyText tone="primary" size="sm" fw={500}>
-              {t("enter_the_verification_code_from_your_authenticator_app")}
-            </BodyText>
-            <PinInput
-              length={6}
-              type="number"
-              inputMode="numeric"
-              oneTimeCode
-              ariaLabel={t(
-                "enter_the_verification_code_from_your_authenticator_app",
-              )}
-              getInputProps={(index) =>
-                index === 0 ? { name: "two-factor-code" } : {}
-              }
-              autoFocus
-              value={validationCodeField.getValue()}
-              onChange={(value) => validationCodeField.setValue(value)}
-            />
-          </Stack>
-          <Button
-            variant="filled"
-            color="primary"
-            size="xs"
-            onClick={() =>
-              setTwoFactorAuth({
-                enable: true,
-                twoFactorCode: validationCodeField.getValue(),
-                resetSharedKey: false,
-                resetRecoveryCodes: true,
-                forgetMachine: true,
-              })
-            }
-          >
-            {t("enable")}
-          </Button>
-        </Stack>
-      );
-    }
-
     return (
-      <Button variant="filled" color="primary" size="xs" onClick={toggle}>
-        {t("setup_2fa")}
-      </Button>
+      <Stack>
+        <Stack gap="0.5rem" align="center">
+          <BodyText tone="secondary" size="sm">
+            {t("scan_the_qr_code_with_your_authenticator_app")}
+          </BodyText>
+          <QRCodeSVG
+            value={buildAuthenticatorUrl(
+              twoFactorAuthQuery.data?.sharedKey ?? "",
+            )}
+            bgColor="var(--bbui-color-surface)"
+            fgColor="var(--bbui-color-text-heading)"
+          />
+          <Group>
+            <Code>{formatKey(twoFactorAuthQuery.data?.sharedKey ?? "")}</Code>
+            <CopyButton
+              value={formatKey(twoFactorAuthQuery.data?.sharedKey ?? "")}
+            >
+              {({ copy }) => (
+                <Button
+                  variant="filled"
+                  color="primary"
+                  size="compact-sm"
+                  onClick={() => {
+                    copy();
+                    showNotification({
+                      type: NotificationType.Information,
+                      message: t("code_copied_to_clipboard"),
+                    });
+                  }}
+                >
+                  {t("copy_key")}
+                </Button>
+              )}
+            </CopyButton>
+          </Group>
+        </Stack>
+        <Stack justify="center" align="center" gap="0.5rem">
+          <BodyText tone="primary" size="sm" fw={500}>
+            {t("enter_the_verification_code_from_your_authenticator_app")}
+          </BodyText>
+          <PinInput
+            length={6}
+            type="number"
+            inputMode="numeric"
+            oneTimeCode
+            ariaLabel={t(
+              "enter_the_verification_code_from_your_authenticator_app",
+            )}
+            getInputProps={(index) =>
+              index === 0 ? { name: "two-factor-code" } : {}
+            }
+            autoFocus
+            value={validationCodeField.getValue()}
+            onChange={(value) => validationCodeField.setValue(value)}
+          />
+        </Stack>
+        <Button
+          variant="filled"
+          color="primary"
+          size="compact-sm"
+          onClick={() =>
+            setTwoFactorAuth({
+              enable: true,
+              twoFactorCode: validationCodeField.getValue(),
+              resetSharedKey: false,
+              resetRecoveryCodes: true,
+              forgetMachine: true,
+            })
+          }
+        >
+          {t("enable")}
+        </Button>
+      </Stack>
     );
   };
 
@@ -220,27 +228,48 @@ const TwoFactorAuth = (): React.ReactNode => {
     return <Skeleton height={300} />;
   }
 
+  const isEnabled = twoFactorAuthQuery.data?.isTwoFactorEnabled;
+
   return (
-    <Card>
-      <LoadingOverlay visible={setTwoFactorAuthenticationMutation.isPending} />
-      <Stack gap="1rem">
-        <Group gap="1rem">
-          <HeadingText tone="heading" level={4}>
-            {t("two_factor_authentication")}
-          </HeadingText>
-          {twoFactorAuthQuery.data?.isTwoFactorEnabled ? (
-            <Badge variant="light" color="success" size="xs">
-              {t("enabled")}
-            </Badge>
-          ) : (
-            <Badge variant="light" color="error" size="xs">
-              {t("disabled")}
-            </Badge>
-          )}
-        </Group>
-        {getAuthenticatorCardContent()}
-      </Stack>
-    </Card>
+    <>
+      <SettingRow
+        title={t("two_factor_authentication")}
+        description={t("two_factor_authentication_description")}
+        badge={
+          <Badge
+            variant="light"
+            color={isEnabled ? "success" : "error"}
+            size="xs"
+          >
+            {isEnabled ? t("enabled") : t("disabled")}
+          </Badge>
+        }
+      >
+        <Button
+          variant="filled"
+          color="primary"
+          size="compact-sm"
+          w="100%"
+          onClick={open}
+        >
+          {isEnabled ? t("manage") : t("setup_2fa")}
+        </Button>
+      </SettingRow>
+      <Modal
+        opened={opened}
+        onClose={handleClose}
+        closeOnClickOutside={recoveryCodes.length === 0}
+        closeOnEscape={recoveryCodes.length === 0}
+        title={t("two_factor_authentication")}
+      >
+        <Box pos="relative">
+          <LoadingOverlay
+            visible={setTwoFactorAuthenticationMutation.isPending}
+          />
+          {getAuthenticatorCardContent()}
+        </Box>
+      </Modal>
+    </>
   );
 };
 

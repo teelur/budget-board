@@ -13,7 +13,7 @@ const DisconnectOidcContent = (): React.ReactNode => {
       <Button
         variant="filled"
         color="error"
-        size="xs"
+        size="compact-sm"
         onClick={() => disconnectOidcLoginMutation.mutate()}
         loading={disconnectOidcLoginMutation.isPending}
       >

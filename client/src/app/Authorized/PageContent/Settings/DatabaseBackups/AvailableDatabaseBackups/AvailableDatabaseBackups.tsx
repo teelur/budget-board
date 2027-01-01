@@ -11,6 +11,7 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import type { IDatabaseBackupRunResponse } from "~/models/databaseBackup";
 import { formatBytes } from "../DatabaseBackupHistory/DatabaseBackupRuns/DatabaseBackupRuns";
+import SettingSectionHeading from "~/components/SettingSectionHeading/SettingSectionHeading";
 
 interface AvailableDatabaseBackupsProps {
   runs: IDatabaseBackupRunResponse[];
@@ -36,14 +37,10 @@ const AvailableDatabaseBackups = ({
 
   return (
     <Stack gap="0.5rem">
-      <Stack gap={0}>
-        <BodyText tone="primary" size="md" fw={500}>
-          {t("database_backup_available_title")}
-        </BodyText>
-        <BodyText tone="secondary" size="sm">
-          {t("database_backup_available_description")}
-        </BodyText>
-      </Stack>
+      <SettingSectionHeading
+        title={t("database_backup_available_title")}
+        description={t("database_backup_available_description")}
+      />
       {availableBackups.length === 0 ? (
         <BodyText tone="muted" size="sm" ta="center">
           {t("database_backup_no_available")}

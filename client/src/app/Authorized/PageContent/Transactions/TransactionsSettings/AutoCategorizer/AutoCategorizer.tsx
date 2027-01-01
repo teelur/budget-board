@@ -6,7 +6,7 @@ import TrainAutoCategorizerModal from "./TrainAutoCategorizerModal/TrainAutoCate
 
 const AutoCategorizer = (): React.ReactNode => {
   return (
-    <Stack gap="0.5rem">
+    <Stack gap="0.75rem">
       <EnableAutoCategorizer />
       <AutoCategorizerMinimumProbability />
       <TrainAutoCategorizerModal />

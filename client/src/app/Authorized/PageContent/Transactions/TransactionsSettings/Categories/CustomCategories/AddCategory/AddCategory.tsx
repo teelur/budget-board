@@ -1,10 +1,11 @@
+import { useDisclosure } from "@mantine/hooks";
+import { PlusIcon } from "lucide-react";
 import { Stack } from "@mantine/core";
 import {
   BodyText,
   Button,
-  Card,
   CategorySelect,
-  LoadingOverlay,
+  Modal,
   SegmentedControl,
   TextInput,
 } from "@teelur/budget-board-ui";
@@ -14,11 +15,13 @@ import React from "react";
 import { useTransactionCategories } from "~/providers/TransactionCategoryProvider/TransactionCategoryProvider";
 import { useTranslation } from "react-i18next";
 import { useCreateTransactionCategoryMutation } from "~/hooks/mutations/transactionCategories/useCreateTransactionCategoryMutation";
+import { ModalActions } from "~/components/ModalActions/ModalActions";
 
 const AddCategory = (): React.ReactNode => {
   const [isChildCategory, setIsChildCategory] = React.useState(false);
 
   const { t } = useTranslation();
+  const [opened, { open, close }] = useDisclosure(false);
   const { allTransactionCategories } = useTransactionCategories();
   const createTransactionCategoryMutation =
     useCreateTransactionCategoryMutation();
@@ -48,89 +51,101 @@ const AddCategory = (): React.ReactNode => {
     return categoryTypeField.getValue();
   };
 
+  const handleClose = () => {
+    nameField.reset();
+    parentField.reset();
+    categoryTypeField.setValue(CategoryTypes.Expense);
+    setIsChildCategory(false);
+    close();
+  };
+
+  const submit = () =>
+    createTransactionCategoryMutation.mutate(
+      {
+        value: nameField.getValue(),
+        parent: parentField.getValue(),
+        categoryType: getCategoryTypeForSubmit(),
+      } as ICategoryCreateRequest,
+      { onSuccess: handleClose },
+    );
+
   return (
-    <Card>
-      <LoadingOverlay visible={createTransactionCategoryMutation.isPending} />
-      <Stack gap="0.5rem">
-        <TextInput {...nameField.getInputProps()} label={t("category_name")} />
-        <Stack gap="0.25rem" justify="center">
-          <BodyText tone="primary" size="sm" fw={600}>
-            {t("category_level")}
-          </BodyText>
-          <SegmentedControl
-            color="secondary"
-            size="sm"
-            fullWidth
-            value={isChildCategory ? "child" : "parent"}
-            data={[
-              { label: t("parent"), value: "parent" },
-              { label: t("child"), value: "child" },
-            ]}
-            onChange={(val) => {
-              const child = val === "child";
-              setIsChildCategory(child);
-              if (!child) {
-                parentField.reset();
-              }
-            }}
-            aria-label={t("category_level")}
+    <>
+      <Button
+        variant="filled"
+        color="primary"
+        size="compact-sm"
+        leftSection={<PlusIcon size="1rem" />}
+        onClick={open}
+      >
+        {t("add_category")}
+      </Button>
+      <Modal opened={opened} onClose={handleClose} title={t("add_category")}>
+        <Stack gap="0.5rem">
+          <TextInput
+            {...nameField.getInputProps()}
+            label={t("category_name")}
           />
-        </Stack>
-        {isChildCategory ? (
-          <CategorySelect
-            w="100%"
-            label={t("parent_category")}
-            categories={parentCategories}
-            value={parentField.getValue()}
-            onChange={(val: string) => parentField.setValue(val)}
-            withinPortal
-          />
-        ) : (
-          <Stack gap="0.25rem">
+          <Stack gap="0.25rem" justify="center">
             <BodyText tone="primary" size="sm" fw={600}>
-              {t("category_type")}
+              {t("category_level")}
             </BodyText>
             <SegmentedControl
               color="secondary"
               size="sm"
               fullWidth
-              value={categoryTypeField.getValue()}
+              value={isChildCategory ? "child" : "parent"}
               data={[
-                { label: t("expense"), value: CategoryTypes.Expense },
-                { label: t("income"), value: CategoryTypes.Income },
+                { label: t("parent"), value: "parent" },
+                { label: t("child"), value: "child" },
               ]}
-              onChange={(val) => categoryTypeField.setValue(val)}
-              aria-label={t("category_type")}
+              onChange={(val) => {
+                const child = val === "child";
+                setIsChildCategory(child);
+                if (!child) {
+                  parentField.reset();
+                }
+              }}
+              aria-label={t("category_level")}
             />
           </Stack>
-        )}
-        <Button
-          variant="filled"
-          color="primary"
-          size="xs"
-          fullWidth
-          onClick={() =>
-            createTransactionCategoryMutation.mutate(
-              {
-                value: nameField.getValue(),
-                parent: parentField.getValue(),
-                categoryType: getCategoryTypeForSubmit(),
-              } as ICategoryCreateRequest,
-              {
-                onSuccess: () => {
-                  nameField.reset();
-                  parentField.reset();
-                  categoryTypeField.setValue(CategoryTypes.Expense);
-                  setIsChildCategory(false);
-                },
-              },
-            )
-          }
-        >
-          {t("add_category")}
-        </Button>
-      </Stack>
-    </Card>
+          {isChildCategory ? (
+            <CategorySelect
+              w="100%"
+              label={t("parent_category")}
+              categories={parentCategories}
+              value={parentField.getValue()}
+              onChange={(val: string) => parentField.setValue(val)}
+              withinPortal
+            />
+          ) : (
+            <Stack gap="0.25rem">
+              <BodyText tone="primary" size="sm" fw={600}>
+                {t("category_type")}
+              </BodyText>
+              <SegmentedControl
+                color="secondary"
+                size="sm"
+                fullWidth
+                value={categoryTypeField.getValue()}
+                data={[
+                  { label: t("expense"), value: CategoryTypes.Expense },
+                  { label: t("income"), value: CategoryTypes.Income },
+                ]}
+                onChange={(val) => categoryTypeField.setValue(val)}
+                aria-label={t("category_type")}
+              />
+            </Stack>
+          )}
+          <ModalActions
+            actionLabel={t("add_category")}
+            isPending={createTransactionCategoryMutation.isPending}
+            onAction={submit}
+            onCancel={handleClose}
+          />
+        </Stack>
+      </Modal>
+    </>
   );
 };
 

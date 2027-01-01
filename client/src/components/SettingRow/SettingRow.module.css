@@ -1,0 +1,48 @@
+.container {
+  container-type: inline-size;
+}
+
+.row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.control {
+  min-width: 0;
+}
+
+.row[data-layout="compact"] {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.row[data-layout="compact"] .control {
+  flex: 0 0 auto;
+}
+
+@container (min-width: 30rem) {
+  .row[data-layout="field"] {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+
+  .row[data-layout="field"] .control {
+    flex: 0 0 14rem;
+  }
+
+  .row[data-layout="list"] {
+    flex-direction: row;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+
+  .row[data-layout="list"] .control {
+    flex: 0 0 18rem;
+  }
+}
