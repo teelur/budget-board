@@ -377,7 +377,7 @@
         <value>SimpleFIN {1} response for sync attempt {0} returned {3} error(s) (HTTP {2}).</value>
     </data>
     <data name="SimpleFinRedirectLog" xml:space="preserve">
-        <value>SimpleFIN {1} request for sync attempt {0} received HTTP {2} redirect (same origin: {3}); authorization is not forwarded on redirected requests.</value>
+        <value>SimpleFIN {1} request for sync attempt {0} received HTTP {2} redirect (same origin: {3}); authorization is only forwarded to the same origin.</value>
     </data>
     <data name="SimpleFinRequestCompletedLog" xml:space="preserve">
         <value>SimpleFIN {1} request for sync attempt {0} completed with HTTP {2} in {3} ms after receiving {4} redirect response(s).</value>

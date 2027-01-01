@@ -188,8 +188,11 @@ builder.Services.AddSingleton<OutboundTargetAllowlist>(services =>
 builder.Services.AddHttpClient(SimpleFinService.ClientName)
     .RemoveAllLoggers()
     .ConfigureHttpClient(client =>
-        client.MaxResponseContentBufferSize = SimpleFinService.MaxResponseContentBufferSize
-    )
+    {
+        client.MaxResponseContentBufferSize = SimpleFinService.MaxResponseContentBufferSize;
+        // SimpleFIN can take close to a minute per response, and redirects add to that.
+        client.Timeout = TimeSpan.FromMinutes(5);
+    })
     .ConfigurePrimaryHttpMessageHandler(services =>
         PublicNetworkHttpHandler.Create(
             services.GetRequiredService<IStringLocalizer<ResponseStrings>>(),
