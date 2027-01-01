@@ -1076,6 +1076,325 @@ public class BudgetServiceTests
             .Be(january);
     }
 
+    private const string AutoUpdateParentCategory = "Income";
+
+    private static Budget AddBudget(
+        TestHelper helper,
+        string category,
+        decimal limit,
+        DateOnly month,
+        bool autoUpdateLimit = false
+    )
+    {
+        var budget = new Budget
+        {
+            Category = category,
+            Limit = limit,
+            Month = month,
+            AutoUpdateLimit = autoUpdateLimit,
+            UserID = helper.demoUser.Id,
+        };
+
+        helper.UserDataContext.Budgets.Add(budget);
+        return budget;
+    }
+
+    [Theory]
+    [InlineData(true, 450)]
+    [InlineData(false, 500)]
+    public async Task UpdateBudgetAsync_WhenChildLowered_ShouldOnlyLowerAutoUpdatingParent(
+        bool autoUpdateLimit,
+        decimal expectedParentLimit
+    )
+    {
+        // Arrange
+        var helper = new TestHelper();
+        var budgetService = CreateBudgetService(helper);
+        var month = new DateOnly(2026, 1, 1);
+
+        var parent = AddBudget(helper, AutoUpdateParentCategory, 500, month, autoUpdateLimit);
+        AddBudget(helper, "Paycheck", 200, month);
+        var child = AddBudget(helper, "Bonus", 300, month);
+        helper.UserDataContext.SaveChanges();
+
+        // Act
+        await budgetService.UpdateBudgetAsync(
+            helper.demoUser.Id,
+            new BudgetUpdateRequest { ID = child.ID, Limit = 250 }
+        );
+
+        // Assert
+        parent.Limit.Should().Be(expectedParentLimit);
+        parent.AutoUpdateLimit.Should().Be(autoUpdateLimit);
+    }
+
+    [Fact]
+    public async Task UpdateBudgetAsync_WhenAutoUpdateEnabled_ShouldMatchChildrenInThatMonthOnly()
+    {
+        // Arrange
+        var helper = new TestHelper();
+        var budgetService = CreateBudgetService(helper);
+        var january = new DateOnly(2026, 1, 1);
+        var february = new DateOnly(2026, 2, 1);
+
+        var januaryParent = AddBudget(helper, AutoUpdateParentCategory, 800, january);
+        AddBudget(helper, "Paycheck", 200, january);
+        var februaryParent = AddBudget(helper, AutoUpdateParentCategory, 800, february);
+        AddBudget(helper, "Paycheck", 200, february);
+        helper.UserDataContext.SaveChanges();
+
+        // Act
+        await budgetService.UpdateBudgetAsync(
+            helper.demoUser.Id,
+            new BudgetUpdateRequest
+            {
+                ID = januaryParent.ID,
+                Limit = 800,
+                AutoUpdateLimit = true,
+            }
+        );
+
+        // Assert
+        januaryParent.AutoUpdateLimit.Should().BeTrue();
+        januaryParent.Limit.Should().Be(200);
+        februaryParent.AutoUpdateLimit.Should().BeFalse();
+        februaryParent.Limit.Should().Be(800);
+    }
+
+    [Fact]
+    public async Task UpdateBudgetAsync_WhenAutoUpdatingParentHasNoChildren_ShouldUseRequestedLimit()
+    {
+        // Arrange
+        var helper = new TestHelper();
+        var budgetService = CreateBudgetService(helper);
+        var month = new DateOnly(2026, 1, 1);
+
+        var parent = AddBudget(helper, AutoUpdateParentCategory, 500, month, true);
+        helper.UserDataContext.SaveChanges();
+
+        // Act
+        await budgetService.UpdateBudgetAsync(
+            helper.demoUser.Id,
+            new BudgetUpdateRequest { ID = parent.ID, Limit = 300 }
+        );
+
+        // Assert
+        parent.Limit.Should().Be(300);
+    }
+
+    [Fact]
+    public async Task DeleteBudgetAsync_WhenParentAutoUpdates_ShouldLowerParent()
+    {
+        // Arrange
+        var helper = new TestHelper();
+        var budgetService = CreateBudgetService(helper);
+        var month = new DateOnly(2026, 1, 1);
+
+        var parent = AddBudget(helper, AutoUpdateParentCategory, 500, month, true);
+        AddBudget(helper, "Paycheck", 200, month);
+        var child = AddBudget(helper, "Bonus", 300, month);
+        helper.UserDataContext.SaveChanges();
+
+        // Act
+        await budgetService.DeleteBudgetAsync(helper.demoUser.Id, child.ID);
+
+        // Assert
+        helper.UserDataContext.Budgets.Should().HaveCount(2);
+        parent.Limit.Should().Be(200);
+    }
+
+    [Fact]
+    public async Task CreateBudgetsAsync_WhenPriorParentAutoUpdates_ShouldInheritAndMatchChildren()
+    {
+        // Arrange
+        var helper = new TestHelper();
+        var budgetService = CreateBudgetService(helper);
+        var january = new DateOnly(2026, 1, 1);
+        var february = new DateOnly(2026, 2, 1);
+
+        AddBudget(helper, AutoUpdateParentCategory, 500, january, true);
+        helper.UserDataContext.SaveChanges();
+
+        // Act
+        await budgetService.CreateBudgetsAsync(
+            helper.demoUser.Id,
+            [
+                new BudgetCreateRequest
+                {
+                    Category = AutoUpdateParentCategory,
+                    Limit = 500,
+                    Month = february,
+                },
+                new BudgetCreateRequest
+                {
+                    Category = "Paycheck",
+                    Limit = 200,
+                    Month = february,
+                },
+            ]
+        );
+
+        // Assert
+        var parent = helper.UserDataContext.Budgets.Single(b =>
+            b.Category == AutoUpdateParentCategory && b.Month == february
+        );
+        parent.AutoUpdateLimit.Should().BeTrue();
+        parent.Limit.Should().Be(200);
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task CreateBudgetsAsync_WhenParentIsCreatedFromChild_ShouldAutoUpdateUnlessTurnedOffEarlier(
+        bool? earlierSetting,
+        bool expected
+    )
+    {
+        // Arrange
+        var helper = new TestHelper();
+        var budgetService = CreateBudgetService(helper);
+        var february = new DateOnly(2026, 2, 1);
+
+        if (earlierSetting.HasValue)
+        {
+            AddBudget(
+                helper,
+                AutoUpdateParentCategory,
+                500,
+                new DateOnly(2026, 1, 1),
+                earlierSetting.Value
+            );
+            helper.UserDataContext.SaveChanges();
+        }
+
+        // Act
+        await budgetService.CreateBudgetsAsync(
+            helper.demoUser.Id,
+            [
+                new BudgetCreateRequest
+                {
+                    Category = "Paycheck",
+                    Limit = 200,
+                    Month = february,
+                },
+                new BudgetCreateRequest
+                {
+                    Category = "Bonus",
+                    Limit = 300,
+                    Month = february,
+                },
+            ],
+            true
+        );
+
+        // Assert
+        var parent = helper.UserDataContext.Budgets.Single(b =>
+            b.Category == AutoUpdateParentCategory && b.Month == february
+        );
+        parent.AutoUpdateLimit.Should().Be(expected);
+        parent.Limit.Should().Be(500);
+    }
+
+    [Fact]
+    public async Task CreateBudgetsAsync_WhenParentIsCreatedDirectly_ShouldNotAutoUpdate()
+    {
+        // Arrange
+        var helper = new TestHelper();
+        var budgetService = CreateBudgetService(helper);
+
+        // Act
+        await budgetService.CreateBudgetsAsync(
+            helper.demoUser.Id,
+            [
+                new BudgetCreateRequest
+                {
+                    Category = AutoUpdateParentCategory,
+                    Limit = 500,
+                    Month = new DateOnly(2026, 1, 1),
+                },
+            ],
+            true
+        );
+
+        // Assert
+        helper.UserDataContext.Budgets.Single().AutoUpdateLimit.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task UpdateBudgetAsync_WhenParentIsMissing_ShouldCreateAutoUpdatingParent()
+    {
+        // Arrange
+        var helper = new TestHelper();
+        var budgetService = CreateBudgetService(helper);
+        var child = AddBudget(helper, "Paycheck", 200, new DateOnly(2026, 1, 1));
+        helper.UserDataContext.SaveChanges();
+
+        // Act
+        await budgetService.UpdateBudgetAsync(
+            helper.demoUser.Id,
+            new BudgetUpdateRequest { ID = child.ID, Limit = 250 }
+        );
+
+        // Assert
+        var parent = helper.UserDataContext.Budgets.Single(b =>
+            b.Category == AutoUpdateParentCategory
+        );
+        parent.AutoUpdateLimit.Should().BeTrue();
+        parent.Limit.Should().Be(250);
+    }
+
+    [Fact]
+    public async Task ImportBudgetAsync_WhenParentIsMissing_ShouldCreateAutoUpdatingParent()
+    {
+        // Arrange
+        var helper = new TestHelper();
+        var budgetService = CreateBudgetService(helper);
+
+        // Act
+        await budgetService.ImportBudgetAsync(
+            helper.demoUser.Id,
+            new BudgetImportRequest
+            {
+                Month = new DateOnly(2026, 1, 1),
+                Items = [new BudgetImportItemRequest { Category = "Paycheck", Limit = 200 }],
+            }
+        );
+
+        // Assert
+        var parent = helper.UserDataContext.Budgets.Single(b =>
+            b.Category == AutoUpdateParentCategory
+        );
+        parent.AutoUpdateLimit.Should().BeTrue();
+        parent.Limit.Should().Be(200);
+    }
+
+    [Fact]
+    public async Task ImportBudgetAsync_WhenParentAutoUpdates_ShouldMatchImportedChildren()
+    {
+        // Arrange
+        var helper = new TestHelper();
+        var budgetService = CreateBudgetService(helper);
+        var month = new DateOnly(2026, 1, 1);
+
+        var parent = AddBudget(helper, AutoUpdateParentCategory, 500, month, true);
+        AddBudget(helper, "Paycheck", 500, month);
+        helper.UserDataContext.SaveChanges();
+
+        // Act
+        await budgetService.ImportBudgetAsync(
+            helper.demoUser.Id,
+            new BudgetImportRequest
+            {
+                Month = month,
+                Items = [new BudgetImportItemRequest { Category = "Paycheck", Limit = 200 }],
+            }
+        );
+
+        // Assert
+        parent.Limit.Should().Be(200);
+    }
+
     private const string RolloverParentCategory = "Food & Dining";
 
     private static Budget AddParentBudget(
@@ -1334,7 +1653,10 @@ public class BudgetServiceTests
         var updatedBudgetFromDb = helper.UserDataContext.Budgets.Single(b =>
             b.ID == existingBudget.ID
         );
-        updatedBudgetFromDb.Should().BeEquivalentTo(updatedBudget);
+        updatedBudgetFromDb
+            .Should()
+            .BeEquivalentTo(updatedBudget, options => options.Excluding(b => b.AutoUpdateLimit));
+        updatedBudgetFromDb.AutoUpdateLimit.Should().BeFalse();
     }
 
     [Fact]

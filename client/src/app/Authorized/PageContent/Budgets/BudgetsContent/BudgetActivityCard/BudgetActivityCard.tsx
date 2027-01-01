@@ -1,15 +1,15 @@
 import { Flex, Group, Stack } from "@mantine/core";
 import { BodyText, Card, Skeleton, CardHeader } from "@teelur/budget-board-ui";
 import React from "react";
-import BudgetSummaryItem from "./BudgetSummaryItem/BudgetSummaryItem";
+import BudgetSummaryItem from "../BudgetSummaryItem/BudgetSummaryItem";
 import { IBudget } from "~/models/budget";
 import { ICategory } from "~/models/category";
 import { areStringsEqual } from "~/helpers/utils";
 import { getRangeRolloverBudgetIds, StatusColorType } from "~/helpers/budgets";
 import { useTranslation } from "react-i18next";
-import { PiggyBankIcon } from "lucide-react";
+import { ActivityIcon } from "lucide-react";
 
-interface BudgetSummaryCardProps {
+interface BudgetActivityCardProps {
   incomeCategories: ICategory[];
   expenseCategories: ICategory[];
   budgets: IBudget[];
@@ -22,7 +22,9 @@ interface BudgetSummaryCardProps {
   isForecastError: boolean;
 }
 
-const BudgetSummaryCard = (props: BudgetSummaryCardProps): React.ReactNode => {
+const BudgetActivityCard = (
+  props: BudgetActivityCardProps,
+): React.ReactNode => {
   const { t } = useTranslation();
 
   const rangeRolloverBudgetIds = getRangeRolloverBudgetIds(props.budgets);
@@ -108,7 +110,7 @@ const BudgetSummaryCard = (props: BudgetSummaryCardProps): React.ReactNode => {
 
   return (
     <Card>
-      <CardHeader icon={<PiggyBankIcon />} title={t("budget_summary")} />
+      <CardHeader icon={<ActivityIcon />} title={t("budget_activity")} />
       <Card.Section py="0.25rem" px="0.5rem">
         {props.isForecastError && (
           <Group gap="0.25rem" px="0.75rem" mt="0.25rem">
@@ -124,7 +126,7 @@ const BudgetSummaryCard = (props: BudgetSummaryCardProps): React.ReactNode => {
         ) : (
           <Stack gap="0.25rem">
             <BudgetSummaryItem
-              label={t("income")}
+              label={t("budget_breakdown_received")}
               amount={incomeTransactionsTotal}
               total={incomeBudgetsTotal}
               projectedAmount={projectedIncomeTransactionsTotal}
@@ -132,20 +134,12 @@ const BudgetSummaryCard = (props: BudgetSummaryCardProps): React.ReactNode => {
               showDivider={incomeBudgetsTotal <= 0}
             />
             <BudgetSummaryItem
-              label={t("expenses")}
+              label={t("budget_breakdown_spent")}
               amount={expenseTransactionsTotal}
               total={expenseBudgetsTotal}
               projectedAmount={projectedExpenseTransactionsTotal}
               budgetValueType={StatusColorType.Expense}
               showDivider={expenseBudgetsTotal <= 0}
-            />
-            <BudgetSummaryItem
-              label={t("net_expenses")}
-              amount={incomeTransactionsTotal + expenseTransactionsTotal}
-              projectedAmount={projectedNetExpensesTotal}
-              budgetValueType={StatusColorType.Total}
-              hideProgress
-              showDivider
             />
           </Stack>
         )}
@@ -194,4 +188,4 @@ const BudgetSummaryCard = (props: BudgetSummaryCardProps): React.ReactNode => {
   );
 };
 
-export default BudgetSummaryCard;
+export default BudgetActivityCard;

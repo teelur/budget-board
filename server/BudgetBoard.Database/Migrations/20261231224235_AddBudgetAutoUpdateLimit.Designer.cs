@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace BudgetBoard.Database.Migrations;
 
 [DbContext(typeof(UserDataContext))]
-[Migration("20261230221400_AddGoalCategory")]
-partial class _20261230221400_AddGoalCategory
+[Migration("20261231224235_AddBudgetAutoUpdateLimit")]
+partial class _20261231224235_AddBudgetAutoUpdateLimit
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -379,6 +379,9 @@ partial class _20261230221400_AddGoalCategory
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid");
 
+                b.Property<bool>("AutoUpdateLimit")
+                    .HasColumnType("boolean");
+
                 b.Property<string>("Category")
                     .IsRequired()
                     .HasColumnType("text");
@@ -496,9 +499,6 @@ partial class _20261230221400_AddGoalCategory
                 b.Property<decimal>("Amount")
                     .HasColumnType("numeric");
 
-                b.Property<Guid?>("CategoryID")
-                    .HasColumnType("uuid");
-
                 b.Property<DateOnly?>("CompleteDate")
                     .HasColumnType("date");
 
@@ -522,8 +522,6 @@ partial class _20261230221400_AddGoalCategory
                     .HasColumnType("uuid");
 
                 b.HasKey("ID");
-
-                b.HasIndex("CategoryID");
 
                 b.HasIndex("UserID");
 
@@ -1522,18 +1520,11 @@ partial class _20261230221400_AddGoalCategory
 
         modelBuilder.Entity("BudgetBoard.Database.Models.Goal", b =>
             {
-                b.HasOne("BudgetBoard.Database.Models.Category", "Category")
-                    .WithMany()
-                    .HasForeignKey("CategoryID")
-                    .OnDelete(DeleteBehavior.NoAction);
-
                 b.HasOne("BudgetBoard.Database.Models.ApplicationUser", "User")
                     .WithMany("Goals")
                     .HasForeignKey("UserID")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
-
-                b.Navigation("Category");
 
                 b.Navigation("User");
             });

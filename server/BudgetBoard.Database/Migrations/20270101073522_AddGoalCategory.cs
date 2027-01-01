@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace BudgetBoard.Database.Migrations;
 
 /// <inheritdoc />
-public partial class _20261230221400_AddGoalCategory : Migration
+public partial class _20270101073522_AddGoalCategory : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
