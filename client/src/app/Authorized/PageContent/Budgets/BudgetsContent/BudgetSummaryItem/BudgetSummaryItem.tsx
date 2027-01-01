@@ -18,6 +18,7 @@ interface BudgetSummaryItemProps {
   total?: number;
   budgetValueType: StatusColorType;
   hideProgress?: boolean;
+  disableStatusColor?: boolean;
   showDivider?: boolean;
 }
 
@@ -64,6 +65,7 @@ const BudgetSummaryItem = (props: BudgetSummaryItemProps): React.ReactNode => {
 
   const amountTextProps = {
     amount: props.amount,
+    disableStatusColor: props.disableStatusColor,
     total: props.total ?? 0,
     type: props.budgetValueType,
     warningThreshold: budgetWarningThreshold,
