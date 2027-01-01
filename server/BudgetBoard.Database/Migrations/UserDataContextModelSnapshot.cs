@@ -16,7 +16,7 @@ partial class UserDataContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261230031844_AddGoalPayoffStrategy";
+    public override string LastMigrationId => "20261231224235_AddBudgetAutoUpdateLimit";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -380,6 +380,9 @@ partial class UserDataContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("ID")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid");
+
+                b.Property<bool>("AutoUpdateLimit")
+                    .HasColumnType("boolean");
 
                 b.Property<string>("Category")
                     .IsRequired()

@@ -111,6 +111,11 @@ public class TransactionCategoryService(
         );
         UpdateChildrenParentValue(userData.TransactionCategories, oldValue, request.Value);
 
+        BudgetHelpers.SyncAutoUpdatedLimits(
+            userData,
+            TransactionCategoriesHelpers.GetAllTransactionCategories(userData)
+        );
+
         await userDataContext.SaveChangesAsync();
 
         static void UpdateBudgetsUsingCategory(
@@ -276,6 +281,10 @@ public class TransactionCategoryService(
         RemoveIconsUsingCategory(transactionCategory.Value, userData.TransactionCategoryIcons);
 
         userData.TransactionCategories.Remove(transactionCategory);
+        BudgetHelpers.SyncAutoUpdatedLimits(
+            userData,
+            TransactionCategoriesHelpers.GetAllTransactionCategories(userData)
+        );
         await userDataContext.SaveChangesAsync();
 
         void RemoveChildrenUsingCategory(string parentValue)
