@@ -258,6 +258,28 @@ export const buildCategoryToLimitsMap = (
   buildCategoryToBudgetValueMap(budgets, categories, (budget) => budget.limit);
 
 /**
+ * Sums budget limits without counting any amount twice. A parent's limit already covers its
+ * children, so a child only counts when its parent has no budget in the same month.
+ */
+export const getPlannedTotal = (
+  budgets: IBudget[],
+  categories: ICategory[],
+): number =>
+  budgets
+    .filter((budget) => {
+      const parent = getParentCategory(budget.category, categories);
+      return (
+        areStringsEqual(parent, budget.category) ||
+        !budgets.some(
+          (other) =>
+            other.month === budget.month &&
+            areStringsEqual(other.category, parent),
+        )
+      );
+    })
+    .reduce((total, budget) => total + budget.limit, 0);
+
+/**
  * A budget's rollover is a running balance, so a later month's value already includes the
  * unspent amounts of earlier months. Across several selected months, only the balance entering
  * the earliest month counts; summing every month's rollover would count the same money twice.
