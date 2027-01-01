@@ -15,7 +15,7 @@ namespace BudgetBoard.IntegrationTests;
 public class DemoSeedServiceTests
 {
     private static readonly Guid DemoUserId = new("00000000-0000-0000-0000-000000000001");
-    private const string DemoEmail = "demo@example.com";
+    private const string DemoUsername = "demo";
 
     #region ResetAndSeedAsync
     [Fact]
@@ -31,7 +31,7 @@ public class DemoSeedServiceTests
 
         // Assert — the seeded demoUser from TestHelper should be gone; only the new demo user remains
         helper.UserDataContext.Users.Should().HaveCount(1);
-        helper.UserDataContext.Users.Single().Email.Should().Be(DemoEmail);
+        helper.UserDataContext.Users.Single().UserName.Should().Be(DemoUsername);
     }
 
     [Fact]
@@ -67,8 +67,8 @@ public class DemoSeedServiceTests
         // Assert
         var demoUser = helper.UserDataContext.Users.Single();
         demoUser.Id.Should().Be(DemoUserId);
-        demoUser.Email.Should().Be(DemoEmail);
-        demoUser.EmailConfirmed.Should().BeTrue();
+        demoUser.UserName.Should().Be(DemoUsername);
+        demoUser.Email.Should().BeNull();
     }
 
     [Fact]

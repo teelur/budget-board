@@ -99,16 +99,14 @@ public class DemoSeedService(
         List<string> errors = [];
 
         // I'm just going to hardcode these values, since it's extremely unlikely anyone would want to override this.
-        var demoEmail = "demo@example.com";
+        var demoUsername = "demo";
         var demoPassword = "demo";
 
         var user = new ApplicationUser
         {
             // Fixed GUID so that login sessions and tokens remain valid after a demo reset.
             Id = new Guid("00000000-0000-0000-0000-000000000001"),
-            UserName = demoEmail,
-            Email = demoEmail,
-            EmailConfirmed = true,
+            UserName = demoUsername,
         };
 
         var createResult = await userManager.CreateAsync(user, demoPassword);
