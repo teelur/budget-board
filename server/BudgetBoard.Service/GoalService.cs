@@ -94,15 +94,6 @@ public class GoalService(
             );
         }
 
-        // The category and the goal are saved together, so neither is left behind alone.
-        await using var transaction = userDataContext.Database.IsRelational()
-            ? await userDataContext.Database.BeginTransactionAsync()
-            : null;
-
-        Guid? categoryId = hasCategory
-            ? await CreateGoalCategoryAsync(userData, request.CategoryName!.Trim())
-            : null;
-
         var newGoal = new Goal
         {
             PayoffStrategy = request.PayoffStrategy,
@@ -114,16 +105,15 @@ public class GoalService(
                 hasCategory || request.ApplyExistingBalanceTowardsGoal ? 0.0M : runningBalance,
             MonthlyContribution = request.MonthlyContribution,
             Accounts = accounts,
-            CategoryID = categoryId,
+            // Saved together with the goal, so neither is left behind alone.
+            Category = hasCategory
+                ? BuildGoalCategory(userData, request.CategoryName!.Trim())
+                : null,
             UserID = userData.Id,
         };
 
         userDataContext.Goals.Add(newGoal);
         await userDataContext.SaveChangesAsync();
-        if (transaction != null)
-        {
-            await transaction.CommitAsync();
-        }
 
         if (hasCategory)
         {
@@ -560,30 +550,21 @@ public class GoalService(
     }
 
     /// <summary>
-    /// Creates the category that tracks a goal, as a child of the "Goals" category.
+    /// The category that tracks a goal, as a child of the "Goals" category. Its name is checked
+    /// here, and the caller saves it.
     /// </summary>
-    /// <returns>The ID of the new category.</returns>
-    private async Task<Guid> CreateGoalCategoryAsync(ApplicationUser userData, string name)
-    {
-        var parent = GetGoalsParent(userData);
-        var value = GetAvailableCategoryValue(
-            name,
-            TransactionCategoriesHelpers.GetAllTransactionCategories(userData),
-            null
-        );
-
-        await transactionCategoryService.CreateTransactionCategoryAsync(
-            userData.Id,
-            new TransactionCategoryCreateRequest
-            {
-                Value = value,
-                Parent = parent,
-                CategoryType = TransactionCategoryTypes.Expense,
-            }
-        );
-
-        return userData.TransactionCategories.Single(c => c.Value == value).ID;
-    }
+    private static Category BuildGoalCategory(ApplicationUser userData, string name) =>
+        new()
+        {
+            Value = GetAvailableCategoryValue(
+                name,
+                TransactionCategoriesHelpers.GetAllTransactionCategories(userData),
+                null
+            ),
+            Parent = GetGoalsParent(userData),
+            CategoryType = TransactionCategoryTypes.Expense,
+            UserID = userData.Id,
+        };
 
     /// <summary>
     /// The parent for goal categories: "Goals". Empty when a user's own "Goals" category is a

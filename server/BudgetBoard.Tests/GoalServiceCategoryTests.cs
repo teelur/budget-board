@@ -251,41 +251,6 @@ public class GoalServiceCategoryTests
         helper.UserDataContext.TransactionCategories.Should().BeEmpty();
         helper.UserDataContext.Goals.Should().BeEmpty();
     }
-
-    [Fact]
-    public async Task CreateGoalAsync_WhenCategoryCannotBeCreated_ShouldNotLeaveAGoalBehind()
-    {
-        // Arrange
-        var helper = new TestHelper();
-        var userSettings = new UserSettingsFaker(helper.demoUser.Id).Generate();
-        userSettings.DisableBuiltInTransactionCategories = true;
-        helper.UserDataContext.UserSettings.Add(userSettings);
-        helper.UserDataContext.SaveChanges();
-        var (goalService, _) = CreateServices(helper, wrapCategoryService: _ =>
-        {
-            var failing = new Mock<ITransactionCategoryService>();
-            failing
-                .Setup(s =>
-                    s.CreateTransactionCategoryAsync(
-                        It.IsAny<Guid>(),
-                        It.IsAny<ITransactionCategoryCreateRequest>()
-                    )
-                )
-                .ThrowsAsync(new BudgetBoardServiceException("failed"));
-            return failing.Object;
-        });
-
-        // Act
-        Func<Task> act = async () =>
-            await goalService.CreateGoalAsync(helper.demoUser.Id, CreateRequest("Trip"));
-
-        // Assert
-        await act.Should().ThrowAsync<BudgetBoardServiceException>().WithMessage("failed");
-        // A later save in the same request must not bring the goal back either.
-        helper.UserDataContext.SaveChanges();
-        helper.UserDataContext.Goals.Should().BeEmpty();
-        helper.UserDataContext.Budgets.Should().BeEmpty();
-    }
     #endregion
 
     #region Review follow-ups
@@ -1838,8 +1803,7 @@ public class GoalServiceCategoryTests
 
     private static (GoalService, TransactionCategoryService) CreateServices(
         TestHelper helper,
-        DateOnly? today = null,
-        Func<ITransactionCategoryService, ITransactionCategoryService>? wrapCategoryService = null
+        DateOnly? today = null
     )
     {
         var nowProvider = new Mock<INowProvider>();
@@ -1866,7 +1830,7 @@ public class GoalServiceCategoryTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             Mock.Of<INotificationDispatcher>(),
-            wrapCategoryService?.Invoke(categoryService) ?? categoryService,
+            categoryService,
             budgetService
         );
 
