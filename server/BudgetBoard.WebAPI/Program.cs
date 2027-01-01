@@ -355,8 +355,11 @@ builder.Services.AddScoped<INotificationActivityService, NotificationActivitySer
 builder.Services.AddHttpClient(SimpleFinService.ClientName)
     .RemoveAllLoggers()
     .ConfigureHttpClient(client =>
-        client.MaxResponseContentBufferSize = SimpleFinService.MaxResponseContentBufferSize
-    )
+    {
+        client.MaxResponseContentBufferSize = SimpleFinService.MaxResponseContentBufferSize;
+        // SimpleFIN can take close to a minute per response, and redirects add to that.
+        client.Timeout = TimeSpan.FromMinutes(5);
+    })
     .ConfigurePrimaryHttpMessageHandler(services =>
         PublicNetworkHttpHandler.Create(
             services.GetRequiredService<IStringLocalizer<ResponseStrings>>(),
@@ -406,6 +409,8 @@ if (!builder.Configuration.GetValue<bool>("DISABLE_AUTO_SYNC"))
         ",",
         Enumerable.Range(0, 24).Where(hour => hour % syncIntervalHours == 0)
     );
+    // SimpleFIN is slower on the hour, when many clients sync, so pick another minute.
+    var syncMinute = Random.Shared.Next(1, 60);
 
     builder.Services.AddQuartz(options =>
     {
@@ -423,7 +428,7 @@ if (!builder.Configuration.GetValue<bool>("DISABLE_AUTO_SYNC"))
                 .ForJob(jobKey)
                 .WithIdentity("SyncBackgroundJob.Schedule")
                 .WithCronSchedule(
-                    $"0 0 {syncHours} * * ?",
+                    $"0 {syncMinute} {syncHours} * * ?",
                     schedule => schedule.InTimeZone(TimeZoneInfo.Local)
                 )
         );
