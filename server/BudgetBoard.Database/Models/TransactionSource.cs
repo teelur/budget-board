@@ -10,7 +10,6 @@ public static class TransactionSource
         [Manual, SimpleFIN, LunchFlow],
         StringComparer.Ordinal
     );
-    public static IReadOnlyCollection<string> AllowedValues => _allowedValues;
 
     public static bool IsValid(string source)
     {
