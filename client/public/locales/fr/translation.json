@@ -428,7 +428,6 @@
   "generate_new_recovery_codes": "Générer de nouveaux codes de récupération",
   "german": "Allemand",
   "github_repository": "Dépôt GitHub",
-  "goal_category": "Catégorie d’objectif",
   "goal_completed_date_styled": "<0>Terminé :</0> <1>{{date}}</1>",
   "goal_completed_total_styled": "<0>Total : </0> <1>{{amount}}</1>",
   "goal_created_successfully": "Objectif créé avec succès.",
