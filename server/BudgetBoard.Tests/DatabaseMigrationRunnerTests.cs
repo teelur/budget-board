@@ -258,7 +258,7 @@ public class DatabaseMigrationRunnerTests
 
             await using var connection = new NpgsqlConnection(testConnectionString);
             await connection.OpenAsync();
-            // The second large object belongs to no user, as after a user was deleted.
+            // No settings point at the second large object, so the migration must leave it alone.
             await ExecuteAsync(
                 connection,
                 $"""
@@ -292,7 +292,7 @@ public class DatabaseMigrationRunnerTests
             settings[trained.Id].AutoCategorizerLastTrained.Should().Be(new DateOnly(2026, 1, 15));
             settings[missing.Id].EnableAutoCategorizer.Should().BeFalse();
             settings[missing.Id].AutoCategorizerLastTrained.Should().BeNull();
-            (await CountLargeObjectsAsync(connection)).Should().Be(0);
+            (await ReadLargeObjectIdsAsync(connection)).Should().Be("1002");
 
             await context.Database.MigrateAsync(previousMigration);
 
@@ -310,13 +310,13 @@ public class DatabaseMigrationRunnerTests
             await ExecuteAsync(adminConnection, $"DROP DATABASE {databaseName} WITH (FORCE)");
         }
 
-        static async Task<long> CountLargeObjectsAsync(NpgsqlConnection connection)
+        static async Task<string> ReadLargeObjectIdsAsync(NpgsqlConnection connection)
         {
             await using var command = new NpgsqlCommand(
-                "SELECT COUNT(*) FROM pg_largeobject_metadata",
+                "SELECT string_agg(oid::text, ',' ORDER BY oid) FROM pg_largeobject_metadata",
                 connection
             );
-            return (long)(await command.ExecuteScalarAsync())!;
+            return (string)(await command.ExecuteScalarAsync())!;
         }
     }
 

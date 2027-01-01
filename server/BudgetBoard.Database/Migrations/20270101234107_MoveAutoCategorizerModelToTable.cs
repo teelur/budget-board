@@ -60,11 +60,15 @@ public partial class MoveAutoCategorizerModelToTable : Migration
             """
         );
 
-        // Only the categorizer used large objects, so this also removes those of deleted users.
+        // Remove only the large objects that settings point at. Others may not be ours.
         migrationBuilder.Sql(
             """
-            SELECT lo_unlink(oid) FROM pg_largeobject_metadata
-            WHERE lomowner = (SELECT oid FROM pg_roles WHERE rolname = current_user);
+            SELECT lo_unlink(large_object.oid)
+            FROM pg_largeobject_metadata AS large_object
+            WHERE large_object.oid IN (
+                SELECT "AutoCategorizerModelOID"::oid FROM "UserSettings"
+                WHERE "AutoCategorizerModelOID" IS NOT NULL
+            );
             """
         );
 
