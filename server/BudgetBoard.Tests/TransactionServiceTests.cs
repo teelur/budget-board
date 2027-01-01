@@ -3242,6 +3242,7 @@ public class TransactionServiceTests
                     5
                 )
             );
+        var recurringRuleService = new Mock<IRecurringRuleService>();
         var service = new TransactionService(
             Mock.Of<ILogger<ITransactionService>>(),
             helper.UserDataContext,
@@ -3250,7 +3251,7 @@ public class TransactionServiceTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
             CreateTagService(helper),
-            Mock.Of<IRecurringRuleService>()
+            recurringRuleService.Object
         );
 
         var summary = await service.AutoCategorizeTransactionsAsync(helper.demoUser.Id);
@@ -3263,6 +3264,15 @@ public class TransactionServiceTests
         saved[categorizedMeanwhile.ID].Category.Should().Be("Education");
         saved[deletedMeanwhile.ID].Category.Should().BeNull();
         saved[hidden.ID].Category.Should().BeNull();
+        // Categorizing matches recurring rules, the same as a manual edit.
+        recurringRuleService.Verify(
+            r =>
+                r.MatchTransactionAsync(
+                    helper.demoUser.Id,
+                    It.Is<Transaction>(t => t.ID == eligible.ID)
+                ),
+            Times.Once
+        );
     }
 
     private static ITagService CreateTagService(TestHelper helper) =>
