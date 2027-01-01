@@ -1,13 +1,7 @@
 namespace BudgetBoard.Database.Models;
 
-/// <summary>
-/// Describes how a transaction was associated with its recurring rule.
-/// </summary>
 public enum RecurringLinkSource
 {
-    /// <summary>
-    /// The user associated the transaction.
-    /// </summary>
     Manual,
 
     /// <summary>

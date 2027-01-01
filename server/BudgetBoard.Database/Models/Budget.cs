@@ -1,28 +1,13 @@
 ﻿namespace BudgetBoard.Database.Models;
 
-/// <summary>
-/// Represents a budget for a specific category and month.
-/// </summary>
 public class Budget
 {
-    /// <summary>
-    /// Unique identifier for the budget.
-    /// </summary>
     public Guid ID { get; set; } = Guid.NewGuid();
 
-    /// <summary>
-    /// The month the budget applies to.
-    /// </summary>
     public required DateOnly Month { get; set; }
 
-    /// <summary>
-    /// The category for which the budget is set.
-    /// </summary>
     public required string Category { get; set; }
 
-    /// <summary>
-    /// The spending limit for the category.
-    /// </summary>
     public required decimal Limit { get; set; }
 
     /// <summary>
@@ -37,13 +22,7 @@ public class Budget
     /// </summary>
     public bool AutoUpdateLimit { get; set; } = false;
 
-    /// <summary>
-    /// Identifier for the user who owns the budget.
-    /// </summary>
     public required Guid UserID { get; set; }
 
-    /// <summary>
-    /// Reference to the owning user.
-    /// </summary>
     public ApplicationUser? User { get; set; } = null;
 }
