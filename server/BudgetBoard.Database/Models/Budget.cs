@@ -32,6 +32,12 @@ public class Budget
     public DateOnly? RolloverStartMonth { get; set; } = null;
 
     /// <summary>
+    /// Whether a parent category's limit always matches the total of its subcategory budgets.
+    /// Has no effect on subcategories, or on a parent with no subcategory budgets.
+    /// </summary>
+    public bool AutoUpdateLimit { get; set; } = false;
+
+    /// <summary>
     /// Identifier for the user who owns the budget.
     /// </summary>
     public required Guid UserID { get; set; }

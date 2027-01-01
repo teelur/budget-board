@@ -10,7 +10,8 @@ import {
   buildCategoryToDirectTransactionsTotalMap,
   buildCategoryToTransactionsTotalMap,
 } from "~/helpers/transactions";
-import BudgetSummaryCard from "./BudgetSummaryCard/BudgetSummaryCard";
+import BudgetActivityCard from "./BudgetActivityCard/BudgetActivityCard";
+import BudgetPlanCard from "./BudgetPlanCard/BudgetPlanCard";
 import BudgetsGroup from "./BudgetsGroup/BudgetsGroup";
 import UnbudgetedGroup from "./UnbudgetedGroup/UnbudgetedGroup";
 import { areStringsEqual } from "~/helpers/utils";
@@ -228,7 +229,7 @@ const BudgetsContent = (props: BudgetsContentProps) => {
         w={{ base: "100%", md: "20%" }}
         h={{ base: "auto", md: "100%" }}
       >
-        <BudgetSummaryCard
+        <BudgetActivityCard
           incomeCategories={incomeCategoryTree}
           expenseCategories={expenseCategoryTree}
           budgets={props.budgets}
@@ -247,6 +248,11 @@ const BudgetsContent = (props: BudgetsContentProps) => {
             recurringForecastQueries.isPending
           }
           isForecastError={recurringForecastQueries.isError}
+        />
+        <BudgetPlanCard
+          incomeBudgets={incomeBudgets}
+          expenseBudgets={expenseBudgets}
+          isPending={props.isPending ?? false}
         />
         <FixParentBudgetButton
           budgets={props.budgets}

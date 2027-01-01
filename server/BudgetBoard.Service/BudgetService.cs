@@ -86,9 +86,16 @@ public class BudgetService(
                     errors.Add(error);
                     continue;
                 }
+                newParentBudget!.AutoUpdateLimit = GetAutoUpdateLimitForCreatedParent(
+                    userData,
+                    parentCategory,
+                    request.Month
+                );
                 newBudgetsCount++;
             }
         }
+
+        BudgetHelpers.SyncAutoUpdatedLimits(userData, allCategories);
 
         await userDataContext.SaveChangesAsync();
         if (errors.Count > 0)
@@ -227,6 +234,12 @@ public class BudgetService(
             }
         }
 
+        if (isParent && request.AutoUpdateLimit.HasValue)
+        {
+            budget.AutoUpdateLimit = request.AutoUpdateLimit.Value;
+        }
+        BudgetHelpers.SyncAutoUpdatedLimits(userData, allCategories);
+
         // If the budget being updated is a parent category, ensure that the sum of its children does not exceed the new limit.
         if (isParent)
         {
@@ -286,6 +299,11 @@ public class BudgetService(
                     Month = budget.Month,
                     Category = parentCategory,
                     Limit = childBudgetsLimitTotal,
+                    AutoUpdateLimit = GetAutoUpdateLimitForCreatedParent(
+                        userData,
+                        parentCategory,
+                        budget.Month
+                    ),
                     UserID = userData.Id,
                 };
                 userDataContext.Budgets.Add(newParentBudget);
@@ -316,6 +334,11 @@ public class BudgetService(
             {
                 userDataContext.Budgets.Remove(childBudget);
             }
+        }
+        else
+        {
+            userData.Budgets.Remove(budget);
+            BudgetHelpers.SyncAutoUpdatedLimits(userData, allCategories);
         }
 
         await userDataContext.SaveChangesAsync();
@@ -700,6 +723,11 @@ public class BudgetService(
                     Category = categoryName,
                     Limit = limit,
                     RolloverStartMonth = resolvedRolloverStartMonth,
+                    AutoUpdateLimit = GetInheritedAutoUpdateLimit(
+                        userData,
+                        categoryName,
+                        targetMonth
+                    ),
                     UserID = userData.Id,
                 };
                 userDataContext.Budgets.Add(newBudget);
@@ -756,6 +784,11 @@ public class BudgetService(
                     Month = targetMonth,
                     Category = parent.Value,
                     Limit = childTotal,
+                    AutoUpdateLimit = GetAutoUpdateLimitForCreatedParent(
+                        userData,
+                        parent.Value,
+                        targetMonth
+                    ),
                     UserID = userData.Id,
                 };
                 userDataContext.Budgets.Add(newParentBudget);
@@ -765,6 +798,8 @@ public class BudgetService(
                 }
             }
         }
+
+        BudgetHelpers.SyncAutoUpdatedLimits(userData, allCategories);
 
         await userDataContext.SaveChangesAsync();
     }
@@ -857,6 +892,11 @@ public class BudgetService(
                 ? null
                 : NormalizeToMonth(request.RolloverStartMonth)
                     ?? GetInheritedRolloverStartMonth(userData, request.Category, request.Month),
+            AutoUpdateLimit = GetInheritedAutoUpdateLimit(
+                userData,
+                request.Category,
+                request.Month
+            ),
             UserID = userData.Id,
         };
 
@@ -948,6 +988,31 @@ public class BudgetService(
         ApplicationUser userData,
         string category,
         DateOnly month
+    ) => GetMostRecentEarlierBudget(userData, category, month)?.RolloverStartMonth;
+
+    /// <summary>
+    /// A new budget keeps the auto-update setting of the most recent earlier budget for its category.
+    /// </summary>
+    private static bool GetInheritedAutoUpdateLimit(
+        ApplicationUser userData,
+        string category,
+        DateOnly month
+    ) => GetMostRecentEarlierBudget(userData, category, month)?.AutoUpdateLimit ?? false;
+
+    /// <summary>
+    /// A parent budget created on the user's behalf from its subcategories was never given a limit of
+    /// its own, so it follows them unless an earlier budget for the category says otherwise.
+    /// </summary>
+    private static bool GetAutoUpdateLimitForCreatedParent(
+        ApplicationUser userData,
+        string parentCategory,
+        DateOnly month
+    ) => GetMostRecentEarlierBudget(userData, parentCategory, month)?.AutoUpdateLimit ?? true;
+
+    private static Budget? GetMostRecentEarlierBudget(
+        ApplicationUser userData,
+        string category,
+        DateOnly month
     ) =>
         userData
             .Budgets.Where(b =>
@@ -955,8 +1020,7 @@ public class BudgetService(
                 && NormalizeToMonth(b.Month) < NormalizeToMonth(month)
             )
             .OrderByDescending(b => b.Month)
-            .FirstOrDefault()
-            ?.RolloverStartMonth;
+            .FirstOrDefault();
 
     /// <summary>
     /// Totals transaction amounts per category and month, mirroring how the budgets page
