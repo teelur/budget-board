@@ -3192,6 +3192,89 @@ public class TransactionServiceTests
         return transaction;
     }
 
+    [Fact]
+    public async Task AutoCategorizeTransactionsAsync_SavesOnlyStillEligiblePredictions()
+    {
+        var helper = new TestHelper();
+        var accountFaker = new AccountFaker(helper.demoUser.Id);
+        var account = accountFaker.Generate();
+        account.Deleted = null;
+        account.HideAccount = false;
+        account.HideTransactions = false;
+        var hiddenAccount = accountFaker.Generate();
+        hiddenAccount.Deleted = null;
+        hiddenAccount.HideAccount = true;
+        hiddenAccount.HideTransactions = false;
+        helper.UserDataContext.Accounts.AddRange(account, hiddenAccount);
+
+        Transaction Create(Guid accountId, string? category = null, DateTime? deleted = null) =>
+            new()
+            {
+                AccountID = accountId,
+                Amount = 10,
+                Date = new DateOnly(2026, 1, 1),
+                MerchantName = "Merchant",
+                Source = "test",
+                Category = category,
+                Deleted = deleted,
+            };
+        var eligible = Create(account.ID);
+        var categorizedMeanwhile = Create(account.ID, category: "Education");
+        var deletedMeanwhile = Create(account.ID, deleted: DateTime.UtcNow);
+        var hidden = Create(hiddenAccount.ID);
+        Transaction[] transactions = [eligible, categorizedMeanwhile, deletedMeanwhile, hidden];
+        helper.UserDataContext.Transactions.AddRange(transactions);
+        helper.UserDataContext.SaveChanges();
+
+        var categorizer = new Mock<IAutomaticTransactionCategorizerService>();
+        categorizer
+            .Setup(c => c.PredictUncategorizedTransactionsAsync(helper.demoUser.Id))
+            .ReturnsAsync(
+                new AutoCategorizerPredictions(
+                    [
+                        .. transactions.Select(t => new TransactionUpdateRequest
+                        {
+                            ID = t.ID,
+                            Category = new OptionalField<string?>("Auto & Transport"),
+                            Subcategory = new OptionalField<string?>("Auto Insurance"),
+                        }),
+                    ],
+                    5
+                )
+            );
+        var recurringRuleService = new Mock<IRecurringRuleService>();
+        var service = new TransactionService(
+            Mock.Of<ILogger<ITransactionService>>(),
+            helper.UserDataContext,
+            Mock.Of<INowProvider>(),
+            categorizer.Object,
+            TestHelper.CreateMockLocalizer<ResponseStrings>(),
+            TestHelper.CreateMockLocalizer<LogStrings>(),
+            CreateTagService(helper),
+            recurringRuleService.Object
+        );
+
+        var summary = await service.AutoCategorizeTransactionsAsync(helper.demoUser.Id);
+
+        summary.Should().Be("AutoCategorizerRunSummary [1, 5]");
+        helper.UserDataContext.ChangeTracker.Clear();
+        var saved = helper.UserDataContext.Transactions.ToDictionary(t => t.ID);
+        saved[eligible.ID].Category.Should().Be("Auto & Transport");
+        saved[eligible.ID].Subcategory.Should().Be("Auto Insurance");
+        saved[categorizedMeanwhile.ID].Category.Should().Be("Education");
+        saved[deletedMeanwhile.ID].Category.Should().BeNull();
+        saved[hidden.ID].Category.Should().BeNull();
+        // Categorizing matches recurring rules, the same as a manual edit.
+        recurringRuleService.Verify(
+            r =>
+                r.MatchTransactionAsync(
+                    helper.demoUser.Id,
+                    It.Is<Transaction>(t => t.ID == eligible.ID)
+                ),
+            Times.Once
+        );
+    }
+
     private static ITagService CreateTagService(TestHelper helper) =>
         new TagService(helper.UserDataContext, TestHelper.CreateMockLocalizer<ResponseStrings>());
 

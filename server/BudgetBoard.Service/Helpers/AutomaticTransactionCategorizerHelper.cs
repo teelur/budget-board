@@ -97,14 +97,20 @@ public class AutomaticTransactionCategorizerHelper(byte[] mlNetModel)
         ApplicationUser userData
     )
     {
+        // Only categorize automatically if the user has the autoCategorizer on.
+        return userData.UserSettings?.EnableAutoCategorizer == true
+            ? await LoadAutoCategorizerAsync(largeObjectStore, userData)
+            : null;
+    }
+
+    internal static async Task<AutomaticTransactionCategorizerHelper?> LoadAutoCategorizerAsync(
+        ILargeObjectStore largeObjectStore,
+        ApplicationUser userData
+    )
+    {
         AutomaticTransactionCategorizerHelper? autoCategorizer = null;
 
-        // First we check that the user has autoCategorizer on, and has a stored model.
-        if (
-            userData.UserSettings is not null
-            && userData.UserSettings.EnableAutoCategorizer
-            && userData.UserSettings.AutoCategorizerModelOID is not null
-        )
+        if (userData.UserSettings?.AutoCategorizerModelOID is not null)
         {
             // Load the Large Object from the database
             var autoCategorizerTrainingModel = await largeObjectStore.ReadLargeObjectAsync(

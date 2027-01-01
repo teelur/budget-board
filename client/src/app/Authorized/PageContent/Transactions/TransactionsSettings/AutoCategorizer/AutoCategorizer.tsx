@@ -3,6 +3,7 @@ import React from "react";
 import EnableAutoCategorizer from "./EnableAutoCategorizer/EnableAutoCategorizer";
 import AutoCategorizerMinimumProbability from "./AutoCategorizerMinimumProbability/AutoCategorizerMinimumProbability";
 import TrainAutoCategorizerModal from "./TrainAutoCategorizerModal/TrainAutoCategorizerModal";
+import RunAutoCategorizer from "./RunAutoCategorizer/RunAutoCategorizer";
 
 const AutoCategorizer = (): React.ReactNode => {
   return (
@@ -10,6 +11,7 @@ const AutoCategorizer = (): React.ReactNode => {
       <EnableAutoCategorizer />
       <AutoCategorizerMinimumProbability />
       <TrainAutoCategorizerModal />
+      <RunAutoCategorizer />
     </Stack>
   );
 };
