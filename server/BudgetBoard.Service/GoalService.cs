@@ -86,7 +86,13 @@ public class GoalService(
 
         // Payoff goals track a debt balance, so they cannot use a category. The balance of the
         // accounts does not matter here, because goals with a category do not use it.
-        if (hasCategory && request.Amount <= 0)
+        if (hasCategory && request.Amount < 0)
+        {
+            logger.LogError("{LogMessage}", logLocalizer["GoalCategoryTargetLog"]);
+            throw new BudgetBoardServiceException(responseLocalizer["GoalCategoryTargetError"]);
+        }
+
+        if (hasCategory && request.Amount == 0)
         {
             logger.LogError("{LogMessage}", logLocalizer["GoalCategoryNotSupportedLog"]);
             throw new BudgetBoardServiceException(
@@ -288,10 +294,8 @@ public class GoalService(
 
         if (goal.CategoryID.HasValue && request.Amount <= 0)
         {
-            logger.LogError("{LogMessage}", logLocalizer["GoalCategoryNotSupportedLog"]);
-            throw new BudgetBoardServiceException(
-                responseLocalizer["GoalCategoryNotSupportedError"]
-            );
+            logger.LogError("{LogMessage}", logLocalizer["GoalCategoryTargetLog"]);
+            throw new BudgetBoardServiceException(responseLocalizer["GoalCategoryTargetError"]);
         }
 
         List<Account>? accounts = null;

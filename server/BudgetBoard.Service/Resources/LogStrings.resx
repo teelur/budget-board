@@ -547,4 +547,7 @@
     <data name="GoalInvalidPayoffStrategyLog" xml:space="preserve">
         <value>Attempted to set an invalid payoff strategy on a goal.</value>
     </data>
+  <data name="GoalCategoryTargetLog" xml:space="preserve">
+    <value>Attempted to save a category goal without a positive target amount.</value>
+  </data>
 </root>

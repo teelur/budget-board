@@ -646,4 +646,7 @@
     <data name="GoalInvalidPayoffStrategyError" xml:space="preserve">
         <value>Only pay off goals can use a snowball or avalanche strategy.</value>
     </data>
+  <data name="GoalCategoryTargetError" xml:space="preserve">
+    <value>A goal with a budget category needs a target amount above zero.</value>
+  </data>
 </root>
