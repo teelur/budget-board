@@ -24,6 +24,12 @@ public interface IBudgetUpdateRequest
     Guid ID { get; }
     decimal Limit { get; }
     DateOnly? RolloverStartMonth { get; }
+
+    /// <summary>
+    /// Whether the limit should always match the total of the subcategory budgets.
+    /// Null leaves the saved setting unchanged. Ignored for subcategories.
+    /// </summary>
+    bool? AutoUpdateLimit { get; }
 }
 
 public class BudgetUpdateRequest : IBudgetUpdateRequest
@@ -31,6 +37,7 @@ public class BudgetUpdateRequest : IBudgetUpdateRequest
     public Guid ID { get; set; }
     public decimal Limit { get; set; }
     public DateOnly? RolloverStartMonth { get; set; }
+    public bool? AutoUpdateLimit { get; set; }
 
     [JsonConstructor]
     public BudgetUpdateRequest()
@@ -38,6 +45,7 @@ public class BudgetUpdateRequest : IBudgetUpdateRequest
         ID = Guid.NewGuid();
         Limit = 0;
         RolloverStartMonth = null;
+        AutoUpdateLimit = null;
     }
 }
 
@@ -49,6 +57,7 @@ public interface IBudgetResponse
     decimal Limit { get; }
     DateOnly? RolloverStartMonth { get; }
     decimal Rollover { get; }
+    bool AutoUpdateLimit { get; }
     Guid UserID { get; }
 }
 
@@ -65,6 +74,7 @@ public class BudgetResponse : IBudgetResponse
     /// Negative when earlier months were overspent.
     /// </summary>
     public decimal Rollover { get; set; } = 0;
+    public bool AutoUpdateLimit { get; set; } = false;
     public Guid UserID { get; set; } = Guid.NewGuid();
 
     public BudgetResponse(Budget budget, decimal rollover = 0)
@@ -75,6 +85,7 @@ public class BudgetResponse : IBudgetResponse
         Limit = budget.Limit;
         RolloverStartMonth = budget.RolloverStartMonth;
         Rollover = rollover;
+        AutoUpdateLimit = budget.AutoUpdateLimit;
         UserID = budget.UserID;
     }
 }
