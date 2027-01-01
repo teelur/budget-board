@@ -649,4 +649,10 @@
   <data name="GoalCategoryTargetError" xml:space="preserve">
     <value>A goal with a budget category needs a target amount above zero.</value>
   </data>
+  <data name="AutoCategorizerRunNotTrainedError" xml:space="preserve">
+    <value>Auto-Categorizer must be trained before it can be run.</value>
+  </data>
+  <data name="AutoCategorizerRunSummary" xml:space="preserve">
+    <value>Auto-Categorizer categorized {0} of {1} uncategorized transactions.</value>
+  </data>
 </root>
