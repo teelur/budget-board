@@ -90,7 +90,7 @@ public class UserDataContext(DbContextOptions<UserDataContext> options)
     }
 
     // https://www.postgresql.org/docs/current/lo-interfaces.html
-    public async Task<long> WriteLargeObjectAsync(long objectId, byte[] data)
+    async Task<long> ILargeObjectStore.WriteLargeObjectAsync(long objectId, byte[] data)
     {
         var conn = (NpgsqlConnection)Database.GetDbConnection();
 
@@ -160,7 +160,7 @@ public class UserDataContext(DbContextOptions<UserDataContext> options)
     }
 
     // https://www.postgresql.org/docs/current/lo-interfaces.html
-    public async Task<byte[]?> ReadLargeObjectAsync(long objectId)
+    async Task<byte[]?> ILargeObjectStore.ReadLargeObjectAsync(long objectId)
     {
         var conn = (NpgsqlConnection)Database.GetDbConnection();
 

@@ -3,16 +3,16 @@ namespace BudgetBoard.Database.Models;
 public static class SupportedLanguages
 {
     public const string SystemDefault = "default";
-    public const string EnglishUnitedStates = "en-us";
-    public const string German = "de";
-    public const string French = "fr";
-    public const string BrazilianPortuguese = "pt-br";
-    public const string ChineseSimplified = "zh-hans";
-    public const string Indonesian = "id";
-    public const string Italian = "it";
-    public const string Russian = "ru";
+    private const string EnglishUnitedStates = "en-us";
+    private const string German = "de";
+    private const string French = "fr";
+    private const string BrazilianPortuguese = "pt-br";
+    private const string ChineseSimplified = "zh-hans";
+    private const string Indonesian = "id";
+    private const string Italian = "it";
+    private const string Russian = "ru";
 
-    public static List<string> SupportedCultureNames { get; } =
+    public static IReadOnlyList<string> SupportedCultureNames { get; } =
     [
         EnglishUnitedStates,
         German,
@@ -24,6 +24,6 @@ public static class SupportedLanguages
         Russian,
     ];
 
-    public static List<string> AllUserLanguageOptions { get; } =
+    public static IReadOnlyList<string> AllUserLanguageOptions { get; } =
     [SystemDefault, .. SupportedCultureNames];
 }
