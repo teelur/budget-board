@@ -571,7 +571,6 @@
   "sell_price": "Verkaufspreis",
   "sensitive_values_hidden": "Sensible Werte ausgeblendet",
   "sensitive_values_visible": "Sensible Daten eingeblendet",
-  "separator": "Trennzeichen",
   "set": "Setzen",
   "set_access_token": "Access-Token festlegen",
   "set_api_key": "API-Schlüssel festlegen",

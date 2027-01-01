@@ -827,7 +827,6 @@
   "sell_price": "Prix de vente",
   "sensitive_values_hidden": "Valeurs sensibles masquées",
   "sensitive_values_visible": "Valeurs sensibles visibles",
-  "separator": "Séparateur",
   "set": "Définir",
   "set_access_token": "Définir le jeton d'accès",
   "set_api_key": "Définir la clé d'API",
