@@ -253,40 +253,6 @@ public class TransactionCategoryService(
             StringComparer.OrdinalIgnoreCase
         );
 
-        // Goal categories stay under "Goals", so their budgets are not counted next to the "Goals"
-        // budget. A custom "Goals" category replaces the built-in one.
-        if (
-            userData.Goals.Any(g =>
-                g.Category != null
-                && g.Category.Parent.Equals(
-                    TransactionCategoriesConstants.GoalsCategory,
-                    StringComparison.OrdinalIgnoreCase
-                )
-            )
-        )
-        {
-            builtInCategoryValues.Remove(TransactionCategoriesConstants.GoalsCategory);
-            if (
-                !userData.TransactionCategories.Any(c =>
-                    c.Value.Equals(
-                        TransactionCategoriesConstants.GoalsCategory,
-                        StringComparison.OrdinalIgnoreCase
-                    )
-                )
-            )
-            {
-                userDataContext.TransactionCategories.Add(
-                    new Category
-                    {
-                        Value = TransactionCategoriesConstants.GoalsCategory,
-                        Parent = string.Empty,
-                        CategoryType = TransactionCategoryTypes.Expense,
-                        UserID = userData.Id,
-                    }
-                );
-            }
-        }
-
         // Clearing both fields would erase a goal's progress, so when its category is used under
         // another built-in category, it moves up to be the transaction's category.
         var goalCategoryValues = userData
@@ -319,27 +285,6 @@ public class TransactionCategoryService(
             {
                 category.Parent = string.Empty;
             }
-        }
-    }
-
-    /// <inheritdoc />
-    public async Task RemoveCustomGoalsCategoryAsync(Guid userGuid)
-    {
-        var userData = await GetCurrentUserAsync(userGuid);
-
-        // Only a category identical to the built-in one can be replaced by it.
-        var goalsCategory = userData.TransactionCategories.FirstOrDefault(c =>
-            c.Value.Equals(
-                TransactionCategoriesConstants.GoalsCategory,
-                StringComparison.OrdinalIgnoreCase
-            )
-            && string.IsNullOrEmpty(c.Parent)
-            && c.CategoryType == TransactionCategoryTypes.Expense
-            && userData.Goals.All(g => g.CategoryID != c.ID)
-        );
-        if (goalsCategory != null)
-        {
-            userData.TransactionCategories.Remove(goalsCategory);
         }
     }
 
@@ -546,6 +491,7 @@ public class TransactionCategoryService(
                     .Include(u => u.RecurringRules)
                     .Include(u => u.UserSettings)
                     .Include(u => u.Goals)
+                    .ThenInclude(g => g.Category)
         );
     }
 

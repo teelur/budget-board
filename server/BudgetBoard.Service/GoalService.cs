@@ -86,7 +86,7 @@ public class GoalService(
 
         // Payoff goals track a debt balance, so they cannot use a category. The balance of the
         // accounts does not matter here, because goals with a category do not use it.
-        if (hasCategory && request.Amount == 0)
+        if (hasCategory && request.Amount <= 0)
         {
             logger.LogError("{LogMessage}", logLocalizer["GoalCategoryNotSupportedLog"]);
             throw new BudgetBoardServiceException(
@@ -94,7 +94,11 @@ public class GoalService(
             );
         }
 
-        // The category comes first, so that no goal without one is left behind if this fails.
+        // The category and the goal are saved together, so neither is left behind alone.
+        await using var transaction = userDataContext.Database.IsRelational()
+            ? await userDataContext.Database.BeginTransactionAsync()
+            : null;
+
         Guid? categoryId = hasCategory
             ? await CreateGoalCategoryAsync(userData, request.CategoryName!.Trim())
             : null;
@@ -116,15 +120,14 @@ public class GoalService(
 
         userDataContext.Goals.Add(newGoal);
         await userDataContext.SaveChangesAsync();
+        if (transaction != null)
+        {
+            await transaction.CommitAsync();
+        }
 
         if (hasCategory)
         {
-            await UpdateGoalBudgetAsync(
-                userData.Id,
-                newGoal,
-                today,
-                await EstimateGoalBudgetAsync(userData.Id, newGoal, today)
-            );
+            await TryUpdateGoalBudgetAsync(userData.Id, newGoal, today);
         }
     }
 
@@ -293,6 +296,14 @@ public class GoalService(
             ValidatePayoffStrategy(request.PayoffStrategy.Value, goal.InitialAmount);
         }
 
+        if (goal.CategoryID.HasValue && request.Amount <= 0)
+        {
+            logger.LogError("{LogMessage}", logLocalizer["GoalCategoryNotSupportedLog"]);
+            throw new BudgetBoardServiceException(
+                responseLocalizer["GoalCategoryNotSupportedError"]
+            );
+        }
+
         List<Account>? accounts = null;
         if (request.AccountIds != null)
         {
@@ -320,10 +331,12 @@ public class GoalService(
                 .ToList();
         }
 
+        // A category the user named themselves keeps its name.
         var renameCategory =
             goal.Category != null
             && !string.IsNullOrWhiteSpace(request.Name)
-            && !request.Name.Equals(goal.Name, StringComparison.Ordinal);
+            && !request.Name.Equals(goal.Name, StringComparison.Ordinal)
+            && IsAutomaticCategoryValue(goal.Category.Value, goal.Name);
         var oldEstimate = await EstimateGoalBudgetAsync(userData.Id, goal, today);
 
         if (!string.IsNullOrEmpty(request.Name))
@@ -362,11 +375,7 @@ public class GoalService(
 
         // An edit that does not change what this month needs leaves a budget the user has edited
         // alone.
-        var estimate = await EstimateGoalBudgetAsync(userData.Id, goal, today);
-        if (estimate != oldEstimate)
-        {
-            await UpdateGoalBudgetAsync(userData.Id, goal, today, estimate);
-        }
+        await TryUpdateGoalBudgetAsync(userData.Id, goal, today, oldEstimate);
     }
 
     /// <inheritdoc />
@@ -378,7 +387,7 @@ public class GoalService(
         if (goal.Category != null && string.IsNullOrEmpty(goal.Category.Parent))
         {
             // The category was moved to the top level, but its history still belongs in "Goals".
-            goal.Category.Parent = await GetOrCreateGoalsParentAsync(userData);
+            goal.Category.Parent = GetGoalsParent(userData);
         }
 
         userDataContext.Goals.Remove(goal);
@@ -556,7 +565,7 @@ public class GoalService(
     /// <returns>The ID of the new category.</returns>
     private async Task<Guid> CreateGoalCategoryAsync(ApplicationUser userData, string name)
     {
-        var parent = await GetOrCreateGoalsParentAsync(userData);
+        var parent = GetGoalsParent(userData);
         var value = GetAvailableCategoryValue(
             name,
             TransactionCategoriesHelpers.GetAllTransactionCategories(userData),
@@ -577,39 +586,26 @@ public class GoalService(
     }
 
     /// <summary>
-    /// The parent for goal categories: "Goals", which is added as a custom category when built-in
-    /// categories are disabled. Empty when the user has made "Goals" a subcategory, since
-    /// categories only nest one level, or an income category, since its type would be inherited.
+    /// The parent for goal categories: "Goals". Empty when a user's own "Goals" category is a
+    /// subcategory, since categories only nest one level, or an income category, since its type
+    /// would be inherited.
     /// </summary>
-    private async Task<string> GetOrCreateGoalsParentAsync(ApplicationUser userData)
+    private static string GetGoalsParent(ApplicationUser userData)
     {
         var goalsCategory = TransactionCategoriesHelpers
             .GetAllTransactionCategories(userData)
-            .FirstOrDefault(c =>
+            .First(c =>
                 c.Value.Equals(
                     TransactionCategoriesConstants.GoalsCategory,
                     StringComparison.OrdinalIgnoreCase
                 )
             );
-        if (goalsCategory != null)
-        {
-            return
-                string.IsNullOrEmpty(goalsCategory.Parent)
-                && goalsCategory.CategoryType == TransactionCategoryTypes.Expense
-                ? goalsCategory.Value
-                : string.Empty;
-        }
 
-        await transactionCategoryService.CreateTransactionCategoryAsync(
-            userData.Id,
-            new TransactionCategoryCreateRequest
-            {
-                Value = TransactionCategoriesConstants.GoalsCategory,
-                Parent = string.Empty,
-                CategoryType = TransactionCategoryTypes.Expense,
-            }
-        );
-        return TransactionCategoriesConstants.GoalsCategory;
+        return
+            string.IsNullOrEmpty(goalsCategory.Parent)
+            && goalsCategory.CategoryType == TransactionCategoryTypes.Expense
+            ? goalsCategory.Value
+            : string.Empty;
     }
 
     /// <summary>
@@ -630,6 +626,38 @@ public class GoalService(
             2,
             MidpointRounding.AwayFromZero
         );
+    }
+
+    /// <summary>
+    /// Updates the goal's budget after the goal is saved. The goal is kept if this fails, since a
+    /// missing budget can still be added on the budgets page, and an error would invite a retry
+    /// that creates the goal twice.
+    /// </summary>
+    /// <param name="previousEstimate">
+    /// The budget is left alone if what the goal needs this month is still this amount.
+    /// </param>
+    private async Task TryUpdateGoalBudgetAsync(
+        Guid userId,
+        Goal goal,
+        DateOnly today,
+        decimal? previousEstimate = null
+    )
+    {
+        try
+        {
+            var estimate = await EstimateGoalBudgetAsync(userId, goal, today);
+            if (estimate != previousEstimate)
+            {
+                await UpdateGoalBudgetAsync(userId, goal, today, estimate);
+            }
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(
+                "{LogMessage}",
+                logLocalizer["GoalBudgetUpdateFailedLog", exception.Message]
+            );
+        }
     }
 
     /// <summary>
@@ -660,52 +688,41 @@ public class GoalService(
             b.Category.Equals(goal.Category.Value, StringComparison.InvariantCultureIgnoreCase)
         );
 
-        try
+        var isNew = budget == null;
+        if (budget == null)
         {
-            var isNew = budget == null;
-            if (budget == null)
-            {
-                await budgetService.CreateBudgetsAsync(
-                    userId,
-                    [
-                        new BudgetCreateRequest
-                        {
-                            Month = month,
-                            Category = goal.Category.Value,
-                            Limit = limit,
-                        },
-                    ],
-                    autoManageParents: false
-                );
-                budget = await userDataContext.Budgets.FirstOrDefaultAsync(b =>
-                    b.UserID == userId
-                    && b.Month == month
-                    && b.Category == goal.Category.Value
-                );
-            }
-
-            // Saving the limit through the budget service also raises the parent limit to cover its
-            // children, but only when their sum goes over it (the same rule as editing a child
-            // limit on the budgets page). A new budget is saved again for that reason.
-            if (budget != null && (isNew || budget.Limit != limit))
-            {
-                await budgetService.UpdateBudgetAsync(
-                    userId,
-                    new BudgetUpdateRequest
+            await budgetService.CreateBudgetsAsync(
+                userId,
+                [
+                    new BudgetCreateRequest
                     {
-                        ID = budget.ID,
+                        Month = month,
+                        Category = goal.Category.Value,
                         Limit = limit,
-                        RolloverStartMonth = budget.RolloverStartMonth,
-                    }
-                );
-            }
+                    },
+                ],
+                autoManageParents: false
+            );
+            budget = await userDataContext.Budgets.FirstOrDefaultAsync(b =>
+                b.UserID == userId
+                && b.Month == month
+                && b.Category == goal.Category.Value
+            );
         }
-        catch (BudgetBoardServiceException exception)
+
+        // Saving the limit through the budget service also raises the parent limit to cover its
+        // children, but only when their sum goes over it (the same rule as editing a child
+        // limit on the budgets page). A new budget is saved again for that reason.
+        if (budget != null && (isNew || budget.Limit != limit))
         {
-            // The goal is saved already; a missing budget can still be added on the budgets page.
-            logger.LogWarning(
-                "{LogMessage}",
-                logLocalizer["GoalBudgetUpdateFailedLog", exception.Message]
+            await budgetService.UpdateBudgetAsync(
+                userId,
+                new BudgetUpdateRequest
+                {
+                    ID = budget.ID,
+                    Limit = limit,
+                    RolloverStartMonth = budget.RolloverStartMonth,
+                }
             );
         }
     }
@@ -733,6 +750,26 @@ public class GoalService(
                 CategoryType = category.CategoryType,
             }
         );
+    }
+
+    /// <summary>
+    /// Whether a category still has the name it was given for a goal with this name.
+    /// </summary>
+    private static bool IsAutomaticCategoryValue(string value, string goalName)
+    {
+        var name = goalName.Trim();
+        var suffixedName = $"{name} Goal";
+        if (
+            value.Equals(name, StringComparison.OrdinalIgnoreCase)
+            || value.Equals(suffixedName, StringComparison.OrdinalIgnoreCase)
+        )
+        {
+            return true;
+        }
+
+        return value.StartsWith($"{suffixedName} ", StringComparison.OrdinalIgnoreCase)
+            && int.TryParse(value[(suffixedName.Length + 1)..], out var number)
+            && number >= 2;
     }
 
     /// <summary>
@@ -778,12 +815,12 @@ public class GoalService(
     );
 
     /// <summary>
-    /// For goals with a category, what has been spent in the category in total, in the current
-    /// month and in a usual month, counted the same way as on the budgets page. Spending is stored as negative
-    /// amounts, so it is flipped to count as progress, and money coming back reduces it.
-    /// Linking gives both sides of a transfer the same category, so it would cancel itself out, but
-    /// either side can be recategorized later. A linked transfer therefore counts once: by the side
-    /// outside the goal's own accounts, or by the side inside them when only that one counts.
+    /// For goals with a category, what has been put towards the goal in total, in the current month
+    /// and in a usual month. Outside the goal's own accounts, spending is stored as negative
+    /// amounts, so it is flipped to count as progress, and money coming back reduces it. Inside the
+    /// goal's own accounts, money in raises progress and money out lowers it.
+    /// A linked transfer counts once: by the side outside the goal's accounts, or by the side
+    /// inside them when only that one is in the category.
     /// </summary>
     private async Task<Dictionary<Guid, CategoryProgress>> GetCategoryProgressAsync(
         Guid userId,
@@ -797,9 +834,16 @@ public class GoalService(
             return [];
         }
 
+        var categoryValues = categoryGoals.Select(g => g.Category!.Value.ToLower()).ToList();
         var transactions = await CategorySpendHelpers
             .QueryBudgetedTransactions(userDataContext, userId)
-            .Where(t => t.Date <= asOfDate && (t.Category != null || t.Subcategory != null))
+            .Where(t =>
+                t.Date <= asOfDate
+                && (
+                    categoryValues.Contains(t.Category!.ToLower())
+                    || categoryValues.Contains(t.Subcategory!.ToLower())
+                )
+            )
             .Select(t => new
             {
                 t.ID,
@@ -834,15 +878,18 @@ public class GoalService(
                 var contributions = matching
                     .Select(t =>
                     {
-                        if (t.LinkedID == null || !goalAccountIds.Contains(t.AccountID))
+                        if (!goalAccountIds.Contains(t.AccountID))
                         {
                             return (t.Date, Amount: -t.Amount);
                         }
 
                         // The other side counts already, or the money stayed within the goal.
                         var isCovered =
-                            matchingIds.Contains(t.LinkedID.Value)
-                            || goalAccountIds.Contains(t.LinkedAccountID!.Value);
+                            t.LinkedID != null
+                            && (
+                                matchingIds.Contains(t.LinkedID.Value)
+                                || goalAccountIds.Contains(t.LinkedAccountID!.Value)
+                            );
                         return (t.Date, Amount: isCovered ? 0 : t.Amount);
                     })
                     .ToList();

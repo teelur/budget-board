@@ -21,6 +21,12 @@ public static class TransactionCategoriesConstants
                     Parent = "",
                     CategoryType = TransactionCategoryTypes.Expense,
                 },
+                new TransactionCategoryBase
+                {
+                    Value = GoalsCategory,
+                    Parent = "",
+                    CategoryType = TransactionCategoryTypes.Expense,
+                },
             ]
         );
     public static readonly IReadOnlyCollection<ITransactionCategory> DefaultTransactionCategories =
@@ -282,12 +288,6 @@ public static class TransactionCategoriesConstants
                 {
                     Value = "Gift",
                     Parent = "Gifts & Donations",
-                    CategoryType = TransactionCategoryTypes.Expense,
-                },
-                new TransactionCategoryBase
-                {
-                    Value = GoalsCategory,
-                    Parent = "",
                     CategoryType = TransactionCategoryTypes.Expense,
                 },
                 new TransactionCategoryBase

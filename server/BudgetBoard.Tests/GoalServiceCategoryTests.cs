@@ -76,7 +76,7 @@ public class GoalServiceCategoryTests
     }
 
     [Fact]
-    public async Task CreateGoalAsync_WhenBuiltInCategoriesDisabled_ShouldCreateCustomGoalsParent()
+    public async Task CreateGoalAsync_WhenBuiltInCategoriesDisabled_ShouldStillUseTheGoalsCategory()
     {
         // Arrange
         var helper = new TestHelper();
@@ -91,7 +91,7 @@ public class GoalServiceCategoryTests
 
         // Assert
         var categories = helper.UserDataContext.TransactionCategories.ToList();
-        categories.Should().ContainSingle(c => c.Value == "Goals" && c.Parent == "");
+        categories.Should().NotContain(c => c.Value == "Goals");
         categories.Should().ContainSingle(c => c.Value == "Trip" && c.Parent == "Goals");
     }
 
@@ -242,8 +242,7 @@ public class GoalServiceCategoryTests
         request.Amount = 0;
 
         // Act
-        Func<Task> act = async () =>
-            await goalService.CreateGoalAsync(helper.demoUser.Id, request);
+        Func<Task> act = async () => await goalService.CreateGoalAsync(helper.demoUser.Id, request);
 
         // Assert
         await act.Should()
@@ -262,28 +261,19 @@ public class GoalServiceCategoryTests
         userSettings.DisableBuiltInTransactionCategories = true;
         helper.UserDataContext.UserSettings.Add(userSettings);
         helper.UserDataContext.SaveChanges();
-        // "Goals" is created and saved first, then the category of the goal fails.
-        var (goalService, _) = CreateServices(
-            helper,
-            wrapCategoryService: categoryService =>
-            {
-                var failing = new Mock<ITransactionCategoryService>();
-                failing
-                    .Setup(s =>
-                        s.CreateTransactionCategoryAsync(
-                            It.IsAny<Guid>(),
-                            It.IsAny<ITransactionCategoryCreateRequest>()
-                        )
+        var (goalService, _) = CreateServices(helper, wrapCategoryService: _ =>
+        {
+            var failing = new Mock<ITransactionCategoryService>();
+            failing
+                .Setup(s =>
+                    s.CreateTransactionCategoryAsync(
+                        It.IsAny<Guid>(),
+                        It.IsAny<ITransactionCategoryCreateRequest>()
                     )
-                    .Returns(
-                        (Guid userId, ITransactionCategoryCreateRequest request) =>
-                            request.Value == "Goals"
-                                ? categoryService.CreateTransactionCategoryAsync(userId, request)
-                                : throw new BudgetBoardServiceException("failed")
-                    );
-                return failing.Object;
-            }
-        );
+                )
+                .ThrowsAsync(new BudgetBoardServiceException("failed"));
+            return failing.Object;
+        });
 
         // Act
         Func<Task> act = async () =>
@@ -295,6 +285,235 @@ public class GoalServiceCategoryTests
         helper.UserDataContext.SaveChanges();
         helper.UserDataContext.Goals.Should().BeEmpty();
         helper.UserDataContext.Budgets.Should().BeEmpty();
+    }
+    #endregion
+
+    #region Review follow-ups
+    [Theory]
+    [InlineData(250, 250)]
+    [InlineData(-300, -300)]
+    public async Task ReadGoalsAsync_WhenTransactionInGoalAccountIsUnlinked_ShouldFollowTheMoney(
+        int amount,
+        int expectedProgress
+    )
+    {
+        // Arrange
+        var helper = new TestHelper();
+        var (goalService, _) = CreateServices(helper);
+        var savings = AddAccount(helper);
+        helper.UserDataContext.SaveChanges();
+        var request = CreateRequest("Trip");
+        request.AccountIds = [savings.ID];
+        await goalService.CreateGoalAsync(helper.demoUser.Id, request);
+        AddTransaction(helper, savings, amount, Today, "Goals", "Trip");
+        helper.UserDataContext.SaveChanges();
+
+        // Act
+        var goal = (await goalService.ReadGoalsAsync(helper.demoUser.Id)).Single();
+
+        // Assert
+        goal.CurrentAmount.Should().Be(expectedProgress);
+    }
+
+    [Theory]
+    [InlineData("Vacation", "Vacation", "Vacation 2027")]
+    [InlineData("Travel", "Travel", "Vacation 2027")]
+    [InlineData("Vacation", "Fun Money", "Fun Money")]
+    public async Task UpdateGoalAsync_WhenRenamed_ShouldOnlyRenameAnAutomaticCategoryName(
+        string goalName,
+        string categoryName,
+        string expectedCategory
+    )
+    {
+        // Arrange
+        var helper = new TestHelper();
+        var (goalService, _) = CreateServices(helper);
+        var request = CreateRequest(goalName);
+        // "Travel" is a built-in category, so that goal gets "Travel Goal".
+        request.CategoryName = categoryName;
+        await goalService.CreateGoalAsync(helper.demoUser.Id, request);
+
+        // Act
+        await goalService.UpdateGoalAsync(
+            helper.demoUser.Id,
+            new GoalUpdateRequest
+            {
+                ID = helper.UserDataContext.Goals.Single().ID,
+                Name = "Vacation 2027",
+            }
+        );
+
+        // Assert
+        helper.UserDataContext.TransactionCategories.Single().Value.Should().Be(expectedCategory);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-50)]
+    public async Task CreateAndUpdateGoalAsync_WithCategoryAndNoPositiveTarget_ShouldThrow(
+        int amount
+    )
+    {
+        // Arrange
+        var helper = new TestHelper();
+        var (goalService, _) = CreateServices(helper);
+
+        // Act
+        Func<Task> create = async () =>
+            await goalService.CreateGoalAsync(helper.demoUser.Id, CreateRequest("Car", amount));
+        await create.Should().ThrowAsync<BudgetBoardServiceException>();
+        await goalService.CreateGoalAsync(helper.demoUser.Id, CreateRequest("Trip"));
+        Func<Task> update = async () =>
+            await goalService.UpdateGoalAsync(
+                helper.demoUser.Id,
+                new GoalUpdateRequest
+                {
+                    ID = helper.UserDataContext.Goals.Single().ID,
+                    Amount = amount,
+                }
+            );
+
+        // Assert
+        await update.Should().ThrowAsync<BudgetBoardServiceException>();
+        helper.UserDataContext.Goals.Single().Amount.Should().Be(1000);
+    }
+
+    [Theory]
+    // Checking to savings: the savings side is left out, so the budget shows the money moved.
+    [InlineData(-100)]
+    // And back again: the budget line goes down with the goal.
+    [InlineData(100)]
+    public async Task ReadTransactionsAsync_WhenTransferFundsAGoal_ShouldExcludeTheGoalAccountSide(
+        int checkingAmount
+    )
+    {
+        // Arrange
+        var helper = new TestHelper();
+        var (goalService, _) = CreateServices(helper);
+        var checking = AddAccount(helper);
+        var savings = AddAccount(helper);
+        helper.UserDataContext.SaveChanges();
+        var request = CreateRequest("Trip");
+        request.AccountIds = [savings.ID];
+        await goalService.CreateGoalAsync(helper.demoUser.Id, request);
+        var checkingSide = AddTransaction(helper, checking, checkingAmount, Today, "Goals", "Trip");
+        var savingsSide = AddTransaction(helper, savings, -checkingAmount, Today, null, null);
+        var transactionService = CreateTransactionService(helper);
+        helper.UserDataContext.SaveChanges();
+        await transactionService.LinkTransactionsAsync(
+            helper.demoUser.Id,
+            new TransactionLinkRequest
+            {
+                TransactionID = checkingSide.ID,
+                LinkedTransactionID = savingsSide.ID,
+            }
+        );
+
+        // Act
+        var transactions = await transactionService.ReadTransactionsAsync(
+            helper.demoUser.Id,
+            null,
+            null,
+            false,
+            false,
+            false
+        );
+
+        // Assert
+        transactions.Should().HaveCount(2);
+        transactions.Single(t => t.ExcludedFromTotals).ID.Should().Be(savingsSide.ID);
+        var goal = (await goalService.ReadGoalsAsync(helper.demoUser.Id)).Single();
+        goal.CurrentAmount.Should().Be(-checkingAmount);
+    }
+
+    [Fact]
+    public async Task ReadTransactionsAsync_WhenTransferMovesBetweenGoals_ShouldExcludeNeitherSide()
+    {
+        // Arrange
+        var helper = new TestHelper();
+        var (goalService, _) = CreateServices(helper);
+        var europe = AddAccount(helper);
+        var car = AddAccount(helper);
+        helper.UserDataContext.SaveChanges();
+        foreach (var (name, account) in new[] { ("Europe", europe), ("New car", car) })
+        {
+            var request = CreateRequest(name);
+            request.AccountIds = [account.ID];
+            await goalService.CreateGoalAsync(helper.demoUser.Id, request);
+        }
+        var source = AddTransaction(helper, europe, -100, Today, "Goals", "Europe");
+        var target = AddTransaction(helper, car, 100, Today, null, null);
+        var transactionService = CreateTransactionService(helper);
+        helper.UserDataContext.SaveChanges();
+        await transactionService.LinkTransactionsAsync(
+            helper.demoUser.Id,
+            new TransactionLinkRequest
+            {
+                TransactionID = source.ID,
+                LinkedTransactionID = target.ID,
+            }
+        );
+        target.Subcategory = "New car";
+        helper.UserDataContext.SaveChanges();
+
+        // Act
+        var transactions = await transactionService.ReadTransactionsAsync(
+            helper.demoUser.Id,
+            null,
+            null,
+            false,
+            false,
+            false
+        );
+
+        // Assert
+        transactions.Should().NotContain(t => t.ExcludedFromTotals);
+        var goals = await goalService.ReadGoalsAsync(helper.demoUser.Id);
+        goals.Single(g => g.Name == "Europe").CurrentAmount.Should().Be(-100);
+        goals.Single(g => g.Name == "New car").CurrentAmount.Should().Be(100);
+    }
+
+    [Fact]
+    public async Task CreateGoalAsync_OnRelationalDatabase_WhenSavingFails_ShouldNotLeaveACategory()
+    {
+        // Arrange
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<UserDataContext>().UseSqlite(connection).Options;
+        await using var context = new UserDataContext(options);
+        await context.Database.EnsureCreatedAsync();
+        var user = new ApplicationUserFaker().Generate();
+        context.Users.Add(user);
+        await context.SaveChangesAsync();
+
+        var categoryService = new TransactionCategoryService(
+            Mock.Of<ILogger<ITransactionCategoryService>>(),
+            context,
+            TestHelper.CreateMockLocalizer<ResponseStrings>(),
+            TestHelper.CreateMockLocalizer<LogStrings>()
+        );
+        var goalService = new GoalService(
+            Mock.Of<ILogger<IGoalService>>(),
+            context,
+            Mock.Of<INowProvider>(np => np.Today == Today),
+            TestHelper.CreateMockLocalizer<ResponseStrings>(),
+            TestHelper.CreateMockLocalizer<LogStrings>(),
+            Mock.Of<INotificationDispatcher>(),
+            categoryService,
+            Mock.Of<IBudgetService>()
+        );
+        // The goal insert fails after its category is saved.
+        await context.Database.ExecuteSqlRawAsync(
+            "CREATE TRIGGER fail_goal BEFORE INSERT ON \"Goal\" BEGIN SELECT RAISE(ABORT, 'no'); END;"
+        );
+
+        // Act
+        Func<Task> act = async () =>
+            await goalService.CreateGoalAsync(user.Id, CreateRequest("Trip"));
+
+        // Assert
+        await act.Should().ThrowAsync<DbUpdateException>();
+        (await context.TransactionCategories.AsNoTracking().CountAsync()).Should().Be(0);
     }
     #endregion
 
@@ -550,8 +769,7 @@ public class GoalServiceCategoryTests
         // Assert
         goal.InterestRate.Should().Be(0);
         goal.MonthlyContribution.Should().Be(hasDate ? 200 : 100);
-        goal.CompleteDate.Should()
-            .Be(hasDate ? Today.AddMonths(50) : CurrentMonth.AddMonths(100));
+        goal.CompleteDate.Should().Be(hasDate ? Today.AddMonths(50) : CurrentMonth.AddMonths(100));
     }
 
     [Fact]
@@ -571,18 +789,18 @@ public class GoalServiceCategoryTests
                 AccountID = account.ID,
             }
         );
+        // Spending from an account outside the goal's own counts towards it.
+        var checking = AddAccount(helper);
         var request = CreateRequest("Trip");
         request.AccountIds = [account.ID];
         await goalService.CreateGoalAsync(helper.demoUser.Id, request);
         var goalId = helper.UserDataContext.Goals.Single().ID;
-        AddTransaction(helper, account, -240, Today.AddMonths(-2), "Goals", "Trip");
-        AddTransaction(helper, account, -60, Today, "Goals", "Trip");
+        AddTransaction(helper, checking, -240, Today.AddMonths(-2), "Goals", "Trip");
+        AddTransaction(helper, checking, -60, Today, "Goals", "Trip");
         helper.UserDataContext.SaveChanges();
 
         // Act
-        var forecast = (
-            await goalService.ReadGoalsAsync(helper.demoUser.Id)
-        ).Single().Forecast!;
+        var forecast = (await goalService.ReadGoalsAsync(helper.demoUser.Id)).Single().Forecast!;
         var tried = await goalService.ReadForecastAsync(helper.demoUser.Id, goalId, 350);
 
         // Assert
@@ -638,8 +856,7 @@ public class GoalServiceCategoryTests
         request.PayoffStrategy = GoalPayoffStrategy.Snowball;
 
         // Act
-        Func<Task> act = async () =>
-            await goalService.CreateGoalAsync(helper.demoUser.Id, request);
+        Func<Task> act = async () => await goalService.CreateGoalAsync(helper.demoUser.Id, request);
 
         // Assert
         await act.Should()
@@ -953,6 +1170,8 @@ public class GoalServiceCategoryTests
         userSettings.DisableBuiltInTransactionCategories = true;
         helper.UserDataContext.UserSettings.Add(userSettings);
         helper.UserDataContext.SaveChanges();
+        // A "Goals" category of the user's own, which can be deleted unlike the built-in one.
+        AddCategory(helper, "Goals", "");
         var (goalService, categoryService) = CreateServices(helper);
         await goalService.CreateGoalAsync(helper.demoUser.Id, CreateRequest("Trip"));
         var goalsParent = helper.UserDataContext.TransactionCategories.Single(c =>
@@ -980,9 +1199,7 @@ public class GoalServiceCategoryTests
         // Arrange
         await using var connection = new SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync();
-        var options = new DbContextOptionsBuilder<UserDataContext>()
-            .UseSqlite(connection)
-            .Options;
+        var options = new DbContextOptionsBuilder<UserDataContext>().UseSqlite(connection).Options;
         await using var context = new UserDataContext(options);
         await context.Database.EnsureCreatedAsync();
 
@@ -1057,9 +1274,7 @@ public class GoalServiceCategoryTests
         await goalService.DeleteGoalAsync(helper.demoUser.Id, goal.ID);
 
         // Assert
-        helper
-            .UserDataContext.TransactionCategories.Should()
-            .ContainSingle(c => c.Value == "Goals" && c.Parent == "");
+        helper.UserDataContext.TransactionCategories.Should().NotContain(c => c.Value == "Goals");
         child.Parent.Should().Be("Goals");
         transaction.Category.Should().Be("Goals");
         transaction.Subcategory.Should().BeNull();
@@ -1459,11 +1674,7 @@ public class GoalServiceCategoryTests
         var sent = AddTransaction(helper, AddAccount(helper), -200, lastMonth, "Goals", "Trip");
         var received = AddTransaction(helper, savings, 200, lastMonth, "Goals", "Trip");
         helper.UserDataContext.Add(
-            new TransactionLink
-            {
-                SourceTransactionID = sent.ID,
-                TargetTransactionID = received.ID,
-            }
+            new TransactionLink { SourceTransactionID = sent.ID, TargetTransactionID = received.ID }
         );
         helper.UserDataContext.Budgets.Single(b => b.Category == "Trip").Limit = 40;
         helper.UserDataContext.SaveChanges();

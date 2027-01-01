@@ -111,9 +111,20 @@ internal static class TransactionCategoriesHelpers
         );
 
         // Special categories are always included, regardless of user settings.
+        // A user's own "Goals" category, made while built-in categories were off, replaces ours.
+        var hasOwnGoalsCategory = userData.TransactionCategories.Any(c =>
+            c.Value.Equals(
+                TransactionCategoriesConstants.GoalsCategory,
+                StringComparison.OrdinalIgnoreCase
+            )
+        );
         allTransactionCategories.AddRange(
             TransactionCategoriesConstants
-                .SpecialTransactionCategories.Select(tc => new CategoryResponse(tc))
+                .SpecialTransactionCategories.Where(tc =>
+                    !hasOwnGoalsCategory
+                    || tc.Value != TransactionCategoriesConstants.GoalsCategory
+                )
+                .Select(tc => new CategoryResponse(tc))
                 .ToList()
         );
 
