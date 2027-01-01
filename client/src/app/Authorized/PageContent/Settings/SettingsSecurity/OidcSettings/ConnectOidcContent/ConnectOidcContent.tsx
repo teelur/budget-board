@@ -14,7 +14,7 @@ const ConnectOidcContent = (): React.ReactNode => {
       <Button
         variant="filled"
         color="primary"
-        size="xs"
+        size="compact-sm"
         onClick={() =>
           startOidcLogin && startOidcLogin(false, OidcAuthFlows.Connect)
         }

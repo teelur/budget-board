@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import {
   accountsQueryKey,
   balancesQueryKey,
+  goalsQueryKey,
   invalidateRecurringQueries,
   transactionsQueryKey,
   translateAxiosError,
@@ -35,6 +36,7 @@ export const useRunAutomaticRuleMutation = () => {
       await queryClient.invalidateQueries({
         queryKey: [balancesQueryKey],
       });
+      await queryClient.invalidateQueries({ queryKey: [goalsQueryKey] });
 
       showNotification({
         title: t("rule_executed"),

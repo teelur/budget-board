@@ -182,6 +182,51 @@ public static class GoalForecastPlanner
         // Accounts are netted, so that moving money between them does not count as saving.
         var usual = estimates.Sum(e => e ?? 0);
 
+        return CreateSavingsResponse(
+            result,
+            today,
+            balance,
+            overdrawn,
+            monthlyContribution,
+            usual > 0 ? usual : null
+        );
+    }
+
+    /// <summary>
+    /// Forecasts a goal that is tracked by a category. Its accounts do not count, so neither does
+    /// their interest.
+    /// </summary>
+    /// <returns>The forecast, or null if the goal is completed or has nothing left to do.</returns>
+    public static GoalForecastResponse? PlanCategorySavings(
+        Goal goal,
+        DateOnly today,
+        decimal saved,
+        decimal monthlyContribution,
+        decimal? usualContribution
+    )
+    {
+        if (goal.Completed.HasValue || saved >= goal.Amount)
+            return null;
+
+        return CreateSavingsResponse(
+            SavingsForecastCalculator.Calculate(saved, goal.Amount, 0, monthlyContribution),
+            today,
+            saved,
+            0,
+            monthlyContribution,
+            usualContribution > 0 ? usualContribution : null
+        );
+    }
+
+    private static GoalForecastResponse CreateSavingsResponse(
+        SavingsForecastResult result,
+        DateOnly today,
+        decimal balance,
+        decimal overdrawn,
+        decimal monthlyContribution,
+        decimal? usualContribution
+    )
+    {
         var thisMonth = new DateOnly(today.Year, today.Month, 1);
         List<GoalForecastBalanceResponse> balances = [];
         if (result.Reached)
@@ -198,7 +243,7 @@ public static class GoalForecastPlanner
         return new GoalForecastResponse(
             result.Reached ? GoalForecastStatus.Reached : GoalForecastStatus.NeverReached,
             monthlyContribution,
-            usual > 0 ? usual : null,
+            usualContribution,
             false,
             result.Reached ? thisMonth.AddMonths(result.Months) : null,
             result.Months,

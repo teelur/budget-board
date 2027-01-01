@@ -1,5 +1,5 @@
 import { Stack } from "@mantine/core";
-import { Alert, BodyText, Skeleton } from "@teelur/budget-board-ui";
+import { Alert, BodyText, Divider, Skeleton } from "@teelur/budget-board-ui";
 import { isAxiosError } from "axios";
 import { TriangleAlertIcon } from "lucide-react";
 import React from "react";
@@ -105,6 +105,7 @@ const DatabaseBackups = (): React.ReactNode => {
         isUpdateSettingsPending={updateSettings.isPending}
         saveSettings={updateSettings.mutate}
       />
+      <Divider />
       <AvailableDatabaseBackups
         runs={data.runs}
         disabled={
@@ -116,6 +117,7 @@ const DatabaseBackups = (): React.ReactNode => {
         onRestore={setBackupToRestore}
         onDelete={(backup) => deleteBackup.mutate(backup.id)}
       />
+      <Divider />
       <DatabaseBackupHistory
         data={data}
         isOperationPending={isOperationPending}

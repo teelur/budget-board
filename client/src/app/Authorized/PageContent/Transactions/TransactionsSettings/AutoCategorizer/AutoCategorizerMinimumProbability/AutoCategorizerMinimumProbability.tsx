@@ -1,11 +1,11 @@
-import { Stack } from "@mantine/core";
-import { BodyText, LoadingOverlay, NumberInput } from "@teelur/budget-board-ui";
+import { LoadingOverlay, NumberInput } from "@teelur/budget-board-ui";
 import React from "react";
 import { IUserSettingsUpdateRequest } from "~/models/userSettings";
 import { useTranslation } from "react-i18next";
 import { useField } from "@mantine/form";
 import { useUserSettings } from "~/providers/UserSettingsProvider/UserSettingsProvider";
 import { useUpdateUserSettingsMutation } from "~/hooks/mutations/userSettings/useUpdateUserSettingsMutation";
+import SettingRow from "~/components/SettingRow/SettingRow";
 
 const AutoCategorizerMinimumProbability = (): React.ReactNode => {
   const { t } = useTranslation();
@@ -23,15 +23,13 @@ const AutoCategorizerMinimumProbability = (): React.ReactNode => {
   }, [autoCategorizerMinimumProbabilityPercentage]);
 
   return (
-    <Stack gap={0}>
+    <SettingRow
+      title={t("auto_categorizer_minimum_probability")}
+      description={t("auto_categorizer_minimum_probability_description")}
+    >
       <LoadingOverlay visible={updateUserSettingsMutation.isPending} />
-      <BodyText tone="primary" size="md" fw={500}>
-        {t("auto_categorizer_minimum_probability")}
-      </BodyText>
-      <BodyText tone="secondary" size="sm">
-        {t("auto_categorizer_minimum_probability_description")}
-      </BodyText>
       <NumberInput
+        aria-label={t("auto_categorizer_minimum_probability")}
         {...minimumProbabilityField.getInputProps()}
         onBlur={() =>
           updateUserSettingsMutation.mutate({
@@ -44,7 +42,7 @@ const AutoCategorizerMinimumProbability = (): React.ReactNode => {
         max={100}
         suffix="%"
       />
-    </Stack>
+    </SettingRow>
   );
 };
 

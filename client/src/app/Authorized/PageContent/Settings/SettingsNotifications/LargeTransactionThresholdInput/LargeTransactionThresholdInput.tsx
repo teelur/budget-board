@@ -35,15 +35,8 @@ const LargeTransactionThresholdInput = (): React.ReactNode => {
 
   return (
     <NumberInput
-      w={220}
-      size="xs"
+      w="100%"
       aria-label={t("notification_large_transaction_threshold")}
-      description={
-        input === ""
-          ? t("notification_large_transaction_threshold_unset")
-          : t("notification_large_transaction_threshold_set")
-      }
-      inputWrapperOrder={["input", "description", "error"]}
       placeholder={t("notification_large_transaction_threshold_placeholder")}
       prefix={getCurrencySymbol(preferredCurrency)}
       clampBehavior="none"

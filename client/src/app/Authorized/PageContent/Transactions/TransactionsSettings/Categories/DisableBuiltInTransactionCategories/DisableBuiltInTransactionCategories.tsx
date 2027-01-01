@@ -1,5 +1,11 @@
 import { Group, Stack } from "@mantine/core";
-import { BodyText, Button, Popover, Skeleton } from "@teelur/budget-board-ui";
+import {
+  BodyText,
+  Button,
+  Checkbox,
+  Popover,
+  Skeleton,
+} from "@teelur/budget-board-ui";
 import React from "react";
 import { IUserSettingsUpdateRequest } from "~/models/userSettings";
 import { useTranslation } from "react-i18next";
@@ -9,6 +15,7 @@ import { useUserSettings } from "~/providers/UserSettingsProvider/UserSettingsPr
 import { useTransactionsQuery } from "~/hooks/queries/useTransactionsQuery";
 import { useUpdateUserSettingsMutation } from "~/hooks/mutations/userSettings/useUpdateUserSettingsMutation";
 import { areStringsEqual } from "~/helpers/utils";
+import SettingRow from "~/components/SettingRow/SettingRow";
 
 const DisableBuiltInTransactionCategories = (): React.ReactNode => {
   const { t } = useTranslation();
@@ -31,7 +38,9 @@ const DisableBuiltInTransactionCategories = (): React.ReactNode => {
       .filter(
         (c) =>
           c.id === defaultGuid &&
-          !areStringsEqual(c.value, "hide from budgets"),
+          !areStringsEqual(c.value, "hide from budgets") &&
+          // "Goals" stays when built-in categories are turned off.
+          !areStringsEqual(c.value, "goals"),
       )
       .map((c) => c.value.toLowerCase()),
   );
@@ -76,44 +85,38 @@ const DisableBuiltInTransactionCategories = (): React.ReactNode => {
     } as IUserSettingsUpdateRequest);
   };
 
-  const toggleButton = (
-    <Button
-      variant="filled"
-      color={disableBuiltInTransactionCategories ? "error" : "primary"}
-      size="compact-sm"
-      loading={updateUserSettingsMutation.isPending}
-      onClick={
+  const toggle = (
+    <Checkbox
+      aria-label={t("built_in_transaction_categories")}
+      checked={!disableBuiltInTransactionCategories}
+      disabled={updateUserSettingsMutation.isPending}
+      onChange={
         shouldConfirmDisable ? () => setIsConfirmationOpen(true) : handleToggle
       }
-    >
-      {disableBuiltInTransactionCategories ? t("disabled") : t("enabled")}
-    </Button>
+    />
   );
 
   return (
-    <Stack gap="0.25rem">
-      <Stack gap={0}>
-        <BodyText tone="primary" size="md" fw={500}>
-          {t("built_in_transaction_categories")}
+    <SettingRow
+      layout="compact"
+      title={t("built_in_transaction_categories")}
+      description={t("disable_built_in_transaction_categories_description")}
+      status={blockingReasons.map((reason, i) => (
+        <BodyText c="var(--bbui-color-warning)" size="sm" key={i}>
+          {reason}
         </BodyText>
-        <BodyText tone="secondary" size="sm">
-          {t("disable_built_in_transaction_categories_description")}
-        </BodyText>
-        {hasBlockingReferences &&
-          blockingReasons.map((reason, i) => (
-            <BodyText tone="primary" size="xs" fw={500} key={i}>
-              {reason}
-            </BodyText>
-          ))}
-      </Stack>
+      ))}
+    >
       {shouldConfirmDisable ? (
         <Popover
           opened={isConfirmationOpen}
           onChange={setIsConfirmationOpen}
-          position="bottom-start"
+          position="bottom-end"
           withArrow
         >
-          <Popover.Target>{toggleButton}</Popover.Target>
+          <Popover.Target>
+            <div>{toggle}</div>
+          </Popover.Target>
           <Popover.Dropdown maw={350}>
             <Stack gap="0.25rem">
               <BodyText tone="primary" size="xs">
@@ -150,9 +153,9 @@ const DisableBuiltInTransactionCategories = (): React.ReactNode => {
           </Popover.Dropdown>
         </Popover>
       ) : (
-        toggleButton
+        toggle
       )}
-    </Stack>
+    </SettingRow>
   );
 };
 

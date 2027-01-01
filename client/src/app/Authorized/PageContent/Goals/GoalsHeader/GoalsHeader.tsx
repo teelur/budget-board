@@ -25,7 +25,7 @@ const GoalsHeader = (props: GoalsHeaderProps): React.ReactNode => {
           },
           { label: t("completed"), value: GoalCategory.Completed.toString() },
         ]}
-        aria-label={t("goal_category")}
+        aria-label={t("goal_status")}
       />
       <AddGoalModal />
     </Group>

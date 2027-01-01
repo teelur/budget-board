@@ -4,6 +4,7 @@ public static class TransactionCategoriesConstants
 {
     public const string HideFromBudgetsCategory = "Hide from Budgets";
     public const string TransferCategory = "Transfer";
+    public const string GoalsCategory = "Goals";
 
     public static readonly IReadOnlyCollection<ITransactionCategory> SpecialTransactionCategories =
         new List<ITransactionCategory>(
@@ -17,6 +18,12 @@ public static class TransactionCategoriesConstants
                 new TransactionCategoryBase
                 {
                     Value = TransferCategory,
+                    Parent = "",
+                    CategoryType = TransactionCategoryTypes.Expense,
+                },
+                new TransactionCategoryBase
+                {
+                    Value = GoalsCategory,
                     Parent = "",
                     CategoryType = TransactionCategoryTypes.Expense,
                 },
@@ -281,12 +288,6 @@ public static class TransactionCategoriesConstants
                 {
                     Value = "Gift",
                     Parent = "Gifts & Donations",
-                    CategoryType = TransactionCategoryTypes.Expense,
-                },
-                new TransactionCategoryBase
-                {
-                    Value = "Goals",
-                    Parent = "",
                     CategoryType = TransactionCategoryTypes.Expense,
                 },
                 new TransactionCategoryBase

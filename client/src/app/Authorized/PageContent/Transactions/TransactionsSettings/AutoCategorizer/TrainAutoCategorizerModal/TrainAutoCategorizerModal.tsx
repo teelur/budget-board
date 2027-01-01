@@ -7,6 +7,7 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import { useUserSettings } from "~/providers/UserSettingsProvider/UserSettingsProvider";
 import { useTrainAutomaticTransactionCategorizerMutation } from "~/hooks/mutations/automaticTransactionCategorizer/useTrainAutomaticTransactionCategorizerMutation";
+import SettingRow from "~/components/SettingRow/SettingRow";
 
 const TrainAutoCategorizerModal = (): React.ReactNode => {
   const { t } = useTranslation();
@@ -55,31 +56,31 @@ const TrainAutoCategorizerModal = (): React.ReactNode => {
 
   return (
     <>
-      <Stack gap={0}>
-        <BodyText tone="primary" size="md" fw={500}>
-          {t("train_auto_categorizer")}
-        </BodyText>
-        <BodyText tone="secondary" size="sm">
-          {t("train_auto_categorizer_description")}
-        </BodyText>
-        <BodyText tone="primary" size="xs" fw={500}>
-          {autoCategorizerLastTrained != null
-            ? t("train_auto_categorizer_last_trained", {
-                lastTrained: autoCategorizerLastTrained,
-                trainDataStartDate: autoCategorizerModelStartDate,
-                trainDataEndDate: autoCategorizerModelEndDate,
-              })
-            : t("train_auto_categorizer_not_trained")}
-        </BodyText>
+      <SettingRow
+        title={t("train_auto_categorizer")}
+        description={t("train_auto_categorizer_description")}
+        status={
+          <BodyText tone="secondary" size="sm" fw={500}>
+            {autoCategorizerLastTrained != null
+              ? t("train_auto_categorizer_last_trained", {
+                  lastTrained: autoCategorizerLastTrained,
+                  trainDataStartDate: autoCategorizerModelStartDate,
+                  trainDataEndDate: autoCategorizerModelEndDate,
+                })
+              : t("train_auto_categorizer_not_trained")}
+          </BodyText>
+        }
+      >
         <Button
           variant="filled"
           color="primary"
           size="compact-sm"
+          w="100%"
           onClick={open}
         >
           {t("train_auto_categorizer_button")}
         </Button>
-      </Stack>
+      </SettingRow>
       <Modal
         opened={opened}
         onClose={close}

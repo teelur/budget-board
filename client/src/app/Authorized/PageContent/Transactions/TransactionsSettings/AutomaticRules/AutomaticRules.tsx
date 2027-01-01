@@ -6,6 +6,7 @@ import AddAutomaticRule from "./AddAutomaticRule/AddAutomaticRule";
 import AutomaticRuleCard from "./AutomaticRuleCard/AutomaticRuleCard";
 import { useTranslation } from "react-i18next";
 import { useAutomaticRulesQuery } from "~/hooks/queries/useAutomaticRulesQuery";
+import SettingSectionHeading from "~/components/SettingSectionHeading/SettingSectionHeading";
 
 const AutomaticRules = (): React.ReactNode => {
   const { t } = useTranslation();
@@ -32,16 +33,12 @@ const AutomaticRules = (): React.ReactNode => {
   };
 
   return (
-    <Stack gap="0.25rem">
-      <Stack gap={0}>
-        <BodyText tone="primary" size="md" fw={500}>
-          {t("automatic_rules")}
-        </BodyText>
-        <BodyText tone="secondary" size="sm">
-          {t("automatic_rules_description")}
-        </BodyText>
-      </Stack>
-      <AddAutomaticRule />
+    <Stack gap="0.5rem">
+      <SettingSectionHeading
+        title={t("automatic_rules")}
+        description={t("automatic_rules_description")}
+        action={<AddAutomaticRule />}
+      />
       {getAutomaticRulesContent()}
     </Stack>
   );

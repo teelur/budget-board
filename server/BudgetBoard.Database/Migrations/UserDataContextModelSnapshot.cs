@@ -16,7 +16,7 @@ partial class UserDataContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261231224235_AddBudgetAutoUpdateLimit";
+    public override string LastMigrationId => "20270101073522_AddGoalCategory";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -501,6 +501,9 @@ partial class UserDataContextModelSnapshot : ModelSnapshot
                 b.Property<decimal>("Amount")
                     .HasColumnType("numeric");
 
+                b.Property<Guid?>("CategoryID")
+                    .HasColumnType("uuid");
+
                 b.Property<DateOnly?>("CompleteDate")
                     .HasColumnType("date");
 
@@ -524,6 +527,8 @@ partial class UserDataContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid");
 
                 b.HasKey("ID");
+
+                b.HasIndex("CategoryID");
 
                 b.HasIndex("UserID");
 
@@ -1522,11 +1527,18 @@ partial class UserDataContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("BudgetBoard.Database.Models.Goal", b =>
             {
+                b.HasOne("BudgetBoard.Database.Models.Category", "Category")
+                    .WithMany()
+                    .HasForeignKey("CategoryID")
+                    .OnDelete(DeleteBehavior.NoAction);
+
                 b.HasOne("BudgetBoard.Database.Models.ApplicationUser", "User")
                     .WithMany("Goals")
                     .HasForeignKey("UserID")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+
+                b.Navigation("Category");
 
                 b.Navigation("User");
             });

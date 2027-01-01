@@ -1,4 +1,4 @@
-import { Group, Stack } from "@mantine/core";
+import { Stack } from "@mantine/core";
 import { BodyText, Button, Skeleton } from "@teelur/budget-board-ui";
 import { PlusIcon } from "lucide-react";
 import React from "react";
@@ -10,6 +10,7 @@ import DeleteNotificationDestinationModal from "../DeleteNotificationDestination
 import NotificationDestinationCard from "../NotificationDestinationCard/NotificationDestinationCard";
 import NotificationDestinationEditForm from "../NotificationDestinationEditForm/NotificationDestinationEditForm";
 import NotificationDestinationFields from "../NotificationDestinationFields/NotificationDestinationFields";
+import SettingSectionHeading from "~/components/SettingSectionHeading/SettingSectionHeading";
 
 interface NotificationDestinationsProps {
   isSuperuser: boolean;
@@ -31,27 +32,23 @@ const NotificationDestinations = ({
   return (
     <>
       <Stack gap="0.5rem">
-        <Group justify="space-between" gap="0.5rem">
-          <Stack gap={0}>
-            <BodyText tone="primary" size="md" fw={500}>
-              {t("notification_destinations")}
-            </BodyText>
-            <BodyText tone="secondary" size="sm">
-              {t("notification_destinations_description")}
-            </BodyText>
-          </Stack>
-          {destinations.isSuccess && (
-            <Button
-              variant="filled"
-              color="primary"
-              size="compact-sm"
-              leftSection={<PlusIcon size="1rem" />}
-              onClick={() => setForm("new")}
-            >
-              {t("notification_add_destination")}
-            </Button>
-          )}
-        </Group>
+        <SettingSectionHeading
+          title={t("notification_destinations")}
+          description={t("notification_destinations_description")}
+          action={
+            destinations.isSuccess && (
+              <Button
+                variant="filled"
+                color="primary"
+                size="compact-sm"
+                leftSection={<PlusIcon size="1rem" />}
+                onClick={() => setForm("new")}
+              >
+                {t("notification_add_destination")}
+              </Button>
+            )
+          }
+        />
         {destinations.isPending ? (
           <Skeleton height={80} />
         ) : destinations.isError ? (

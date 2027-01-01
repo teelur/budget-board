@@ -18,16 +18,21 @@ import { sumAccountsTotalBalance } from "~/helpers/accounts";
 import { getCurrencySymbol, SignDisplay } from "~/helpers/currency";
 import { IGoalResponse } from "~/models/goal";
 import { NotificationType, showNotification } from "~/helpers/notifications";
-import { PencilIcon, TrashIcon } from "lucide-react";
+import { PencilIcon } from "lucide-react";
 import { useField } from "@mantine/form";
 import { DateValue } from "@mantine/dates";
-import { getGoalProjection, getGoalTargetAmount } from "~/helpers/goals";
+import {
+  getGoalCurrentAmount,
+  getGoalProjection,
+  getGoalTargetAmount,
+} from "~/helpers/goals";
 import { StatusColorType } from "~/helpers/budgets";
 import { Trans, useTranslation } from "react-i18next";
 import { useLocale } from "~/providers/LocaleProvider/LocaleProvider";
 import { useCompleteGoalMutation } from "~/hooks/mutations/goals/useCompleteGoalMutation";
 import { useUpdateGoalMutation } from "~/hooks/mutations/goals/useUpdateGoalMutation";
-import { useDeleteGoalMutation } from "~/hooks/mutations/goals/useDeleteGoalMutation";
+import AccountMultiSelect from "~/components/AccountMultiSelect/AccountMultiSelect";
+import DeleteGoalButton from "../../DeleteGoalButton/DeleteGoalButton";
 import { useUserSettings } from "~/providers/UserSettingsProvider/UserSettingsProvider";
 import { usePrivacyMode } from "~/providers/PrivacyModeProvider/PrivacyModeProvider";
 
@@ -51,10 +56,34 @@ const EditableGoalCardContent = (
   const { preferredCurrency, decimalPlaces } = useUserSettings();
   const { isPrivacyModeEnabled } = usePrivacyMode();
   const updateGoalMutation = useUpdateGoalMutation();
-  const deleteGoalMutation = useDeleteGoalMutation();
   const completeGoalMutation = useCompleteGoalMutation();
 
   const { completeDate, monthlyPayment } = getGoalProjection(props.goal);
+
+  const savedAccountIds = props.goal.accounts
+    .filter((account) => account.deleted === null)
+    .map((account) => account.id);
+  // The selection is saved once, when the dropdown closes. Saving each change would build the next
+  // one from a list that does not have the previous one yet.
+  const [selectedAccountIds, setSelectedAccountIds] = React.useState<
+    string[] | null
+  >(null);
+  const isAccountDropdownOpen = React.useRef(false);
+
+  const saveAccounts = (accountIds: string[]) => {
+    const isUnchanged =
+      accountIds.length === savedAccountIds.length &&
+      accountIds.every((id) => savedAccountIds.includes(id));
+    if (isUnchanged) {
+      setSelectedAccountIds(null);
+      return;
+    }
+
+    updateGoalMutation.mutate(
+      { id: props.goal.id, accountIds },
+      { onSettled: () => setSelectedAccountIds(null) },
+    );
+  };
 
   const goalNameField = useField<string>({
     initialValue: props.goal.name,
@@ -225,11 +254,7 @@ const EditableGoalCardContent = (
   return (
     <>
       <LoadingOverlay
-        visible={
-          updateGoalMutation.isPending ||
-          deleteGoalMutation.isPending ||
-          completeGoalMutation.isPending
-        }
+        visible={updateGoalMutation.isPending || completeGoalMutation.isPending}
       />
       <Group style={{ containerType: "inline-size" }} wrap="nowrap">
         <Stack w="100%" gap="0.25rem">
@@ -295,10 +320,10 @@ const EditableGoalCardContent = (
                 i18nKey="x_of_y"
                 components={[
                   <AmountText
-                    amount={
-                      sumAccountsTotalBalance(props.goal.accounts) -
-                      props.goal.initialAmount
-                    }
+                    amount={getGoalCurrentAmount(
+                      props.goal,
+                      sumAccountsTotalBalance(props.goal.accounts),
+                    )}
                     size="lg"
                     disableStatusColor
                     isSensitive={isPrivacyModeEnabled}
@@ -350,20 +375,44 @@ const EditableGoalCardContent = (
               />
             </Flex>
           </Flex>
+          {props.goal.category && (
+            <Stack gap="0.25rem">
+              <BodyText tone="secondary" size="xs">
+                {t("goal_category_edit_description", {
+                  category: props.goal.category,
+                })}
+              </BodyText>
+              <AccountMultiSelect
+                size="xs"
+                label={t("goal_accounts_label")}
+                description={
+                  <BodyText tone="secondary" size="xs" span>
+                    {t("goal_accounts_optional_description")}
+                  </BodyText>
+                }
+                value={selectedAccountIds ?? savedAccountIds}
+                onDropdownOpen={() => {
+                  isAccountDropdownOpen.current = true;
+                }}
+                onDropdownClose={() => {
+                  isAccountDropdownOpen.current = false;
+                  if (selectedAccountIds !== null) {
+                    saveAccounts(selectedAccountIds);
+                  }
+                }}
+                onChange={(accountIds) => {
+                  setSelectedAccountIds(accountIds);
+                  // Removing an account or clearing them does not open the dropdown.
+                  if (!isAccountDropdownOpen.current) {
+                    saveAccounts(accountIds);
+                  }
+                }}
+              />
+            </Stack>
+          )}
         </Stack>
         <Group style={{ alignSelf: "stretch" }}>
-          <ActionIcon
-            variant="filled"
-            color="error"
-            size="compact-sm"
-            h="100%"
-            onClick={(e) => {
-              e.stopPropagation();
-              deleteGoalMutation.mutate(props.goal.id);
-            }}
-          >
-            <TrashIcon size="1rem" />
-          </ActionIcon>
+          <DeleteGoalButton goal={props.goal} h="100%" />
         </Group>
       </Group>
     </>

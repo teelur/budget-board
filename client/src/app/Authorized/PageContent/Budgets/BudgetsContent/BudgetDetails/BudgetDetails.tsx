@@ -44,7 +44,9 @@ const BudgetDetails = (props: BudgetDetailsProps): React.ReactNode => {
   const { allTransactionCategories, getCategoryType } =
     useTransactionCategories();
   const { isPrivacyModeEnabled } = usePrivacyMode();
-  const transactionsQuery = useTransactionsQuery();
+  const transactionsQuery = useTransactionsQuery({
+    onlyCountedInTotals: true,
+  });
   const forecastQueries = useRecurringForecastQueries({
     months: props.months,
     enabled: props.isOpen && props.months.length > 0,
