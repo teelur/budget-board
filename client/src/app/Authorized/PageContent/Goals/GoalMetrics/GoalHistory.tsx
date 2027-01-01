@@ -1,6 +1,6 @@
 import { Group } from "@mantine/core";
 import { DatesRangeValue } from "@mantine/dates";
-import { Button } from "@teelur/budget-board-ui";
+import { BodyText, Button } from "@teelur/budget-board-ui";
 import { LineChartIcon } from "lucide-react";
 import React from "react";
 import { useTranslation } from "react-i18next";
@@ -50,6 +50,11 @@ const GoalHistory = (props: GoalHistoryProps): React.ReactNode => {
         </Group>
       }
     >
+      {props.goal.category && (
+        <BodyText tone="secondary" size="sm">
+          {t("goal_trends_account_balance_message")}
+        </BodyText>
+      )}
       <ValueChart
         items={props.goal.accounts}
         values={

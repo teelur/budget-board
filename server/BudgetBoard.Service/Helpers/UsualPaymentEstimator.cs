@@ -52,6 +52,27 @@ public static class UsualPaymentEstimator
         return Math.Round(net > 0 ? Math.Max(net - interest, 0) : net, 2);
     }
 
+    /// <summary>
+    /// Averages amounts over the last three complete months.
+    /// </summary>
+    /// <returns>The monthly average, or null if there is no complete month of history.</returns>
+    public static decimal? AverageRecentMonths(
+        IReadOnlyCollection<(DateOnly Date, decimal Amount)> amounts,
+        DateOnly today
+    )
+    {
+        var thisMonth = new DateOnly(today.Year, today.Month, 1);
+        if (!amounts.Any(a => a.Date < thisMonth))
+            return null;
+
+        var (start, months) = GetRecentPeriod(amounts.Min(a => a.Date), thisMonth);
+
+        return Math.Round(
+            amounts.Where(a => a.Date >= start && a.Date < thisMonth).Sum(a => a.Amount) / months,
+            2
+        );
+    }
+
     /// <returns>
     /// The transactions of the recent complete months and how many months they cover, or null if
     /// the account has no complete month of history.
@@ -68,7 +89,17 @@ public static class UsualPaymentEstimator
         if (transactions.Count == 0)
             return null;
 
-        var earliest = transactions.Min(t => t.Date);
+        var (start, months) = GetRecentPeriod(transactions.Min(t => t.Date), thisMonth);
+
+        return (transactions.Where(t => t.Date >= start).ToList(), months);
+    }
+
+    /// <returns>The first month that counts as recent, and how many complete months follow.</returns>
+    private static (DateOnly Start, int Months) GetRecentPeriod(
+        DateOnly earliest,
+        DateOnly thisMonth
+    )
+    {
         var start = thisMonth.AddMonths(-MonthsOfHistory);
         var earliestMonth = new DateOnly(earliest.Year, earliest.Month, 1);
         if (earliestMonth > start)
@@ -76,6 +107,6 @@ public static class UsualPaymentEstimator
 
         var months = (thisMonth.Year - start.Year) * 12 + thisMonth.Month - start.Month;
 
-        return (transactions.Where(t => t.Date >= start).ToList(), months);
+        return (start, months);
     }
 }

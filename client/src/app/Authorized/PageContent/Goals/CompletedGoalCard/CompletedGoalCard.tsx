@@ -7,6 +7,7 @@ import { IGoalResponse } from "~/models/goal";
 import { useSensitiveAmountFormatter } from "~/hooks/useSensitiveAmountFormatter";
 import { Trans } from "react-i18next";
 import { useLocale } from "~/providers/LocaleProvider/LocaleProvider";
+import DeleteGoalButton from "../DeleteGoalButton/DeleteGoalButton";
 
 interface CompletedGoalCardProps {
   goal: IGoalResponse;
@@ -23,9 +24,12 @@ const CompletedGoalCard = (props: CompletedGoalCardProps): React.ReactNode => {
         align={{ base: "start", xs: "center" }}
         direction={{ base: "column", xs: "row" }}
       >
-        <BodyText tone="primary" size="lg" fw={500}>
-          {props.goal.name}
-        </BodyText>
+        <Group align="center" gap={10} wrap="nowrap">
+          <BodyText tone="primary" size="lg" fw={500}>
+            {props.goal.name}
+          </BodyText>
+          <DeleteGoalButton goal={props.goal} variant="ghost" />
+        </Group>
         <Flex
           gap={0}
           direction={{ base: "row", xs: "column" }}

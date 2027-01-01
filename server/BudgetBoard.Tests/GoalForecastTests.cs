@@ -323,7 +323,9 @@ public class GoalForecastTests
             nowProvider.Object,
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
-            Mock.Of<INotificationDispatcher>()
+            Mock.Of<INotificationDispatcher>(),
+            Mock.Of<ITransactionCategoryService>(),
+            Mock.Of<IBudgetService>()
         );
 
         var accounts = new AccountFaker(helper.demoUser.Id).Generate(balances.Length);

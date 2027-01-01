@@ -11,6 +11,7 @@ public interface IGoalCreateRequest
     decimal? MonthlyContribution { get; }
     IEnumerable<Guid> AccountIds { get; }
     string? PayoffStrategy { get; }
+    string? CategoryName { get; }
 }
 
 public class GoalCreateRequest : IGoalCreateRequest
@@ -22,6 +23,11 @@ public class GoalCreateRequest : IGoalCreateRequest
     public decimal? MonthlyContribution { get; set; } = null;
     public required IEnumerable<Guid> AccountIds { get; set; } = [];
     public string? PayoffStrategy { get; set; } = null;
+
+    /// <summary>
+    /// Creates a new category with this name to track the goal.
+    /// </summary>
+    public string? CategoryName { get; set; } = null;
 }
 
 public interface IGoalUpdateRequest
@@ -32,6 +38,7 @@ public interface IGoalUpdateRequest
     decimal? Amount { get; }
     OptionalField<decimal?> MonthlyContribution { get; }
     OptionalField<string?> PayoffStrategy { get; }
+    IEnumerable<Guid>? AccountIds { get; }
 }
 
 public class GoalUpdateRequest : IGoalUpdateRequest
@@ -43,6 +50,12 @@ public class GoalUpdateRequest : IGoalUpdateRequest
     public OptionalField<decimal?> MonthlyContribution { get; set; } =
         new OptionalField<decimal?>();
     public OptionalField<string?> PayoffStrategy { get; set; } = new OptionalField<string?>();
+
+    /// <summary>
+    /// Replaces the goal's accounts. Null leaves them unchanged. Only goals with a category can
+    /// change accounts, because the others are measured by the balance of their accounts.
+    /// </summary>
+    public IEnumerable<Guid>? AccountIds { get; set; } = null;
 }
 
 public interface IGoalResponse
@@ -59,7 +72,10 @@ public interface IGoalResponse
     decimal? InterestRate { get; }
     DateOnly? Completed { get; }
     decimal PercentComplete { get; }
+    decimal CurrentAmount { get; }
     IEnumerable<IAccountResponse> Accounts { get; }
+    Guid? CategoryID { get; }
+    string? Category { get; }
     Guid UserID { get; }
     string? PayoffStrategy { get; }
     GoalForecastResponse? Forecast { get; }
@@ -118,7 +134,10 @@ public class GoalResponse : IGoalResponse
     public decimal? InterestRate { get; set; } = null;
     public DateOnly? Completed { get; set; } = null;
     public decimal PercentComplete { get; set; } = 0.0M;
+    public decimal CurrentAmount { get; set; } = 0.0M;
     public IEnumerable<IAccountResponse> Accounts { get; set; } = [];
+    public Guid? CategoryID { get; set; } = null;
+    public string? Category { get; set; } = null;
     public Guid UserID { get; set; } = Guid.NewGuid();
     public string? PayoffStrategy { get; set; } = null;
     public GoalForecastResponse? Forecast { get; set; } = null;
@@ -137,7 +156,10 @@ public class GoalResponse : IGoalResponse
         InterestRate = null;
         Completed = goal.Completed;
         PercentComplete = 0.0M;
+        CurrentAmount = 0.0M;
         Accounts = goal.Accounts.Select(a => new AccountResponse(a, asOfDate));
+        CategoryID = goal.CategoryID;
+        Category = goal.Category?.Value;
         UserID = goal.UserID;
         PayoffStrategy = goal.PayoffStrategy;
     }

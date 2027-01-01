@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AxiosError } from "axios";
 import {
   accountsQueryKey,
+  goalsQueryKey,
   institutionsQueryKey,
   transactionsQueryKey,
   translateAxiosError,
@@ -24,6 +25,7 @@ export const useRestoreAccountMutation = () => {
       await queryClient.invalidateQueries({ queryKey: [accountsQueryKey] });
       await queryClient.invalidateQueries({ queryKey: [institutionsQueryKey] });
       await queryClient.invalidateQueries({ queryKey: [transactionsQueryKey] });
+      await queryClient.invalidateQueries({ queryKey: [goalsQueryKey] });
     },
     onError: (error: AxiosError) => {
       showNotification({

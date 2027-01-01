@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import {
   accountsQueryKey,
   balancesQueryKey,
+  goalsQueryKey,
   institutionsQueryKey,
   translateAxiosError,
 } from "~/helpers/requests";
@@ -34,6 +35,7 @@ export const useDeleteBalanceMutation = ({
       });
       await queryClient.invalidateQueries({ queryKey: [accountsQueryKey] });
       await queryClient.invalidateQueries({ queryKey: [institutionsQueryKey] });
+      await queryClient.invalidateQueries({ queryKey: [goalsQueryKey] });
 
       showNotification({
         type: NotificationType.Success,

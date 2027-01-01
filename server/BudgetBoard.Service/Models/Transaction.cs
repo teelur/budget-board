@@ -176,6 +176,7 @@ public interface ITransactionResponse
     DateOnly? LinkedDate { get; }
     decimal? LinkedAmount { get; }
     string? LinkedMerchantName { get; }
+    bool ExcludedFromTotals { get; }
 }
 
 public class TransactionResponse : ITransactionResponse
@@ -200,6 +201,7 @@ public class TransactionResponse : ITransactionResponse
     public DateOnly? LinkedDate { get; set; } = null;
     public decimal? LinkedAmount { get; set; } = null;
     public string? LinkedMerchantName { get; set; } = null;
+    public bool ExcludedFromTotals { get; set; } = false;
 
     public TransactionResponse(Transaction transaction)
     {

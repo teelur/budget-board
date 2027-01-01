@@ -240,16 +240,21 @@ public sealed class NotificationActivityService(
             )
             .Select(transaction => new
             {
+                transaction.ID,
                 transaction.Category,
                 transaction.Subcategory,
                 transaction.Amount,
             })
             .ToListAsync();
 
+        var excludedIds = await GoalTransferHelpers.GetExcludedTransactionIdsAsync(
+            userDataContext,
+            userId
+        );
         var amountsByCategory = new Dictionary<string, decimal>(
             StringComparer.OrdinalIgnoreCase
         );
-        foreach (var transaction in transactions)
+        foreach (var transaction in transactions.Where(t => !excludedIds.Contains(t.ID)))
         {
             var category = transaction.Category ?? string.Empty;
             AddAmount(category, transaction.Amount);
