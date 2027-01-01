@@ -10,6 +10,9 @@ export const useUpdateBudgetMutation = () => {
   const { request } = useAuth();
 
   return useMutation({
+    // Leaving the limit input saves it, so a click on another control can send two updates at once.
+    // Run them in order so the later one wins.
+    scope: { id: budgetsQueryKey },
     mutationFn: async (newBudget: IBudgetUpdateRequest) =>
       await request({
         url: "/api/budget",

@@ -123,6 +123,8 @@ public static class PublicNetworkHttpHandler
 public sealed class PublicNetworkRedirectHandler(IStringLocalizer<ResponseStrings> responseLocalizer) : DelegatingHandler
 {
     private const int MaxRedirects = 5;
+    public static readonly HttpRequestOptionsKey<Action<HttpStatusCode, bool>> RedirectObserverKey =
+        new("PublicNetworkRedirectObserver");
 
     protected override async Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request,
@@ -141,7 +143,20 @@ public sealed class PublicNetworkRedirectHandler(IStringLocalizer<ResponseString
             for (var redirectCount = 0; ; redirectCount++)
             {
                 var response = await base.SendAsync(current, cancellationToken);
-                if (!IsRedirect(response) || redirectCount == MaxRedirects)
+                if (!IsRedirect(response))
+                {
+                    return response;
+                }
+
+                if (request.Options.TryGetValue(RedirectObserverKey, out var observer))
+                {
+                    var source = current.RequestUri!;
+                    var sameOrigin = Uri.TryCreate(source, response.Headers.Location, out var target)
+                        && IsSameOrigin(source, target);
+                    observer(response.StatusCode, sameOrigin);
+                }
+
+                if (redirectCount == MaxRedirects)
                 {
                     return response;
                 }
@@ -182,6 +197,11 @@ public sealed class PublicNetworkRedirectHandler(IStringLocalizer<ResponseString
                 or HttpStatusCode.TemporaryRedirect
                 or HttpStatusCode.PermanentRedirect;
 
+    private static bool IsSameOrigin(Uri source, Uri target) =>
+        source.Scheme.Equals(target.Scheme, StringComparison.OrdinalIgnoreCase)
+        && source.IdnHost.Equals(target.IdnHost, StringComparison.OrdinalIgnoreCase)
+        && source.Port == target.Port;
+
     private HttpRequestMessage CreateRedirectRequest(
         HttpRequestMessage current,
         HttpResponseMessage response
@@ -193,7 +213,7 @@ public sealed class PublicNetworkRedirectHandler(IStringLocalizer<ResponseString
             throw new HttpRequestException(responseLocalizer["RedirectNonHttpsBlockedError"]);
         }
 
-        // Matches HttpClient's default: 301, 302, and 303 turn into GET. Authorization is not forwarded to the target.
+        // Matches HttpClient's default: 301, 302, and 303 turn into GET. Authorization is only forwarded on the same origin.
         var method = response.StatusCode
             is HttpStatusCode.MovedPermanently or HttpStatusCode.Found or HttpStatusCode.SeeOther
             ? HttpMethod.Get
@@ -213,9 +233,10 @@ public sealed class PublicNetworkRedirectHandler(IStringLocalizer<ResponseString
             next.Options.Set(new HttpRequestOptionsKey<object?>(option.Key), option.Value);
         }
 
+        var keepAuthorization = IsSameOrigin(current.RequestUri!, target);
         foreach (var header in current.Headers)
         {
-            if (!header.Key.Equals("Authorization", StringComparison.OrdinalIgnoreCase))
+            if (keepAuthorization || !header.Key.Equals("Authorization", StringComparison.OrdinalIgnoreCase))
             {
                 next.Headers.TryAddWithoutValidation(header.Key, header.Value);
             }

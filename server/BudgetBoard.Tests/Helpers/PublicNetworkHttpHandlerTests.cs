@@ -53,12 +53,18 @@ public class PublicNetworkHttpHandlerTests
     {
         var inner = new RecordingHandler(_ => CreateRedirect(HttpStatusCode.Found, "http://example.com/next"));
         using var invoker = new HttpMessageInvoker(new PublicNetworkRedirectHandler(s_localizer) { InnerHandler = inner });
+        var observed = new List<(HttpStatusCode Status, bool SameOrigin)>();
+        var request = new HttpRequestMessage(HttpMethod.Get, "https://example.com/start");
+        request.Options.Set(
+            PublicNetworkRedirectHandler.RedirectObserverKey,
+            (status, sameOrigin) => observed.Add((status, sameOrigin))
+        );
 
-        var act = () =>
-            invoker.SendAsync(new HttpRequestMessage(HttpMethod.Get, "https://example.com/start"), CancellationToken.None);
+        var act = () => invoker.SendAsync(request, CancellationToken.None);
 
         await act.Should().ThrowAsync<HttpRequestException>();
         inner.Requests.Should().HaveCount(1);
+        observed.Should().Equal((HttpStatusCode.Found, false));
     }
 
     [Fact]
@@ -85,14 +91,19 @@ public class PublicNetworkHttpHandlerTests
     {
         var inner = new RecordingHandler(_ => CreateRedirect(HttpStatusCode.Found, "https://example.com/again"));
         using var invoker = new HttpMessageInvoker(new PublicNetworkRedirectHandler(s_localizer) { InnerHandler = inner });
-
-        using var response = await invoker.SendAsync(
-            new HttpRequestMessage(HttpMethod.Get, "https://example.com/start"),
-            CancellationToken.None
+        var observed = new List<(HttpStatusCode Status, bool SameOrigin)>();
+        var request = new HttpRequestMessage(HttpMethod.Get, "https://example.com/start");
+        request.Options.Set(
+            PublicNetworkRedirectHandler.RedirectObserverKey,
+            (status, sameOrigin) => observed.Add((status, sameOrigin))
         );
+
+        using var response = await invoker.SendAsync(request, CancellationToken.None);
 
         response.StatusCode.Should().Be(HttpStatusCode.Found);
         inner.Requests.Should().HaveCount(6);
+        observed.Should().HaveCount(6);
+        observed.Should().OnlyContain(redirect => redirect.Status == HttpStatusCode.Found && redirect.SameOrigin);
     }
 
     [Fact]
@@ -100,7 +111,7 @@ public class PublicNetworkHttpHandlerTests
     {
         var inner = new RecordingHandler(request =>
             request.RequestUri!.AbsolutePath == "/start"
-                ? CreateRedirect(HttpStatusCode.Found, "https://example.com/next")
+                ? CreateRedirect(HttpStatusCode.Found, "https://other.example.com/next")
                 : new HttpResponseMessage(HttpStatusCode.OK)
         );
         using var invoker = new HttpMessageInvoker(new PublicNetworkRedirectHandler(s_localizer) { InnerHandler = inner });
@@ -121,7 +132,7 @@ public class PublicNetworkHttpHandlerTests
     {
         var inner = new RecordingHandler(request =>
             request.RequestUri!.AbsolutePath == "/start"
-                ? CreateRedirect(HttpStatusCode.TemporaryRedirect, "https://example.com/next")
+                ? CreateRedirect(HttpStatusCode.TemporaryRedirect, "https://other.example.com/next")
                 : new HttpResponseMessage(HttpStatusCode.OK)
         );
         using var invoker = new HttpMessageInvoker(new PublicNetworkRedirectHandler(s_localizer) { InnerHandler = inner });
@@ -132,6 +143,39 @@ public class PublicNetworkHttpHandlerTests
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         inner.Requests[1].Headers.Contains("Authorization").Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("/next", true)]
+    [InlineData("https://EXAMPLE.com:443/next", true)]
+    [InlineData("https://other.example.com/next", false)]
+    [InlineData("https://example.com:8443/next", false)]
+    public async Task RedirectHandler_WhenRedirected_ShouldForwardAuthorizationOnlyToSameOrigin(
+        string location,
+        bool shouldForward
+    )
+    {
+        var inner = new RecordingHandler(request =>
+        {
+            if (request.RequestUri!.AbsolutePath != "/start")
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK);
+            }
+
+            var redirect = new HttpResponseMessage(HttpStatusCode.TemporaryRedirect);
+            redirect.Headers.Location = new Uri(location, UriKind.RelativeOrAbsolute);
+            return redirect;
+        });
+        using var invoker = new HttpMessageInvoker(new PublicNetworkRedirectHandler(s_localizer) { InnerHandler = inner });
+        var authorization = new AuthenticationHeaderValue("Basic", "dTpw");
+        var request = new HttpRequestMessage(HttpMethod.Get, "https://example.com/start")
+        {
+            Headers = { Authorization = authorization },
+        };
+
+        using var response = await invoker.SendAsync(request, CancellationToken.None);
+
+        inner.Requests[1].Headers.Authorization.Should().Be(shouldForward ? authorization : null);
     }
 
     [Fact]

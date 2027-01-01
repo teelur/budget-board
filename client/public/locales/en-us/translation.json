@@ -72,6 +72,7 @@
   "auto_categorizer": "Auto-Categorizer",
   "auto_categorizer_minimum_probability": "Auto-Categorizer Minimum Probability",
   "auto_categorizer_minimum_probability_description": "Set the minimum confidence threshold (0%-100%) required for Auto-Categorizer to automatically assign a category. Higher values mean more certainty is required.",
+  "auto_update_budget_from_subcategories": "Auto-update to match subcategories",
   "automatic_amount": "Automatic amount",
   "automatic_rules": "Automatic Rules",
   "automatic_rules_description": "Create rules that automatically update fields during sync when the specified conditions are met.",

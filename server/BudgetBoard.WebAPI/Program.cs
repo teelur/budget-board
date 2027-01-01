@@ -188,8 +188,11 @@ builder.Services.AddSingleton<OutboundTargetAllowlist>(services =>
 builder.Services.AddHttpClient(SimpleFinService.ClientName)
     .RemoveAllLoggers()
     .ConfigureHttpClient(client =>
-        client.MaxResponseContentBufferSize = SimpleFinService.MaxResponseContentBufferSize
-    )
+    {
+        client.MaxResponseContentBufferSize = SimpleFinService.MaxResponseContentBufferSize;
+        // SimpleFIN can take close to a minute per response, and redirects add to that.
+        client.Timeout = TimeSpan.FromMinutes(5);
+    })
     .ConfigurePrimaryHttpMessageHandler(services =>
         PublicNetworkHttpHandler.Create(
             services.GetRequiredService<IStringLocalizer<ResponseStrings>>(),
@@ -389,8 +392,11 @@ if (app.Environment.IsDevelopment())
 
 app.UseForwardedHeaders();
 
-//Add support to logging request with SERILOG
-app.UseSerilogRequestLogging();
+// Keep health probes out of request logs while logging all other requests.
+app.UseWhen(
+    context => !context.Request.Path.Equals("/health", StringComparison.OrdinalIgnoreCase),
+    branch => branch.UseSerilogRequestLogging()
+);
 
 // Create routes for the identity endpoints
 app.MyMapIdentityApi<ApplicationUser>(
