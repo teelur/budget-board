@@ -505,4 +505,7 @@
     <data name="OutboundTargetsAllowedLog" xml:space="preserve">
         <value>Outbound targets allowed by ALLOWED_OUTBOUND_TARGETS: {0}</value>
     </data>
+  <data name="AutoCategorizerRunNotTrainedLog" xml:space="preserve">
+    <value>Attempted to run Auto-Categorizer without a trained model.</value>
+  </data>
 </root>
