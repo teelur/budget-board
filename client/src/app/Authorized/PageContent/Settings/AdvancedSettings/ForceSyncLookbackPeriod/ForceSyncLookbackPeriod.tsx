@@ -1,10 +1,10 @@
-import { Stack } from "@mantine/core";
 import { useField } from "@mantine/form";
 import React from "react";
 import { useTranslation } from "react-i18next";
 import { useUserSettings } from "~/providers/UserSettingsProvider/UserSettingsProvider";
 import { useUpdateUserSettingsMutation } from "~/hooks/mutations/userSettings/useUpdateUserSettingsMutation";
 import { LoadingOverlay, Select } from "@teelur/budget-board-ui";
+import SettingRow from "~/components/SettingRow/SettingRow";
 
 const ForceSyncLookbackPeriod = (): React.ReactNode => {
   interface IForceSyncOverrideOption {
@@ -41,7 +41,10 @@ const ForceSyncLookbackPeriod = (): React.ReactNode => {
   }, [forceSyncLookbackMonths]);
 
   return (
-    <Stack gap="0.25rem">
+    <SettingRow
+      title={t("force_sync_lookback_period")}
+      description={t("force_sync_lookback_period_description")}
+    >
       <LoadingOverlay visible={updateUserSettingsMutation.isPending} />
       <Select
         data={ForceSyncOverrideOptions.map((option) => ({
@@ -55,10 +58,9 @@ const ForceSyncLookbackPeriod = (): React.ReactNode => {
             forceSyncLookbackMonths: intValue,
           });
         }}
-        label={t("force_sync_lookback_period")}
-        description={t("force_sync_lookback_period_description")}
+        aria-label={t("force_sync_lookback_period")}
       />
-    </Stack>
+    </SettingRow>
   );
 };
 

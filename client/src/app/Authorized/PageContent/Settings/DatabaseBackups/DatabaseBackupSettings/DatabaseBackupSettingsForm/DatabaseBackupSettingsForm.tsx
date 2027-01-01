@@ -1,6 +1,5 @@
 import { Group, Stack } from "@mantine/core";
 import {
-  Button,
   Checkbox,
   NumberInput,
   Select,
@@ -14,11 +13,13 @@ import type {
   IDatabaseBackupSettingsRequest,
   IDatabaseBackupSettingsResponse,
 } from "~/models/databaseBackup";
+import { ModalActions } from "~/components/ModalActions/ModalActions";
 
 interface DatabaseBackupSettingsFormProps {
   settings: IDatabaseBackupSettingsResponse;
   disabled: boolean;
   isSaving: boolean;
+  onCancel: () => void;
   onSave: (settings: IDatabaseBackupSettingsRequest) => void;
 }
 
@@ -36,6 +37,7 @@ const DatabaseBackupSettingsForm = ({
   settings,
   disabled,
   isSaving,
+  onCancel,
   onSave,
 }: DatabaseBackupSettingsFormProps): React.ReactNode => {
   const { t } = useTranslation();
@@ -134,16 +136,13 @@ const DatabaseBackupSettingsForm = ({
           {...retentionCount.getInputProps()}
         />
       </Group>
-      <Button
-        variant="filled"
-        color="primary"
-        size="compact-sm"
-        loading={isSaving}
-        disabled={disabled}
-        onClick={save}
-      >
-        {t("save")}
-      </Button>
+      <ModalActions
+        actionLabel={t("save")}
+        actionDisabled={disabled}
+        isPending={isSaving}
+        onAction={save}
+        onCancel={onCancel}
+      />
     </Stack>
   );
 };

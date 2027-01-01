@@ -1,26 +1,24 @@
 import { Stack } from "@mantine/core";
-import { BodyText } from "@teelur/budget-board-ui";
+import { Divider } from "@teelur/budget-board-ui";
 import React from "react";
 import { useTranslation } from "react-i18next";
 import AddAssetType from "./AddAssetType/AddAssetType";
 import DisableBuiltInAssetTypes from "./DisableBuiltInAssetTypes/DisableBuiltInAssetTypes";
 import CustomAssetTypeCards from "./CustomAssetTypeCards/CustomAssetTypeCards";
+import SettingSectionHeading from "~/components/SettingSectionHeading/SettingSectionHeading";
 
 const AssetTypes = (): React.ReactNode => {
   const { t } = useTranslation();
 
   return (
-    <Stack gap="0.5rem">
+    <Stack gap="0.75rem">
       <DisableBuiltInAssetTypes />
-      <Stack gap={0}>
-        <BodyText tone="heading" size="sm" fw={500}>
-          {t("custom_asset_types")}
-        </BodyText>
-        <BodyText tone="secondary" size="xs">
-          {t("custom_asset_types_description")}
-        </BodyText>
-      </Stack>
-      <AddAssetType />
+      <Divider />
+      <SettingSectionHeading
+        title={t("custom_asset_types")}
+        description={t("custom_asset_types_description")}
+        action={<AddAssetType />}
+      />
       <CustomAssetTypeCards />
     </Stack>
   );

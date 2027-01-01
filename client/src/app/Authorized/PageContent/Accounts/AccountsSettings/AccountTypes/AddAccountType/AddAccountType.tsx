@@ -1,9 +1,11 @@
+import { useDisclosure } from "@mantine/hooks";
+import { PlusIcon } from "lucide-react";
 import { Stack } from "@mantine/core";
 import {
   BodyText,
   Button,
-  Card,
   CategorySelect,
+  Modal,
   SegmentedControl,
   TextInput,
 } from "@teelur/budget-board-ui";
@@ -13,11 +15,13 @@ import { useTranslation } from "react-i18next";
 import { AccountTypeClassification } from "~/models/account";
 import { useAccountTypes } from "~/providers/AccountTypeProvider/AccountTypeProvider";
 import { useCreateAccountTypeMutation } from "~/hooks/mutations/accountTypes/useCreateAccountTypeMutation";
+import { ModalActions } from "~/components/ModalActions/ModalActions";
 
 const AddAccountType = (): React.ReactNode => {
   const [isChildType, setIsChildType] = React.useState(false);
 
   const { t } = useTranslation();
+  const [opened, { open, close }] = useDisclosure(false);
   const { allAccountTypes } = useAccountTypes();
 
   const nameField = useField<string>({
@@ -48,95 +52,108 @@ const AddAccountType = (): React.ReactNode => {
     return classificationField.getValue();
   };
 
+  const handleClose = () => {
+    nameField.reset();
+    parentField.reset();
+    classificationField.setValue(AccountTypeClassification.Asset);
+    setIsChildType(false);
+    close();
+  };
+
+  const submit = () =>
+    createAccountTypeMutation.mutate(
+      {
+        value: nameField.getValue(),
+        parent: isChildType ? parentField.getValue() : "",
+        classification: getClassificationForSubmit(),
+      },
+      { onSuccess: handleClose },
+    );
+
   return (
-    <Card>
-      <Stack>
-        <TextInput
-          {...nameField.getInputProps()}
-          label={t("account_type_name")}
-        />
-        <Stack gap="0.25rem" justify="center">
-          <BodyText component="span" tone="primary" size="sm" fw={600}>
-            {t("category_level")}
-          </BodyText>
-          <SegmentedControl
-            color="secondary"
-            size="sm"
-            fullWidth
-            value={isChildType ? "child" : "parent"}
-            data={[
-              { label: t("parent"), value: "parent" },
-              { label: t("child"), value: "child" },
-            ]}
-            onChange={(val) => {
-              const child = val === "child";
-              setIsChildType(child);
-              if (!child) {
-                parentField.reset();
-              }
-            }}
-            aria-label={t("category_level")}
+    <>
+      <Button
+        variant="filled"
+        color="primary"
+        size="compact-sm"
+        leftSection={<PlusIcon size="1rem" />}
+        onClick={open}
+      >
+        {t("add_account_type")}
+      </Button>
+      <Modal
+        opened={opened}
+        onClose={handleClose}
+        title={t("add_account_type")}
+      >
+        <Stack>
+          <TextInput
+            {...nameField.getInputProps()}
+            label={t("account_type_name")}
           />
-        </Stack>
-        {isChildType ? (
-          <CategorySelect
-            w="100%"
-            label={t("parent_account_type")}
-            categories={parentTypes}
-            value={parentField.getValue()}
-            onChange={(val: string) => parentField.setValue(val)}
-            withinPortal
-          />
-        ) : (
-          <Stack gap="0.25rem">
+          <Stack gap="0.25rem" justify="center">
             <BodyText component="span" tone="primary" size="sm" fw={600}>
-              {t("classification")}
+              {t("category_level")}
             </BodyText>
             <SegmentedControl
               color="secondary"
               size="sm"
               fullWidth
-              value={classificationField.getValue()}
+              value={isChildType ? "child" : "parent"}
               data={[
-                { label: t("asset"), value: AccountTypeClassification.Asset },
-                {
-                  label: t("liability"),
-                  value: AccountTypeClassification.Liability,
-                },
+                { label: t("parent"), value: "parent" },
+                { label: t("child"), value: "child" },
               ]}
-              onChange={(val) => classificationField.setValue(val)}
-              aria-label={t("classification")}
+              onChange={(val) => {
+                const child = val === "child";
+                setIsChildType(child);
+                if (!child) {
+                  parentField.reset();
+                }
+              }}
+              aria-label={t("category_level")}
             />
           </Stack>
-        )}
-        <Button
-          variant="filled"
-          color="primary"
-          size="xs"
-          fullWidth
-          loading={createAccountTypeMutation.isPending}
-          onClick={() => {
-            createAccountTypeMutation.mutate(
-              {
-                value: nameField.getValue(),
-                parent: isChildType ? parentField.getValue() : "",
-                classification: getClassificationForSubmit(),
-              },
-              {
-                onSuccess: () => {
-                  nameField.reset();
-                  parentField.reset();
-                  classificationField.setValue(AccountTypeClassification.Asset);
-                  setIsChildType(false);
-                },
-              },
-            );
-          }}
-        >
-          {t("add_account_type")}
-        </Button>
-      </Stack>
-    </Card>
+          {isChildType ? (
+            <CategorySelect
+              w="100%"
+              label={t("parent_account_type")}
+              categories={parentTypes}
+              value={parentField.getValue()}
+              onChange={(val: string) => parentField.setValue(val)}
+              withinPortal
+            />
+          ) : (
+            <Stack gap="0.25rem">
+              <BodyText component="span" tone="primary" size="sm" fw={600}>
+                {t("classification")}
+              </BodyText>
+              <SegmentedControl
+                color="secondary"
+                size="sm"
+                fullWidth
+                value={classificationField.getValue()}
+                data={[
+                  { label: t("asset"), value: AccountTypeClassification.Asset },
+                  {
+                    label: t("liability"),
+                    value: AccountTypeClassification.Liability,
+                  },
+                ]}
+                onChange={(val) => classificationField.setValue(val)}
+                aria-label={t("classification")}
+              />
+            </Stack>
+          )}
+          <ModalActions
+            actionLabel={t("add_account_type")}
+            isPending={createAccountTypeMutation.isPending}
+            onAction={submit}
+            onCancel={handleClose}
+          />
+        </Stack>
+      </Modal>
+    </>
   );
 };
 

@@ -1,11 +1,11 @@
 import {
-  Group,
   MantineColorScheme,
   Stack,
   useMantineColorScheme,
 } from "@mantine/core";
 import { useField } from "@mantine/form";
 import {
+  Divider,
   LoadingOverlay,
   NumberInput,
   Select,
@@ -22,6 +22,7 @@ import {
 } from "~/models/userSettings";
 import { useUserSettings } from "~/providers/UserSettingsProvider/UserSettingsProvider";
 import { useUpdateUserSettingsMutation } from "~/hooks/mutations/userSettings/useUpdateUserSettingsMutation";
+import SettingRow from "~/components/SettingRow/SettingRow";
 
 const SettingsUser = (): React.ReactNode => {
   const currencyField = useField({
@@ -86,46 +87,63 @@ const SettingsUser = (): React.ReactNode => {
   return (
     <Stack gap="0.5rem">
       <LoadingOverlay visible={updateUserSettingsMutation.isPending} />
-      <Stack gap="0.25rem">
-        <Select
-          data={darkModeOptions}
-          label={t("appearance_mode")}
-          value={colorScheme}
-          onChange={(value) => setColorScheme(value as MantineColorScheme)}
-        />
-        <Select
-          label={t("preferred_currency")}
-          placeholder={t("select_currency")}
-          searchable
-          nothingFoundMessage={t("no_currencies_found")}
-          data={Intl.supportedValuesOf("currency")}
-          {...currencyField.getInputProps()}
-          onChange={(value) => {
-            if (value) {
-              updateUserSettingsMutation.mutate({
-                currency: value,
-              });
-            }
-          }}
-        />
-        <NumberInput
-          label={t("decimal_places")}
+      <Stack gap="0.75rem">
+        <SettingRow
+          title={t("appearance_mode")}
+          description={t("appearance_mode_description")}
+        >
+          <Select
+            data={darkModeOptions}
+            aria-label={t("appearance_mode")}
+            value={colorScheme}
+            onChange={(value) => setColorScheme(value as MantineColorScheme)}
+          />
+        </SettingRow>
+        <Divider />
+        <SettingRow
+          title={t("preferred_currency")}
+          description={t("preferred_currency_description")}
+        >
+          <Select
+            aria-label={t("preferred_currency")}
+            placeholder={t("select_currency")}
+            searchable
+            nothingFoundMessage={t("no_currencies_found")}
+            data={Intl.supportedValuesOf("currency")}
+            {...currencyField.getInputProps()}
+            onChange={(value) => {
+              if (value) {
+                updateUserSettingsMutation.mutate({
+                  currency: value,
+                });
+              }
+            }}
+          />
+        </SettingRow>
+        <Divider />
+        <SettingRow
+          title={t("decimal_places")}
           description={t("decimal_places_description")}
-          min={0}
-          max={3}
-          step={1}
-          allowDecimal={false}
-          allowNegative={false}
-          {...decimalPlacesField.getInputProps()}
-          onChange={(value) => {
-            if (typeof value === "number" && Number.isInteger(value)) {
-              decimalPlacesField.setValue(value);
-              updateUserSettingsMutation.mutate({ decimalPlaces: value });
-            }
-          }}
-        />
-        <Select
-          label={t("preferred_language")}
+        >
+          <NumberInput
+            aria-label={t("decimal_places")}
+            min={0}
+            max={3}
+            step={1}
+            allowDecimal={false}
+            allowNegative={false}
+            {...decimalPlacesField.getInputProps()}
+            onChange={(value) => {
+              if (typeof value === "number" && Number.isInteger(value)) {
+                decimalPlacesField.setValue(value);
+                updateUserSettingsMutation.mutate({ decimalPlaces: value });
+              }
+            }}
+          />
+        </SettingRow>
+        <Divider />
+        <SettingRow
+          title={t("preferred_language")}
           description={
             <Trans
               i18nKey="preferred_language_description"
@@ -143,24 +161,31 @@ const SettingsUser = (): React.ReactNode => {
               ]}
             />
           }
-          placeholder={t("select_your_preferred_language")}
-          data={Languages.map((lang: LanguageItem) => ({
-            value: lang.value,
-            label: t(lang.label),
-          }))}
-          {...languageField.getInputProps()}
-          onChange={(value) => {
-            if (value) {
-              updateUserSettingsMutation.mutate({
-                language: value,
-              });
-            }
-          }}
-        />
-        <Group gap="0.5rem" wrap="nowrap">
+        >
           <Select
-            w="100%"
-            label={t("preferred_date_format")}
+            aria-label={t("preferred_language")}
+            placeholder={t("select_your_preferred_language")}
+            data={Languages.map((lang: LanguageItem) => ({
+              value: lang.value,
+              label: t(lang.label),
+            }))}
+            {...languageField.getInputProps()}
+            onChange={(value) => {
+              if (value) {
+                updateUserSettingsMutation.mutate({
+                  language: value,
+                });
+              }
+            }}
+          />
+        </SettingRow>
+        <Divider />
+        <SettingRow
+          title={t("preferred_date_format")}
+          description={t("preferred_date_format_description")}
+        >
+          <Select
+            aria-label={t("preferred_date_format")}
             placeholder={t("select_your_preferred_date_format")}
             data={DateFormats.map((dateFormatItem: DateFormatItem) => ({
               value: dateFormatItem.value,
@@ -186,32 +211,38 @@ const SettingsUser = (): React.ReactNode => {
               }
             }}
           />
-          {dateFormatField.getValue() !== DateFormats.at(0)?.value && (
-            <TextInput
-              label={t("separator")}
-              maw={100}
-              {...dateSeparatorField.getInputProps()}
-              onChange={(event) => {
-                const value = event.currentTarget.value;
-                // Only allow non-alphanumeric characters
-                if (!value || /^[^a-zA-Z0-9]$/.test(value)) {
-                  dateSeparatorField.setValue(value);
+        </SettingRow>
+        {dateFormatField.getValue() !== DateFormats.at(0)?.value && (
+          <>
+            <SettingRow
+              title={t("date_separator")}
+              description={t("date_separator_description")}
+            >
+              <TextInput
+                aria-label={t("date_separator")}
+                {...dateSeparatorField.getInputProps()}
+                onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  // Only allow non-alphanumeric characters
+                  if (!value || /^[^a-zA-Z0-9]$/.test(value)) {
+                    dateSeparatorField.setValue(value);
+                  }
+                }}
+                onBlur={() =>
+                  updateUserSettingsMutation.mutate({
+                    dateFormat: dateFormatField
+                      .getValue()
+                      .replaceAll(
+                        DATE_SEPARATOR_PLACEHOLDER,
+                        dateSeparatorField.getValue() || " ",
+                      ),
+                  })
                 }
-              }}
-              onBlur={() =>
-                updateUserSettingsMutation.mutate({
-                  dateFormat: dateFormatField
-                    .getValue()
-                    .replaceAll(
-                      DATE_SEPARATOR_PLACEHOLDER,
-                      dateSeparatorField.getValue() || " ",
-                    ),
-                })
-              }
-              maxLength={1}
-            />
-          )}
-        </Group>
+                maxLength={1}
+              />
+            </SettingRow>
+          </>
+        )}
       </Stack>
     </Stack>
   );

@@ -1,5 +1,11 @@
 import { Group, Stack } from "@mantine/core";
-import { BodyText, Button, Popover, Skeleton } from "@teelur/budget-board-ui";
+import {
+  BodyText,
+  Button,
+  Checkbox,
+  Popover,
+  Skeleton,
+} from "@teelur/budget-board-ui";
 import React from "react";
 import { IUserSettingsUpdateRequest } from "~/models/userSettings";
 import { useTranslation } from "react-i18next";
@@ -8,6 +14,7 @@ import { defaultGuid } from "~/models/applicationUser";
 import { useUserSettings } from "~/providers/UserSettingsProvider/UserSettingsProvider";
 import { useAccountsQuery } from "~/hooks/queries/useAccountsQuery";
 import { useUpdateUserSettingsMutation } from "~/hooks/mutations/userSettings/useUpdateUserSettingsMutation";
+import SettingRow from "~/components/SettingRow/SettingRow";
 
 const DisableBuiltInAccountTypes = (): React.ReactNode => {
   const { t } = useTranslation();
@@ -62,42 +69,38 @@ const DisableBuiltInAccountTypes = (): React.ReactNode => {
     } as IUserSettingsUpdateRequest);
   };
 
-  const toggleButton = (
-    <Button
-      variant="filled"
-      color={disableBuiltInAccountTypes ? "error" : "primary"}
-      size="xs"
-      loading={updateUserSettingsMutation.isPending}
-      onClick={
+  const toggle = (
+    <Checkbox
+      aria-label={t("built_in_account_types")}
+      checked={!disableBuiltInAccountTypes}
+      disabled={updateUserSettingsMutation.isPending}
+      onChange={
         shouldConfirmDisable ? () => setIsConfirmationOpen(true) : handleToggle
       }
-    >
-      {disableBuiltInAccountTypes ? t("disabled") : t("enabled")}
-    </Button>
+    />
   );
 
   return (
-    <Stack gap="0.25rem">
-      <BodyText tone="heading" size="sm" fw={500}>
-        {t("built_in_account_types")}
-      </BodyText>
-      <BodyText tone="secondary" size="xs">
-        {t("disable_built_in_account_types_description")}
-      </BodyText>
-      {!canDisable &&
-        blockingReasons.map((reason, i) => (
-          <BodyText tone="primary" size="xs" fw={500} key={i}>
-            {reason}
-          </BodyText>
-        ))}
+    <SettingRow
+      layout="compact"
+      title={t("built_in_account_types")}
+      description={t("disable_built_in_account_types_description")}
+      status={blockingReasons.map((reason, i) => (
+        <BodyText c="var(--bbui-color-warning)" size="sm" key={i}>
+          {reason}
+        </BodyText>
+      ))}
+    >
       {shouldConfirmDisable ? (
         <Popover
           opened={isConfirmationOpen}
           onChange={setIsConfirmationOpen}
-          position="bottom-start"
+          position="bottom-end"
           withArrow
         >
-          <Popover.Target>{toggleButton}</Popover.Target>
+          <Popover.Target>
+            <div>{toggle}</div>
+          </Popover.Target>
           <Popover.Dropdown maw={350}>
             <Stack gap="0.5rem">
               <BodyText tone="primary" size="xs">
@@ -136,9 +139,9 @@ const DisableBuiltInAccountTypes = (): React.ReactNode => {
           </Popover.Dropdown>
         </Popover>
       ) : (
-        toggleButton
+        toggle
       )}
-    </Stack>
+    </SettingRow>
   );
 };
 

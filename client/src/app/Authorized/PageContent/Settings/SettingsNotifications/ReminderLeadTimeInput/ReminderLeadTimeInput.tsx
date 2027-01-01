@@ -36,11 +36,8 @@ const ReminderLeadTimeInput = (): React.ReactNode => {
 
   return (
     <NumberInput
-      w={220}
-      size="xs"
+      w="100%"
       aria-label={t("notification_recurring_reminder_days")}
-      description={t("notification_recurring_reminder_days_hint")}
-      inputWrapperOrder={["input", "description", "error"]}
       min={minDays}
       max={maxDays}
       clampBehavior="none"
