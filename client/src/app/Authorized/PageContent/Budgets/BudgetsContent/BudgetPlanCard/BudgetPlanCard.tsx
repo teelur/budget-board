@@ -4,31 +4,30 @@ import { ClipboardListIcon } from "lucide-react";
 import React from "react";
 import { useTranslation } from "react-i18next";
 import BudgetSummaryItem from "../BudgetSummaryItem/BudgetSummaryItem";
-import { StatusColorType } from "~/helpers/budgets";
-import { areStringsEqual, roundAwayFromZero } from "~/helpers/utils";
+import { getPlannedTotal, StatusColorType } from "~/helpers/budgets";
+import { roundAwayFromZero } from "~/helpers/utils";
 import { IBudget } from "~/models/budget";
-import { ICategory } from "~/models/category";
+import { useTransactionCategories } from "~/providers/TransactionCategoryProvider/TransactionCategoryProvider";
 
 interface BudgetPlanCardProps {
-  incomeCategories: ICategory[];
-  expenseCategories: ICategory[];
-  budgets: IBudget[];
+  incomeBudgets: IBudget[];
+  expenseBudgets: IBudget[];
   isPending: boolean;
 }
 
 const BudgetPlanCard = (props: BudgetPlanCardProps): React.ReactNode => {
   const { t } = useTranslation();
+  const { allTransactionCategories } = useTransactionCategories();
 
   // Rollover is money carried over, not part of the planned income or expenses.
-  const getLimitTotal = (categories: ICategory[]): number =>
-    props.budgets
-      .filter((b) =>
-        categories.some((c) => areStringsEqual(b.category, c.value)),
-      )
-      .reduce((acc, b) => acc + b.limit, 0);
-
-  const incomeTotal = getLimitTotal(props.incomeCategories);
-  const expenseTotal = getLimitTotal(props.expenseCategories);
+  const incomeTotal = getPlannedTotal(
+    props.incomeBudgets,
+    allTransactionCategories,
+  );
+  const expenseTotal = getPlannedTotal(
+    props.expenseBudgets,
+    allTransactionCategories,
+  );
   const leftToBudget = roundAwayFromZero(incomeTotal - expenseTotal);
 
   return (

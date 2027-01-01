@@ -250,9 +250,8 @@ const BudgetsContent = (props: BudgetsContentProps) => {
           isForecastError={recurringForecastQueries.isError}
         />
         <BudgetPlanCard
-          incomeCategories={incomeCategoryTree}
-          expenseCategories={expenseCategoryTree}
-          budgets={props.budgets}
+          incomeBudgets={incomeBudgets}
+          expenseBudgets={expenseBudgets}
           isPending={props.isPending ?? false}
         />
         <FixParentBudgetButton
