@@ -4,6 +4,7 @@ import { AxiosError } from "axios";
 import {
   accountsQueryKey,
   balancesQueryKey,
+  budgetsQueryKey,
   goalsQueryKey,
   invalidateRecurringQueries,
   transactionsQueryKey,
@@ -33,6 +34,7 @@ export const useRunAutomaticTransactionCategorizerMutation = () => {
         queryKey: [balancesQueryKey],
       });
       await queryClient.invalidateQueries({ queryKey: [goalsQueryKey] });
+      await queryClient.invalidateQueries({ queryKey: [budgetsQueryKey] });
 
       showNotification({
         message: data?.data,
