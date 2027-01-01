@@ -1,22 +1,14 @@
-﻿using BudgetBoard.Database.Interfaces;
 using BudgetBoard.Database.Models;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 
 namespace BudgetBoard.Database.Data;
 
 public class UserDataContext(DbContextOptions<UserDataContext> options)
-    : IdentityDbContext<ApplicationUser, IdentityRole<Guid>, Guid>(options),
-        ILargeObjectStore
+    : IdentityDbContext<ApplicationUser, IdentityRole<Guid>, Guid>(options)
 {
     public const string NormalizedEmailIndexName = "EmailIndex";
-
-    // Constants needed for handling Postgres Large Objects
-    // https://github.com/postgres/postgres/blob/master/src/include/libpq/libpq-fs.h
-    private const int INV_WRITE = 0x00020000;
-    private const int INV_READ = 0x00040000;
 
     public DbSet<ApplicationUser> ApplicationUsers { get; set; }
     public DbSet<AuthenticationAdminAuditEvent> AuthenticationAdminAuditEvents { get; set; }
@@ -44,6 +36,7 @@ public class UserDataContext(DbContextOptions<UserDataContext> options)
     public DbSet<Asset> Assets { get; set; }
     public DbSet<AssetType> AssetTypes { get; set; }
     public DbSet<Value> Values { get; set; }
+    public DbSet<AutoCategorizerModel> AutoCategorizerModels { get; set; }
     public DbSet<WidgetSettings> WidgetSettings { get; set; }
     public DbSet<SimpleFinOrganization> SimpleFinOrganizations { get; set; }
     public DbSet<SimpleFinAccount> SimpleFinAccounts { get; set; }
@@ -83,143 +76,5 @@ public class UserDataContext(DbContextOptions<UserDataContext> options)
             .Entity<InboxNotification>()
             .Property(e => e.TransactionSummary)
             .HasColumnType("jsonb");
-    }
-
-    // https://www.postgresql.org/docs/current/lo-interfaces.html
-    async Task<long> ILargeObjectStore.WriteLargeObjectAsync(long objectId, byte[] data)
-    {
-        var conn = (NpgsqlConnection)Database.GetDbConnection();
-
-        await conn.OpenAsync();
-        using var transaction = await conn.BeginTransactionAsync();
-
-        try
-        {
-            if (objectId != 0)
-            {
-                using var unlinkCmd = new NpgsqlCommand(
-                    "SELECT lo_unlink(@oid)",
-                    conn,
-                    transaction
-                );
-                unlinkCmd.Parameters.AddWithValue("oid", objectId);
-                await unlinkCmd.ExecuteNonQueryAsync();
-            }
-
-            using var createCmd = new NpgsqlCommand("SELECT lo_create(0)", conn, transaction);
-            objectId = Convert.ToInt64(await createCmd.ExecuteScalarAsync());
-
-            using var openCmd = new NpgsqlCommand("SELECT lo_open(@oid, @mode)", conn, transaction);
-            openCmd.Parameters.AddWithValue("oid", objectId);
-            openCmd.Parameters.AddWithValue("mode", INV_READ | INV_WRITE);
-            int fd = (int)(
-                await openCmd.ExecuteScalarAsync()
-                ?? throw new InvalidOperationException("lo_open returned null")
-            );
-
-            try
-            {
-                using var writeCmd = new NpgsqlCommand(
-                    "SELECT lowrite(@fd, @data)",
-                    conn,
-                    transaction
-                );
-                writeCmd.Parameters.AddWithValue("fd", fd);
-                writeCmd.Parameters.AddWithValue("data", data);
-                await writeCmd.ExecuteNonQueryAsync();
-            }
-            finally
-            {
-                using var closeCmd = new NpgsqlCommand("SELECT lo_close(@fd)", conn, transaction);
-                closeCmd.Parameters.AddWithValue("fd", fd);
-                await closeCmd.ExecuteNonQueryAsync();
-            }
-
-            await transaction.CommitAsync();
-        }
-        catch
-        {
-            await transaction.RollbackAsync();
-            throw;
-        }
-        finally
-        {
-            await conn.CloseAsync();
-        }
-
-        return objectId;
-    }
-
-    // https://www.postgresql.org/docs/current/lo-interfaces.html
-    async Task<byte[]?> ILargeObjectStore.ReadLargeObjectAsync(long objectId)
-    {
-        var conn = (NpgsqlConnection)Database.GetDbConnection();
-
-        await conn.OpenAsync();
-        using var memoryStream = new MemoryStream();
-
-        using var transaction = await conn.BeginTransactionAsync();
-
-        try
-        {
-            using var openCmd = new NpgsqlCommand("SELECT lo_open(@oid, @mode)", conn, transaction);
-            openCmd.Parameters.AddWithValue("oid", objectId);
-            openCmd.Parameters.AddWithValue("mode", INV_READ | INV_WRITE);
-            int fd = (int)(
-                await openCmd.ExecuteScalarAsync()
-                ?? throw new InvalidOperationException("lo_open returned null")
-            );
-
-            try
-            {
-                int bufferSize = 8192;
-                byte[]? buffer;
-                bool eof = false;
-
-                while (!eof)
-                {
-                    await using (
-                        var readCmd = new NpgsqlCommand(
-                            "SELECT loread(@fd, @len)",
-                            conn,
-                            transaction
-                        )
-                    )
-                    {
-                        readCmd.Parameters.AddWithValue("fd", fd);
-                        readCmd.Parameters.AddWithValue("len", bufferSize);
-
-                        buffer = (byte[]?)await readCmd.ExecuteScalarAsync();
-                        if (buffer == null || buffer.Length == 0)
-                        {
-                            eof = true;
-                        }
-                        else
-                        {
-                            await memoryStream.WriteAsync(buffer);
-                        }
-                    }
-                }
-            }
-            finally
-            {
-                using var closeCmd = new NpgsqlCommand("SELECT lo_close(@fd)", conn, transaction);
-                closeCmd.Parameters.AddWithValue("fd", fd);
-                await closeCmd.ExecuteNonQueryAsync();
-            }
-
-            await transaction.CommitAsync();
-        }
-        catch
-        {
-            await transaction.RollbackAsync();
-            throw;
-        }
-        finally
-        {
-            await conn.CloseAsync();
-        }
-
-        return memoryStream.ToArray();
     }
 }

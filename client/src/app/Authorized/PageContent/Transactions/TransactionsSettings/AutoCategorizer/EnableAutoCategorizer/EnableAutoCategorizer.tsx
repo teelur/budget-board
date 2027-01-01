@@ -8,7 +8,8 @@ import SettingRow from "~/components/SettingRow/SettingRow";
 
 const EnableAutoCategorizer = (): React.ReactNode => {
   const { t } = useTranslation();
-  const { autoCategorizerModelOID, enableAutoCategorizer } = useUserSettings();
+  const { autoCategorizerLastTrained, enableAutoCategorizer } =
+    useUserSettings();
   const updateUserSettingsMutation = useUpdateUserSettingsMutation();
 
   return (
@@ -22,7 +23,7 @@ const EnableAutoCategorizer = (): React.ReactNode => {
         </>
       }
       status={
-        autoCategorizerModelOID == null && (
+        autoCategorizerLastTrained == null && (
           <BodyText tone="secondary" size="sm" fw={500}>
             {t("enable_auto_categorizer_button_disabled_hover")}
           </BodyText>
@@ -33,7 +34,7 @@ const EnableAutoCategorizer = (): React.ReactNode => {
         aria-label={t("enable_auto_categorizer")}
         checked={enableAutoCategorizer}
         disabled={
-          autoCategorizerModelOID == null ||
+          autoCategorizerLastTrained == null ||
           updateUserSettingsMutation.isPending
         }
         onChange={(event) =>

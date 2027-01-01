@@ -1,6 +1,6 @@
+using System.Threading.RateLimiting;
 using BudgetBoard.Database.Data;
 using BudgetBoard.Database.Helpers;
-using BudgetBoard.Database.Interfaces;
 using BudgetBoard.Database.Models;
 using BudgetBoard.Service;
 using BudgetBoard.Service.Helpers;
@@ -21,7 +21,6 @@ using Microsoft.Extensions.Localization;
 using Npgsql;
 using Quartz;
 using Serilog;
-using System.Threading.RateLimiting;
 
 const string MyAllowSpecificOrigins = "_myAllowSpecificOrigins";
 const int ApplicationConnectionPoolSize = 80;
@@ -116,12 +115,7 @@ var defaultBackupDirectory = builder.Environment.IsDevelopment()
         "backups"
     )
     : DatabaseBackupOptions.DefaultDirectory;
-builder.Services.AddSingleton(
-    new DatabaseBackupOptions
-    {
-        DirectoryPath = defaultBackupDirectory,
-    }
-);
+builder.Services.AddSingleton(new DatabaseBackupOptions { DirectoryPath = defaultBackupDirectory });
 builder.Services.AddSingleton(connectionStringBuilder);
 builder.Services.AddSingleton<IDatabaseOperationLock, DatabaseOperationLock>();
 builder.Services.AddSingleton<DatabaseBackupCatalogStore>();
@@ -134,7 +128,6 @@ builder.Services.AddSingleton<IDatabaseBackupService>(services =>
 builder.Services.AddHostedService(services =>
     services.GetRequiredService<DatabaseBackupCoordinator>()
 );
-builder.Services.AddScoped<ILargeObjectStore>(sp => sp.GetRequiredService<UserDataContext>());
 builder.Services.AddScoped<DatabaseMigrationRunner>();
 
 builder.Services.AddLocalization();
@@ -222,7 +215,7 @@ builder.Services.AddRateLimiter(options =>
         context =>
             RateLimitPartition.GetFixedWindowLimiter(
                 context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
-                    ?? context.Connection.RemoteIpAddress?.ToString()
+                ?? context.Connection.RemoteIpAddress?.ToString()
                     ?? "unknown",
                 _ => new FixedWindowRateLimiterOptions
                 {
@@ -238,7 +231,7 @@ builder.Services.AddRateLimiter(options =>
         context =>
             RateLimitPartition.GetFixedWindowLimiter(
                 context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
-                    ?? context.Connection.RemoteIpAddress?.ToString()
+                ?? context.Connection.RemoteIpAddress?.ToString()
                     ?? "unknown",
                 _ => new FixedWindowRateLimiterOptions
                 {
@@ -254,7 +247,7 @@ builder.Services.AddRateLimiter(options =>
         context =>
             RateLimitPartition.GetFixedWindowLimiter(
                 context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
-                    ?? context.Connection.RemoteIpAddress?.ToString()
+                ?? context.Connection.RemoteIpAddress?.ToString()
                     ?? "unknown",
                 _ => new FixedWindowRateLimiterOptions
                 {
@@ -315,7 +308,8 @@ builder.Services.AddSingleton<OutboundTargetAllowlist>(services =>
         services.GetRequiredService<IStringLocalizer<ResponseStrings>>()
     )
 );
-builder.Services.AddHttpClient(NotificationWebhookSender.ClientName)
+builder
+    .Services.AddHttpClient(NotificationWebhookSender.ClientName)
     .RemoveAllLoggers()
     .ConfigurePrimaryHttpMessageHandler(services =>
         NotificationWebhookSender.CreateNotificationHttpMessageHandler(
@@ -323,7 +317,8 @@ builder.Services.AddHttpClient(NotificationWebhookSender.ClientName)
             services.GetRequiredService<OutboundTargetAllowlist>()
         )
     );
-builder.Services.AddHttpClient(NotificationNtfySender.ClientName)
+builder
+    .Services.AddHttpClient(NotificationNtfySender.ClientName)
     .RemoveAllLoggers()
     .ConfigurePrimaryHttpMessageHandler(services =>
         NotificationWebhookSender.CreateNotificationHttpMessageHandler(
@@ -331,7 +326,8 @@ builder.Services.AddHttpClient(NotificationNtfySender.ClientName)
             services.GetRequiredService<OutboundTargetAllowlist>()
         )
     );
-builder.Services.AddHttpClient(NotificationDiscordSender.ClientName)
+builder
+    .Services.AddHttpClient(NotificationDiscordSender.ClientName)
     .RemoveAllLoggers()
     .ConfigurePrimaryHttpMessageHandler(services =>
         NotificationWebhookSender.CreateNotificationHttpMessageHandler(
@@ -352,7 +348,8 @@ builder.Services.AddScoped<IInboxNotificationService, InboxNotificationService>(
 builder.Services.AddHostedService<InboxNotificationRetentionWorker>();
 builder.Services.AddScoped<INotificationDispatcher, NotificationDispatcher>();
 builder.Services.AddScoped<INotificationActivityService, NotificationActivityService>();
-builder.Services.AddHttpClient(SimpleFinService.ClientName)
+builder
+    .Services.AddHttpClient(SimpleFinService.ClientName)
     .RemoveAllLoggers()
     .ConfigureHttpClient(client =>
     {
@@ -418,10 +415,7 @@ if (!builder.Configuration.GetValue<bool>("DISABLE_AUTO_SYNC"))
         options.AddJob<SyncBackgroundJob>(opts => opts.WithIdentity(jobKey));
 
         options.AddTrigger(trigger =>
-            trigger
-                .ForJob(jobKey)
-                .WithIdentity("SyncBackgroundJob.Startup")
-                .StartNow()
+            trigger.ForJob(jobKey).WithIdentity("SyncBackgroundJob.Startup").StartNow()
         );
         options.AddTrigger(trigger =>
             trigger
@@ -456,22 +450,17 @@ builder.Services.AddScoped<IAccountTypeService, AccountTypeService>();
 builder.Services.AddScoped<IGoalService, GoalService>();
 builder.Services.AddScoped<IInstitutionService, InstitutionService>();
 builder.Services.AddScoped<SyncService>();
-builder.Services.AddScoped<ISyncService>(services =>
-    new NotificationSyncService(
-        services.GetRequiredService<SyncService>(),
-        services.GetRequiredService<INotificationDispatcher>(),
-        services.GetRequiredService<IStringLocalizer<ApiResponseStrings>>(),
-        services.GetRequiredService<IStringLocalizer<ApiLogStrings>>(),
-        services.GetRequiredService<ILogger<NotificationSyncService>>(),
-        services.GetRequiredService<INotificationActivityService>(),
-        services.GetRequiredService<INotificationReminderService>(),
-        services.GetRequiredService<IAppUpdateNotificationService>()
-    )
-);
-builder.Services.AddScoped<
-    INotificationReminderService,
-    RecurringReminderNotificationService
->();
+builder.Services.AddScoped<ISyncService>(services => new NotificationSyncService(
+    services.GetRequiredService<SyncService>(),
+    services.GetRequiredService<INotificationDispatcher>(),
+    services.GetRequiredService<IStringLocalizer<ApiResponseStrings>>(),
+    services.GetRequiredService<IStringLocalizer<ApiLogStrings>>(),
+    services.GetRequiredService<ILogger<NotificationSyncService>>(),
+    services.GetRequiredService<INotificationActivityService>(),
+    services.GetRequiredService<INotificationReminderService>(),
+    services.GetRequiredService<IAppUpdateNotificationService>()
+));
+builder.Services.AddScoped<INotificationReminderService, RecurringReminderNotificationService>();
 builder.Services.AddScoped<ISimpleFinService, SimpleFinService>();
 builder.Services.AddScoped<ILunchFlowService, LunchFlowService>();
 builder.Services.AddScoped<IApplicationUserService, ApplicationUserService>();
@@ -528,17 +517,11 @@ var outboundTargetAllowlist = app.Services.GetRequiredService<OutboundTargetAllo
 var outboundLogLocalizer = app.Services.GetRequiredService<IStringLocalizer<LogStrings>>();
 if (outboundTargetAllowlist.IsEmpty)
 {
-    app.Logger.LogWarning(
-        "{LogMessage}",
-        outboundLogLocalizer["OutboundTargetsEmptyLog"]
-    );
+    app.Logger.LogWarning("{LogMessage}", outboundLogLocalizer["OutboundTargetsEmptyLog"]);
 }
 else if (outboundTargetAllowlist.AllowsAll)
 {
-    app.Logger.LogWarning(
-        "{LogMessage}",
-        outboundLogLocalizer["OutboundTargetsAllowAllLog"]
-    );
+    app.Logger.LogWarning("{LogMessage}", outboundLogLocalizer["OutboundTargetsAllowAllLog"]);
 }
 else
 {
@@ -552,34 +535,32 @@ if (args.Length > 0 && string.Equals(args[0], "admin", StringComparison.OrdinalI
 {
     try
     {
-        var operationCoordinator =
-            app.Services.GetRequiredService<IDatabaseOperationCoordinator>();
+        var operationCoordinator = app.Services.GetRequiredService<IDatabaseOperationCoordinator>();
         await using var operationLocks =
             await operationCoordinator.AcquireExclusiveDatabaseOperationLocksAsync(
-            CancellationToken.None
-        );
+                CancellationToken.None
+            );
         using var commandScope = app.Services.CreateScope();
         var commandDbContext = commandScope.ServiceProvider.GetRequiredService<UserDataContext>();
         await commandDbContext.Database.MigrateAsync();
-        var command = commandScope.ServiceProvider.GetRequiredService<SuperuserMaintenanceCommand>();
+        var command =
+            commandScope.ServiceProvider.GetRequiredService<SuperuserMaintenanceCommand>();
         Environment.ExitCode = await command.RunAsync(args.Skip(1).ToArray());
     }
     catch (Exception exception)
     {
-        app.Services
-            .GetRequiredService<ILogger<Program>>()
+        app.Services.GetRequiredService<ILogger<Program>>()
             .LogError(
                 exception,
                 "{LogMessage}",
-                app.Services
-                    .GetRequiredService<IStringLocalizer<ApiLogStrings>>()
-                    ["OfflineAdministratorCommandFailedLog"]
+                app.Services.GetRequiredService<IStringLocalizer<ApiLogStrings>>()[
+                    "OfflineAdministratorCommandFailedLog"
+                ]
             );
         Console.Error.WriteLine(
-            app.Services
-                .GetRequiredService<IStringLocalizer<ApiResponseStrings>>()
-                ["OfflineAdminCommandFailed"]
-                .Value
+            app.Services.GetRequiredService<IStringLocalizer<ApiResponseStrings>>()[
+                "OfflineAdminCommandFailed"
+            ].Value
         );
         Environment.ExitCode = 1;
     }
@@ -684,16 +665,17 @@ app.MapControllers();
 
 // Coordinate startup database changes with other running server instances.
 {
-    var operationCoordinator =
-        app.Services.GetRequiredService<IDatabaseOperationCoordinator>();
+    var operationCoordinator = app.Services.GetRequiredService<IDatabaseOperationCoordinator>();
     await using var operationLocks =
         await operationCoordinator.AcquireExclusiveDatabaseOperationLocksAsync(
-        CancellationToken.None
-    );
+            CancellationToken.None
+        );
 
     if (operationCoordinator.MaintenanceMarkerExists)
     {
-        logger.LogWarning("Database restore recovery is pending; startup database changes are deferred.");
+        logger.LogWarning(
+            "Database restore recovery is pending; startup database changes are deferred."
+        );
     }
     else
     {
@@ -722,7 +704,8 @@ app.MapControllers();
 
         using (var bootstrapScope = app.Services.CreateScope())
         {
-            var superuserService = bootstrapScope.ServiceProvider.GetRequiredService<ISuperuserService>();
+            var superuserService =
+                bootstrapScope.ServiceProvider.GetRequiredService<ISuperuserService>();
             await superuserService.EnsureRoleAndBootstrapAsync();
         }
     }

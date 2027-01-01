@@ -1,4 +1,5 @@
 using BudgetBoard.Database.Data;
+using BudgetBoard.Database.Models;
 using BudgetBoard.Service.Resources;
 using BudgetBoard.WebAPI.Services;
 using FluentAssertions;
@@ -220,6 +221,102 @@ public class DatabaseMigrationRunnerTests
                 connection
             );
             return (string)(await command.ExecuteScalarAsync())!;
+        }
+    }
+
+    [SuperuserServiceTests.PostgreSqlFact]
+    public async Task MigrateAsync_MoveAutoCategorizerModelToTable_KeepsModelsAndDropsLargeObjects()
+    {
+        const string previousMigration = "20270101073522_AddGoalCategory";
+        var connectionString = Environment.GetEnvironmentVariable(
+            "BUDGET_BOARD_TEST_POSTGRES_CONNECTION_STRING"
+        )!;
+        var databaseName = $"model_upgrade_{Guid.NewGuid():N}";
+        await using var adminConnection = new NpgsqlConnection(connectionString);
+        await adminConnection.OpenAsync();
+        await ExecuteAsync(adminConnection, $"CREATE DATABASE {databaseName}");
+
+        try
+        {
+            var testConnectionString = new NpgsqlConnectionStringBuilder(connectionString)
+            {
+                Database = databaseName,
+                Pooling = false,
+            }.ConnectionString;
+            await using var context = new UserDataContext(
+                new DbContextOptionsBuilder<UserDataContext>()
+                    .UseNpgsql(testConnectionString)
+                    .Options
+            );
+            await context.Database.MigrateAsync(previousMigration);
+
+            var trained = new ApplicationUser { UserName = "trained" };
+            var missing = new ApplicationUser { UserName = "missing" };
+            var untrained = new ApplicationUser { UserName = "untrained" };
+            context.Users.AddRange(trained, missing, untrained);
+            await context.SaveChangesAsync();
+
+            await using var connection = new NpgsqlConnection(testConnectionString);
+            await connection.OpenAsync();
+            // The second large object belongs to no user, as after a user was deleted.
+            await ExecuteAsync(
+                connection,
+                $"""
+                SELECT lo_from_bytea(1001, '\x010203');
+                SELECT lo_from_bytea(1002, '\x04');
+                INSERT INTO "UserSettings" ("ID", "UserID", "Currency", "DecimalPlaces", "Language",
+                    "DateFormat", "BudgetWarningThreshold", "RecurringReminderLeadTimeDays",
+                    "ForceSyncLookbackMonths", "DisableBuiltInTransactionCategories",
+                    "DisableBuiltInAccountTypes", "DisableBuiltInAssetTypes",
+                    "AutoCategorizerMinimumProbabilityPercentage", "EnableAutoCategorizer",
+                    "AutoCategorizerModelOID", "AutoCategorizerLastTrained")
+                SELECT gen_random_uuid(), id, 'USD', 2, 'default', 'default', 80, 3, 0, FALSE, FALSE,
+                    FALSE, 70, enabled, oid, trained_on::date
+                FROM (VALUES
+                    ('{trained.Id}'::uuid, TRUE, 1001, '2026-01-15'),
+                    ('{missing.Id}'::uuid, TRUE, 9999, '2026-01-15'),
+                    ('{untrained.Id}'::uuid, FALSE, NULL, NULL)
+                ) AS users (id, enabled, oid, trained_on);
+                """
+            );
+
+            await context.Database.MigrateAsync();
+
+            var model = await context.AutoCategorizerModels.AsNoTracking().SingleAsync();
+            model.UserID.Should().Be(trained.Id);
+            model.Data.Should().Equal(1, 2, 3);
+            var settings = await context
+                .UserSettings.AsNoTracking()
+                .ToDictionaryAsync(row => row.UserID);
+            settings[trained.Id].EnableAutoCategorizer.Should().BeTrue();
+            settings[trained.Id].AutoCategorizerLastTrained.Should().Be(new DateOnly(2026, 1, 15));
+            settings[missing.Id].EnableAutoCategorizer.Should().BeFalse();
+            settings[missing.Id].AutoCategorizerLastTrained.Should().BeNull();
+            (await CountLargeObjectsAsync(connection)).Should().Be(0);
+
+            await context.Database.MigrateAsync(previousMigration);
+
+            await using var restored = new NpgsqlCommand(
+                """
+                SELECT lo_get("AutoCategorizerModelOID"::oid) FROM "UserSettings"
+                WHERE "AutoCategorizerModelOID" IS NOT NULL
+                """,
+                connection
+            );
+            ((byte[])(await restored.ExecuteScalarAsync())!).Should().Equal(1, 2, 3);
+        }
+        finally
+        {
+            await ExecuteAsync(adminConnection, $"DROP DATABASE {databaseName} WITH (FORCE)");
+        }
+
+        static async Task<long> CountLargeObjectsAsync(NpgsqlConnection connection)
+        {
+            await using var command = new NpgsqlCommand(
+                "SELECT COUNT(*) FROM pg_largeobject_metadata",
+                connection
+            );
+            return (long)(await command.ExecuteScalarAsync())!;
         }
     }
 

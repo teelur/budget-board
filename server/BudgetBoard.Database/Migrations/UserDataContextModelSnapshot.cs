@@ -16,7 +16,7 @@ partial class UserDataContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101073522_AddGoalCategory";
+    public override string LastMigrationId => "20270101234107_MoveAutoCategorizerModelToTable";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -335,6 +335,20 @@ partial class UserDataContextModelSnapshot : ModelSnapshot
                 b.HasIndex("TargetUserId");
 
                 b.ToTable("AuthenticationAdminAuditEvent");
+            });
+
+        modelBuilder.Entity("BudgetBoard.Database.Models.AutoCategorizerModel", b =>
+            {
+                b.Property<Guid>("UserID")
+                    .HasColumnType("uuid");
+
+                b.Property<byte[]>("Data")
+                    .IsRequired()
+                    .HasColumnType("bytea");
+
+                b.HasKey("UserID");
+
+                b.ToTable("AutoCategorizerModel");
             });
 
         modelBuilder.Entity("BudgetBoard.Database.Models.AutomaticRule", b =>
@@ -1114,9 +1128,6 @@ partial class UserDataContextModelSnapshot : ModelSnapshot
                 b.Property<DateOnly?>("AutoCategorizerModelEndDate")
                     .HasColumnType("date");
 
-                b.Property<long?>("AutoCategorizerModelOID")
-                    .HasColumnType("bigint");
-
                 b.Property<DateOnly?>("AutoCategorizerModelStartDate")
                     .HasColumnType("date");
 
@@ -1453,6 +1464,17 @@ partial class UserDataContextModelSnapshot : ModelSnapshot
                 b.HasOne("BudgetBoard.Database.Models.ApplicationUser", "User")
                     .WithMany("AssetTypes")
                     .HasForeignKey("UserID")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("User");
+            });
+
+        modelBuilder.Entity("BudgetBoard.Database.Models.AutoCategorizerModel", b =>
+            {
+                b.HasOne("BudgetBoard.Database.Models.ApplicationUser", "User")
+                    .WithOne()
+                    .HasForeignKey("BudgetBoard.Database.Models.AutoCategorizerModel", "UserID")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
 

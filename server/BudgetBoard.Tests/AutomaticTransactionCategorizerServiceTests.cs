@@ -1,4 +1,3 @@
-using BudgetBoard.Database.Interfaces;
 using BudgetBoard.Database.Models;
 using BudgetBoard.Service;
 using BudgetBoard.Service.Helpers;
@@ -22,7 +21,7 @@ public class AutomaticTransactionCategorizerServiceTests
     public async Task TrainCategorizerAsync_WhenUserDoesNotExist_ThrowsInvalidUserError()
     {
         var helper = new TestHelper();
-        var service = CreateService(helper, new FakeLargeObjectStore());
+        var service = CreateService(helper);
 
         Func<Task> act = async () =>
             await service.TrainCategorizerAsync(Guid.NewGuid(), new TrainAutoCategorizerRequest());
@@ -36,7 +35,7 @@ public class AutomaticTransactionCategorizerServiceTests
     public async Task TrainCategorizerAsync_WhenUserSettingsDoNotExist_ThrowsUserSettingsNotFoundError()
     {
         var helper = new TestHelper();
-        var service = CreateService(helper, new FakeLargeObjectStore());
+        var service = CreateService(helper);
 
         Func<Task> act = async () =>
             await service.TrainCategorizerAsync(
@@ -79,8 +78,7 @@ public class AutomaticTransactionCategorizerServiceTests
             ]
         );
 
-        var store = new FakeLargeObjectStore();
-        var service = CreateService(helper, store);
+        var service = CreateService(helper);
 
         Func<Task> act = async () =>
             await service.TrainCategorizerAsync(
@@ -91,7 +89,7 @@ public class AutomaticTransactionCategorizerServiceTests
         await act.Should()
             .ThrowAsync<BudgetBoardServiceException>()
             .WithMessage("AutoCategorizerTrainingNoTransactions");
-        store.WriteCallCount.Should().Be(0);
+        helper.UserDataContext.AutoCategorizerModels.Should().BeEmpty();
     }
 
     [Fact]
@@ -105,7 +103,7 @@ public class AutomaticTransactionCategorizerServiceTests
             account,
             [CreateTransaction(account, "Merchant", "Category", date: new DateOnly(2025, 1, 1))]
         );
-        var service = CreateService(helper, new FakeLargeObjectStore());
+        var service = CreateService(helper);
 
         Func<Task> act = async () =>
             await service.TrainCategorizerAsync(
@@ -129,7 +127,7 @@ public class AutomaticTransactionCategorizerServiceTests
             account,
             [CreateTransaction(account, "Merchant", "Category", date: new DateOnly(2025, 1, 2))]
         );
-        var service = CreateService(helper, new FakeLargeObjectStore());
+        var service = CreateService(helper);
 
         Func<Task> act = async () =>
             await service.TrainCategorizerAsync(
@@ -149,8 +147,7 @@ public class AutomaticTransactionCategorizerServiceTests
         var settings = AddUserSettings(helper);
         var account = AddAccount(helper);
         AddTransactions(helper, account, CreateTrainingTransactions(account));
-        var store = new FakeLargeObjectStore { WriteResult = 901 };
-        var service = CreateService(helper, store);
+        var service = CreateService(helper);
 
         await service.TrainCategorizerAsync(
             helper.demoUser.Id,
@@ -161,10 +158,9 @@ public class AutomaticTransactionCategorizerServiceTests
             }
         );
 
-        store.LastWriteObjectId.Should().Be(0);
-        store.LastWrittenModel.Should().NotBeNull();
-        store.LastWrittenModel.Should().NotBeEmpty();
-        settings.AutoCategorizerModelOID.Should().Be(901);
+        var model = helper.UserDataContext.AutoCategorizerModels.Should().ContainSingle().Subject;
+        model.UserID.Should().Be(helper.demoUser.Id);
+        model.Data.Should().NotBeEmpty();
         settings.AutoCategorizerLastTrained.Should().Be(new DateOnly(2026, 8, 5));
         settings.AutoCategorizerModelStartDate.Should().Be(new DateOnly(2025, 1, 2));
         settings.AutoCategorizerModelEndDate.Should().Be(new DateOnly(2025, 1, 6));
@@ -174,17 +170,16 @@ public class AutomaticTransactionCategorizerServiceTests
     public async Task TrainCategorizerAsync_WhenModelAlreadyExists_ReplacesExistingModel()
     {
         var helper = new TestHelper();
-        AddUserSettings(helper, modelObjectId: 42);
+        AddUserSettings(helper);
+        AddModel(helper, [1, 2, 3]);
         var account = AddAccount(helper);
         AddTransactions(helper, account, CreateTrainingTransactions(account));
-        var store = new FakeLargeObjectStore { WriteResult = 43 };
-        var service = CreateService(helper, store);
+        var service = CreateService(helper);
 
         await service.TrainCategorizerAsync(helper.demoUser.Id, new TrainAutoCategorizerRequest());
 
-        store.LastWriteObjectId.Should().Be(42);
-        store.LastWrittenModel.Should().NotBeNull();
-        helper.demoUser.UserSettings!.AutoCategorizerModelOID.Should().Be(43);
+        var model = helper.UserDataContext.AutoCategorizerModels.Should().ContainSingle().Subject;
+        model.Data.Length.Should().BeGreaterThan(3);
     }
     #endregion
 
@@ -193,7 +188,7 @@ public class AutomaticTransactionCategorizerServiceTests
     public async Task AutoCategorizeTransactionAsync_WhenUserDoesNotExist_ThrowsInvalidUserError()
     {
         var helper = new TestHelper();
-        var service = CreateService(helper, new FakeLargeObjectStore());
+        var service = CreateService(helper);
 
         Func<Task> act = async () =>
             await service.AutoCategorizeTransactionAsync(
@@ -217,8 +212,8 @@ public class AutomaticTransactionCategorizerServiceTests
     public async Task AutoCategorizeTransactionAsync_WhenSettingsAreMissing_LeavesTransactionUnchanged()
     {
         var helper = new TestHelper();
-        var store = new FakeLargeObjectStore { ModelToRead = ModelBytes };
-        var service = CreateService(helper, store);
+        AddModel(helper, ModelBytes);
+        var service = CreateService(helper);
         var transaction = CreateTransaction(
             CreateAccountForPrediction(),
             "Merchant",
@@ -230,16 +225,15 @@ public class AutomaticTransactionCategorizerServiceTests
 
         transaction.Category.Should().Be("Original");
         transaction.Subcategory.Should().Be("Existing");
-        store.ReadCallCount.Should().Be(0);
     }
 
     [Fact]
     public async Task AutoCategorizeTransactionAsync_WhenAutoCategorizerIsDisabled_LeavesTransactionUnchanged()
     {
         var helper = new TestHelper();
-        AddUserSettings(helper, modelObjectId: 12);
-        var store = new FakeLargeObjectStore { ModelToRead = ModelBytes };
-        var service = CreateService(helper, store);
+        AddUserSettings(helper);
+        AddModel(helper, ModelBytes);
+        var service = CreateService(helper);
         var transaction = CreateTransaction(
             CreateAccountForPrediction(),
             "Merchant",
@@ -251,16 +245,14 @@ public class AutomaticTransactionCategorizerServiceTests
 
         transaction.Category.Should().Be("Original");
         transaction.Subcategory.Should().Be("Existing");
-        store.ReadCallCount.Should().Be(0);
     }
 
     [Fact]
-    public async Task AutoCategorizeTransactionAsync_WhenModelOidIsMissing_LeavesTransactionUnchanged()
+    public async Task AutoCategorizeTransactionAsync_WhenModelIsMissing_LeavesTransactionUnchanged()
     {
         var helper = new TestHelper();
         AddUserSettings(helper, enabled: true);
-        var store = new FakeLargeObjectStore { ModelToRead = ModelBytes };
-        var service = CreateService(helper, store);
+        var service = CreateService(helper);
         var transaction = CreateTransaction(
             CreateAccountForPrediction(),
             "Merchant",
@@ -272,20 +264,22 @@ public class AutomaticTransactionCategorizerServiceTests
 
         transaction.Category.Should().Be("Original");
         transaction.Subcategory.Should().Be("Existing");
-        store.ReadCallCount.Should().Be(0);
     }
 
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task AutoCategorizeTransactionAsync_WhenStoredModelIsUnavailable_LeavesTransactionUnchanged(
-        bool returnNull
+        bool storesEmptyModel
     )
     {
         var helper = new TestHelper();
-        AddUserSettings(helper, enabled: true, modelObjectId: 12);
-        var store = new FakeLargeObjectStore { ModelToRead = returnNull ? null : [] };
-        var service = CreateService(helper, store);
+        AddUserSettings(helper, enabled: true);
+        if (storesEmptyModel)
+        {
+            AddModel(helper, []);
+        }
+        var service = CreateService(helper);
         var transaction = CreateTransaction(
             CreateAccountForPrediction(),
             "Merchant",
@@ -297,7 +291,6 @@ public class AutomaticTransactionCategorizerServiceTests
 
         transaction.Category.Should().Be("Original");
         transaction.Subcategory.Should().Be("Existing");
-        store.ReadCallCount.Should().Be(1);
     }
 
     [Theory]
@@ -308,9 +301,9 @@ public class AutomaticTransactionCategorizerServiceTests
     )
     {
         var helper = new TestHelper();
-        AddUserSettings(helper, enabled: true, modelObjectId: 12, minimumProbability: 0);
-        var store = new FakeLargeObjectStore { ModelToRead = ModelBytes };
-        var service = CreateService(helper, store);
+        AddUserSettings(helper, enabled: true, minimumProbability: 0);
+        AddModel(helper, ModelBytes);
+        var service = CreateService(helper);
         var transaction = CreateTransaction(
             CreateAccountForPrediction(),
             merchantName,
@@ -322,16 +315,15 @@ public class AutomaticTransactionCategorizerServiceTests
 
         transaction.Category.Should().Be("Original");
         transaction.Subcategory.Should().Be("Existing");
-        store.ReadCallCount.Should().Be(1);
     }
 
     [Fact]
     public async Task AutoCategorizeTransactionAsync_WhenPredictionMeetsThreshold_AssignsFullCategory()
     {
         var helper = new TestHelper();
-        AddUserSettings(helper, enabled: true, modelObjectId: 12, minimumProbability: 0);
-        var store = new FakeLargeObjectStore { ModelToRead = ModelBytes };
-        var service = CreateService(helper, store);
+        AddUserSettings(helper, enabled: true, minimumProbability: 0);
+        AddModel(helper, ModelBytes);
+        var service = CreateService(helper);
         var transaction = CreateTransaction(
             CreateAccountForPrediction(),
             "abc def ghi",
@@ -344,16 +336,15 @@ public class AutomaticTransactionCategorizerServiceTests
 
         transaction.Category.Should().Be("Auto & Transport");
         transaction.Subcategory.Should().Be("Auto Insurance");
-        store.ReadCallCount.Should().Be(1);
     }
 
     [Fact]
     public async Task AutoCategorizeTransactionAsync_WhenPredictionIsBelowThreshold_PreservesExistingCategory()
     {
         var helper = new TestHelper();
-        AddUserSettings(helper, enabled: true, modelObjectId: 12, minimumProbability: 101);
-        var store = new FakeLargeObjectStore { ModelToRead = ModelBytes };
-        var service = CreateService(helper, store);
+        AddUserSettings(helper, enabled: true, minimumProbability: 101);
+        AddModel(helper, ModelBytes);
+        var service = CreateService(helper);
         var transaction = CreateTransaction(
             CreateAccountForPrediction(),
             "abc def ghi",
@@ -366,16 +357,15 @@ public class AutomaticTransactionCategorizerServiceTests
 
         transaction.Category.Should().Be("Original");
         transaction.Subcategory.Should().Be("Existing");
-        store.ReadCallCount.Should().Be(1);
     }
 
     [Fact]
     public async Task AutoCategorizeTransactionAsync_WhenAccountNavigationIsMissing_UsesUnknownAccountFallback()
     {
         var helper = new TestHelper();
-        AddUserSettings(helper, enabled: true, modelObjectId: 12, minimumProbability: 101);
-        var store = new FakeLargeObjectStore { ModelToRead = ModelBytes };
-        var service = CreateService(helper, store);
+        AddUserSettings(helper, enabled: true, minimumProbability: 101);
+        AddModel(helper, ModelBytes);
+        var service = CreateService(helper);
         var transaction = new Transaction
         {
             Amount = 1.0M,
@@ -391,7 +381,6 @@ public class AutomaticTransactionCategorizerServiceTests
 
         transaction.Category.Should().Be("Original");
         transaction.Subcategory.Should().Be("Existing");
-        store.ReadCallCount.Should().Be(1);
     }
     #endregion
 
@@ -401,7 +390,7 @@ public class AutomaticTransactionCategorizerServiceTests
     {
         var helper = new TestHelper();
         AddUserSettings(helper);
-        var service = CreateService(helper, new FakeLargeObjectStore());
+        var service = CreateService(helper);
 
         Func<Task> act = async () =>
             await service.PredictUncategorizedTransactionsAsync(helper.demoUser.Id);
@@ -415,7 +404,7 @@ public class AutomaticTransactionCategorizerServiceTests
     public async Task PredictUncategorizedTransactionsAsync_WhenDisabled_PredictsOnlyUncategorizedTransactions()
     {
         var helper = new TestHelper();
-        AddUserSettings(helper, modelObjectId: 12, minimumProbability: 0);
+        AddUserSettings(helper, minimumProbability: 0);
         var account = AddAccount(helper);
         var deletedAccount = AddAccount(helper, deleted: true);
         var hiddenAccount = AddAccount(helper);
@@ -440,7 +429,8 @@ public class AutomaticTransactionCategorizerServiceTests
             hiddenAccount,
             [CreateTransaction(hiddenAccount, "abc def ghi", null)]
         );
-        var service = CreateService(helper, new FakeLargeObjectStore { ModelToRead = ModelBytes });
+        AddModel(helper, ModelBytes);
+        var service = CreateService(helper);
 
         var result = await service.PredictUncategorizedTransactionsAsync(helper.demoUser.Id);
 
@@ -455,10 +445,11 @@ public class AutomaticTransactionCategorizerServiceTests
     public async Task PredictUncategorizedTransactionsAsync_WhenBelowThreshold_ReturnsNoUpdates()
     {
         var helper = new TestHelper();
-        AddUserSettings(helper, modelObjectId: 12, minimumProbability: 101);
+        AddUserSettings(helper, minimumProbability: 101);
         var account = AddAccount(helper);
         AddTransactions(helper, account, [CreateTransaction(account, "abc def ghi", null)]);
-        var service = CreateService(helper, new FakeLargeObjectStore { ModelToRead = ModelBytes });
+        AddModel(helper, ModelBytes);
+        var service = CreateService(helper);
 
         var result = await service.PredictUncategorizedTransactionsAsync(helper.demoUser.Id);
 
@@ -467,10 +458,7 @@ public class AutomaticTransactionCategorizerServiceTests
     }
     #endregion
 
-    private static AutomaticTransactionCategorizerService CreateService(
-        TestHelper helper,
-        FakeLargeObjectStore largeObjectStore
-    )
+    private static AutomaticTransactionCategorizerService CreateService(TestHelper helper)
     {
         var nowProvider = new Mock<INowProvider>();
         nowProvider.SetupGet(provider => provider.Now).Returns(FixedNow);
@@ -478,7 +466,6 @@ public class AutomaticTransactionCategorizerServiceTests
         return new AutomaticTransactionCategorizerService(
             Mock.Of<ILogger<IAutomaticTransactionCategorizerService>>(),
             helper.UserDataContext,
-            largeObjectStore,
             nowProvider.Object,
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>()
@@ -488,7 +475,6 @@ public class AutomaticTransactionCategorizerServiceTests
     private static UserSettings AddUserSettings(
         TestHelper helper,
         bool enabled = false,
-        long? modelObjectId = null,
         int minimumProbability = 70
     )
     {
@@ -496,13 +482,20 @@ public class AutomaticTransactionCategorizerServiceTests
         {
             UserID = helper.demoUser.Id,
             EnableAutoCategorizer = enabled,
-            AutoCategorizerModelOID = modelObjectId,
             AutoCategorizerMinimumProbabilityPercentage = minimumProbability,
         };
         helper.demoUser.UserSettings = settings;
         helper.UserDataContext.UserSettings.Add(settings);
         helper.UserDataContext.SaveChanges();
         return settings;
+    }
+
+    private static void AddModel(TestHelper helper, byte[] data)
+    {
+        helper.UserDataContext.AutoCategorizerModels.Add(
+            new AutoCategorizerModel { UserID = helper.demoUser.Id, Data = data }
+        );
+        helper.UserDataContext.SaveChanges();
     }
 
     private static Account AddAccount(TestHelper helper, bool deleted = false)
@@ -630,29 +623,5 @@ public class AutomaticTransactionCategorizerServiceTests
         return AutomaticTransactionCategorizerHelper.Train(
             CreateTrainingTransactions(CreateAccountForPrediction())
         );
-    }
-
-    private sealed class FakeLargeObjectStore : ILargeObjectStore
-    {
-        public long WriteResult { get; set; } = 100;
-        public byte[]? ModelToRead { get; set; }
-        public long? LastWriteObjectId { get; private set; }
-        public byte[]? LastWrittenModel { get; private set; }
-        public int ReadCallCount { get; private set; }
-        public int WriteCallCount { get; private set; }
-
-        public Task<long> WriteLargeObjectAsync(long objectId, byte[] data)
-        {
-            WriteCallCount++;
-            LastWriteObjectId = objectId;
-            LastWrittenModel = data;
-            return Task.FromResult(WriteResult);
-        }
-
-        public Task<byte[]?> ReadLargeObjectAsync(long objectId)
-        {
-            ReadCallCount++;
-            return Task.FromResult(ModelToRead);
-        }
     }
 }

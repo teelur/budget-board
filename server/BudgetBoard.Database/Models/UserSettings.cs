@@ -43,11 +43,6 @@ public class UserSettings
 
     public bool EnableAutoCategorizer { get; set; } = false;
 
-    /// <summary>
-    /// ID of the Postgres large object that holds the model.
-    /// </summary>
-    public long? AutoCategorizerModelOID { get; set; } = null;
-
     public DateOnly? AutoCategorizerLastTrained { get; set; } = null;
 
     /// <summary>
