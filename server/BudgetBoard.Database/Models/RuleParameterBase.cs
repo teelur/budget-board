@@ -1,4 +1,4 @@
-﻿namespace BudgetBoard.Database.Models;
+namespace BudgetBoard.Database.Models;
 
 /// <summary>
 /// Base class for rule parameters, used for both conditions and actions.
@@ -35,13 +35,3 @@ public abstract class RuleParameterBase
     /// </summary>
     public AutomaticRule? Rule { get; set; } = null;
 }
-
-/// <summary>
-/// Derived entity for rule conditions.
-/// </summary>
-public class RuleCondition : RuleParameterBase { }
-
-/// <summary>
-/// Derived entity for rule actions.
-/// </summary>
-public class RuleAction : RuleParameterBase { }

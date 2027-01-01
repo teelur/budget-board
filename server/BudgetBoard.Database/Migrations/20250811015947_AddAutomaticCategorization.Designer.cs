@@ -374,7 +374,7 @@ namespace BudgetBoard.Database.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
-                    b.Property<Currency>("Currency")
+                    b.Property<int>("Currency")
                         .HasColumnType("currency");
 
                     b.Property<Guid>("UserID")
