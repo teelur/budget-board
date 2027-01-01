@@ -7,7 +7,7 @@ namespace BudgetBoard.Database.Helpers;
 /// EF Core interceptor that automatically removes null bytes from all string properties
 /// before saving to prevent PostgreSQL UTF8 encoding errors (22021).
 /// </summary>
-public class StringSanitizationInterceptor : SaveChangesInterceptor
+public sealed class StringSanitizationInterceptor : SaveChangesInterceptor
 {
     public override InterceptionResult<int> SavingChanges(
         DbContextEventData eventData,

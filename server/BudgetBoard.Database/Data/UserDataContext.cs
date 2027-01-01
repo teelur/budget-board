@@ -7,9 +7,6 @@ using Npgsql;
 
 namespace BudgetBoard.Database.Data;
 
-/// <summary>
-/// Represents the Entity Framework Core database context for user-related data and entities in the budgeting application.
-/// </summary>
 public class UserDataContext(DbContextOptions<UserDataContext> options)
     : IdentityDbContext<ApplicationUser, IdentityRole<Guid>, Guid>(options),
         ILargeObjectStore
@@ -61,7 +58,6 @@ public class UserDataContext(DbContextOptions<UserDataContext> options)
     {
         base.OnModelCreating(modelBuilder);
 
-        // Each entity is mapped by its own class in the Configurations folder.
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(UserDataContext).Assembly);
 
         if (Database.IsNpgsql())
@@ -90,7 +86,7 @@ public class UserDataContext(DbContextOptions<UserDataContext> options)
     }
 
     // https://www.postgresql.org/docs/current/lo-interfaces.html
-    public async Task<long> WriteLargeObjectAsync(long objectId, byte[] data)
+    async Task<long> ILargeObjectStore.WriteLargeObjectAsync(long objectId, byte[] data)
     {
         var conn = (NpgsqlConnection)Database.GetDbConnection();
 
@@ -99,7 +95,6 @@ public class UserDataContext(DbContextOptions<UserDataContext> options)
 
         try
         {
-            // 1. Delete the large object if it already exists
             if (objectId != 0)
             {
                 using var unlinkCmd = new NpgsqlCommand(
@@ -111,11 +106,9 @@ public class UserDataContext(DbContextOptions<UserDataContext> options)
                 await unlinkCmd.ExecuteNonQueryAsync();
             }
 
-            // 2. Create the new large object
             using var createCmd = new NpgsqlCommand("SELECT lo_create(0)", conn, transaction);
             objectId = Convert.ToInt64(await createCmd.ExecuteScalarAsync());
 
-            // 3. Open - Returns a file descriptor (fd) for the specific OID
             using var openCmd = new NpgsqlCommand("SELECT lo_open(@oid, @mode)", conn, transaction);
             openCmd.Parameters.AddWithValue("oid", objectId);
             openCmd.Parameters.AddWithValue("mode", INV_READ | INV_WRITE);
@@ -126,7 +119,6 @@ public class UserDataContext(DbContextOptions<UserDataContext> options)
 
             try
             {
-                // 4. Write - Use lo_write(fd, data)
                 using var writeCmd = new NpgsqlCommand(
                     "SELECT lowrite(@fd, @data)",
                     conn,
@@ -138,7 +130,6 @@ public class UserDataContext(DbContextOptions<UserDataContext> options)
             }
             finally
             {
-                // 5. Close the file descriptor
                 using var closeCmd = new NpgsqlCommand("SELECT lo_close(@fd)", conn, transaction);
                 closeCmd.Parameters.AddWithValue("fd", fd);
                 await closeCmd.ExecuteNonQueryAsync();
@@ -160,7 +151,7 @@ public class UserDataContext(DbContextOptions<UserDataContext> options)
     }
 
     // https://www.postgresql.org/docs/current/lo-interfaces.html
-    public async Task<byte[]?> ReadLargeObjectAsync(long objectId)
+    async Task<byte[]?> ILargeObjectStore.ReadLargeObjectAsync(long objectId)
     {
         var conn = (NpgsqlConnection)Database.GetDbConnection();
 
@@ -171,7 +162,6 @@ public class UserDataContext(DbContextOptions<UserDataContext> options)
 
         try
         {
-            // 1. Open - Returns a file descriptor (fd) for the specific OID
             using var openCmd = new NpgsqlCommand("SELECT lo_open(@oid, @mode)", conn, transaction);
             openCmd.Parameters.AddWithValue("oid", objectId);
             openCmd.Parameters.AddWithValue("mode", INV_READ | INV_WRITE);
@@ -182,7 +172,6 @@ public class UserDataContext(DbContextOptions<UserDataContext> options)
 
             try
             {
-                // 2. Read in chunks using lo_read
                 int bufferSize = 8192;
                 byte[]? buffer;
                 bool eof = false;
@@ -207,7 +196,6 @@ public class UserDataContext(DbContextOptions<UserDataContext> options)
                         }
                         else
                         {
-                            // Process the chunk (e.g., write to a file or stream)
                             await memoryStream.WriteAsync(buffer);
                         }
                     }
@@ -215,7 +203,6 @@ public class UserDataContext(DbContextOptions<UserDataContext> options)
             }
             finally
             {
-                // 4. Close the file descriptor
                 using var closeCmd = new NpgsqlCommand("SELECT lo_close(@fd)", conn, transaction);
                 closeCmd.Parameters.AddWithValue("fd", fd);
                 await closeCmd.ExecuteNonQueryAsync();

@@ -1,18 +1,9 @@
 ﻿namespace BudgetBoard.Database.Models;
 
-/// <summary>
-/// Represents a financial goal set by the user.
-/// </summary>
 public class Goal
 {
-    /// <summary>
-    /// Unique identifier for the goal.
-    /// </summary>
     public Guid ID { get; set; } = Guid.NewGuid();
 
-    /// <summary>
-    /// Name or description of the goal.
-    /// </summary>
     public required string Name { get; set; }
 
     /// <summary>
@@ -20,9 +11,6 @@ public class Goal
     /// </summary>
     public DateOnly? CompleteDate { get; set; } = null;
 
-    /// <summary>
-    /// The target amount for the goal.
-    /// </summary>
     public required decimal Amount { get; set; }
 
     /// <summary>
@@ -30,9 +18,6 @@ public class Goal
     /// </summary>
     public required decimal InitialAmount { get; set; }
 
-    /// <summary>
-    /// The monthly contribution towards the goal, if any.
-    /// </summary>
     public decimal? MonthlyContribution { get; set; } = null;
 
     /// <summary>
@@ -45,9 +30,6 @@ public class Goal
     /// </summary>
     public string? PayoffStrategy { get; set; } = null;
 
-    /// <summary>
-    /// Accounts associated with the goal.
-    /// </summary>
     public ICollection<Account> Accounts { get; set; } = [];
 
     /// <summary>
@@ -55,18 +37,9 @@ public class Goal
     /// </summary>
     public Guid? CategoryID { get; set; } = null;
 
-    /// <summary>
-    /// Reference to the custom transaction category that tracks contributions to the goal.
-    /// </summary>
     public Category? Category { get; set; } = null;
 
-    /// <summary>
-    /// Identifier for the user who owns the goal.
-    /// </summary>
     public required Guid UserID { get; set; }
 
-    /// <summary>
-    /// Reference to the owning user.
-    /// </summary>
     public ApplicationUser? User { get; set; } = null;
 }

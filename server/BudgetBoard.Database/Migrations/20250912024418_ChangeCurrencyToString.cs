@@ -11,23 +11,20 @@ namespace BudgetBoard.Database.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-#pragma warning disable CS0618 // Type or member is obsolete
             migrationBuilder.AlterColumn<string>(
                 name: "Currency",
                 table: "UserSettings",
                 type: "text",
                 nullable: false,
-                oldClrType: typeof(Currency),
+                oldClrType: typeof(int),
                 oldType: "currency"
             );
-#pragma warning restore CS0618 // Type or member is obsolete
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-#pragma warning disable CS0618 // Type or member is obsolete
-            migrationBuilder.AlterColumn<Currency>(
+            migrationBuilder.AlterColumn<int>(
                 name: "Currency",
                 table: "UserSettings",
                 type: "currency",
@@ -35,7 +32,6 @@ namespace BudgetBoard.Database.Migrations
                 oldClrType: typeof(string),
                 oldType: "text"
             );
-#pragma warning restore CS0618 // Type or member is obsolete
         }
     }
 }
