@@ -136,4 +136,11 @@ public interface ITransactionService
     /// <param name="userGuid">The unique identifier of the user.</param>
     /// <param name="request">The transaction import details.</param>
     Task ImportTransactionsAsync(Guid userGuid, ITransactionImportRequest request);
+
+    /// <summary>
+    /// Runs the auto-categorizer on all of the user's uncategorized transactions.
+    /// </summary>
+    /// <param name="userGuid">The unique identifier of the user.</param>
+    /// <returns>A localized summary of how many transactions were categorized.</returns>
+    Task<string> AutoCategorizeTransactionsAsync(Guid userGuid);
 }

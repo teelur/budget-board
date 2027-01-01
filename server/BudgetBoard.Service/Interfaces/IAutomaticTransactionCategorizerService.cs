@@ -22,4 +22,12 @@ public interface IAutomaticTransactionCategorizerService
     /// <param name="transaction">The transaction to categorize.</param>
     /// <returns>A task representing the asynchronous operation.</returns>
     Task AutoCategorizeTransactionAsync(Guid userGuid, Transaction transaction);
+
+    /// <summary>
+    /// Predicts categories for the user's uncategorized transactions using their trained model.
+    /// The predictions are not saved.
+    /// </summary>
+    /// <param name="userGuid">The unique identifier of the user.</param>
+    /// <returns>The updates that would categorize the transactions.</returns>
+    Task<AutoCategorizerPredictions> PredictUncategorizedTransactionsAsync(Guid userGuid);
 }
