@@ -1036,17 +1036,16 @@ public class BudgetService(
         var start = new DateOnly(fromMonth.Year, fromMonth.Month, 1);
         var end = new DateOnly(toMonth.Year, toMonth.Month, 1).AddMonths(1).AddDays(-1);
 
-        var transactions = await userDataContext
-            .Transactions.Where(t =>
-                t.Account!.UserID == userId
-                && t.Account.HideTransactions == false
-                && t.Deleted == null
-                && t.Category != TransactionCategoriesConstants.HideFromBudgetsCategory
-                && t.Date >= start
-                && t.Date <= end
-            )
+        var excludedIds = await GoalTransferHelpers.GetExcludedTransactionIdsAsync(
+            userDataContext,
+            userId
+        );
+        var transactions = await CategorySpendHelpers
+            .QueryBudgetedTransactions(userDataContext, userId)
+            .Where(t => t.Date >= start && t.Date <= end)
             .Select(t => new
             {
+                t.ID,
                 t.Category,
                 t.Subcategory,
                 t.Date,
@@ -1056,7 +1055,7 @@ public class BudgetService(
 
         var spendMap = new Dictionary<(string, int, int), decimal>();
 
-        foreach (var transaction in transactions)
+        foreach (var transaction in transactions.Where(t => !excludedIds.Contains(t.ID)))
         {
             var category = transaction.Category ?? string.Empty;
             AddSpend(spendMap, category, transaction.Date, transaction.Amount);

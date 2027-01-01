@@ -249,9 +249,17 @@ public class TransactionService(
             transactions = transactions.Where(t => t.Date.Month == month);
         }
 
+        var excludedIds = await GoalTransferHelpers.GetExcludedTransactionIdsAsync(
+            userDataContext,
+            userData.Id
+        );
+
         return transactions
             .OrderByDescending(t => t.Date)
-            .Select(t => new TransactionResponse(t))
+            .Select(t => new TransactionResponse(t)
+            {
+                ExcludedFromTotals = excludedIds.Contains(t.ID),
+            })
             .ToList();
     }
 

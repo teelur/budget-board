@@ -16,6 +16,8 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import { useDeleteTransactionCategoryMutation } from "~/hooks/mutations/transactionCategories/useDeleteTransactionCategoryMutation";
 import { useUpdateTransactionCategoryMutation } from "~/hooks/mutations/transactionCategories/useUpdateTransactionCategoryMutation";
+import { useGoalsQuery } from "~/hooks/queries/useGoalsQuery";
+import { NotificationType, showNotification } from "~/helpers/notifications";
 import { CategoryTypes, ICategoryResponse } from "~/models/category";
 import { useTransactionCategories } from "~/providers/TransactionCategoryProvider/TransactionCategoryProvider";
 
@@ -35,6 +37,8 @@ const CustomCategoryCard = (
   const deleteTransactionCategoryMutation =
     useDeleteTransactionCategoryMutation();
 
+  const goalsQuery = useGoalsQuery();
+
   const [isEditing, setIsEditing] = React.useState(false);
   const [isChildCategory, setIsChildCategory] = React.useState(
     props.category.parent !== "",
@@ -53,6 +57,16 @@ const CustomCategoryCard = (
   const categoryTypeField = useField<string>({
     initialValue: props.category.categoryType,
   });
+
+  // A category that a goal uses, directly or through a subcategory, is deleted with the goal.
+  const linkedGoal = goalsQuery.data?.find((goal) =>
+    allTransactionCategories.some(
+      (c) =>
+        c.id === goal.categoryID &&
+        (c.id === props.category.id ||
+          c.parent.toLowerCase() === props.category.value.toLowerCase()),
+    ),
+  );
 
   const parentCategories = allTransactionCategories.filter(
     (c) => c.parent === "",
@@ -225,7 +239,15 @@ const CustomCategoryCard = (
                   color="error"
                   size="compact-sm"
                   onClick={() => {
-                    if (!props.isBuiltIn) {
+                    if (linkedGoal) {
+                      showNotification({
+                        type: NotificationType.Error,
+                        message: t("category_used_by_goal_message", {
+                          category: props.category.value,
+                          goal: linkedGoal.name,
+                        }),
+                      });
+                    } else if (!props.isBuiltIn) {
                       deleteTransactionCategoryMutation.mutate(
                         props.category.id,
                       );

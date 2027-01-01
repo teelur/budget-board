@@ -8,6 +8,7 @@ import { useGoalsQuery } from "~/hooks/queries/useGoalsQuery";
 import CompletedGoalCard from "../CompletedGoalCard/CompletedGoalCard";
 import GoalCard from "../GoalCard/GoalCard";
 import GoalAccounts from "./GoalAccounts";
+import GoalCategoryInfo from "./GoalCategoryInfo";
 import GoalHistory from "./GoalHistory";
 import GoalForecast from "./GoalForecast/GoalForecast";
 
@@ -40,14 +41,23 @@ const GoalMetrics = (): React.ReactNode => {
         <CompletedGoalCard goal={goal} />
       )}
       {goal.forecast && <GoalForecast goal={goal} forecast={goal.forecast} />}
-      <Grid gap="0.75rem">
-        <Grid.Col span={{ base: 12, md: 8 }}>
-          <GoalHistory goal={goal} />
-        </Grid.Col>
-        <Grid.Col span={{ base: 12, md: 4 }}>
-          <GoalAccounts accounts={goal.accounts} />
-        </Grid.Col>
-      </Grid>
+      {goal.category && (
+        <GoalCategoryInfo
+          category={goal.category}
+          hasAccounts={goal.accounts.length > 0}
+        />
+      )}
+      {/* Accounts are optional for goals with a category. */}
+      {goal.accounts.length > 0 && (
+        <Grid gap="0.75rem">
+          <Grid.Col span={{ base: 12, md: 8 }}>
+            <GoalHistory goal={goal} />
+          </Grid.Col>
+          <Grid.Col span={{ base: 12, md: 4 }}>
+            <GoalAccounts accounts={goal.accounts} />
+          </Grid.Col>
+        </Grid>
+      )}
     </Stack>
   );
 };

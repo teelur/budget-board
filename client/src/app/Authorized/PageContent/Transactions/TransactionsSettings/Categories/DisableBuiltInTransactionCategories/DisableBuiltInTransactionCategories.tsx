@@ -31,7 +31,9 @@ const DisableBuiltInTransactionCategories = (): React.ReactNode => {
       .filter(
         (c) =>
           c.id === defaultGuid &&
-          !areStringsEqual(c.value, "hide from budgets"),
+          !areStringsEqual(c.value, "hide from budgets") &&
+          // "Goals" stays when built-in categories are turned off.
+          !areStringsEqual(c.value, "goals"),
       )
       .map((c) => c.value.toLowerCase()),
   );

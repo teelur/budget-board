@@ -13,6 +13,7 @@ import { useLocale } from "~/providers/LocaleProvider/LocaleProvider";
 
 interface ForecastSummaryProps {
   isDebt: boolean;
+  showInterest: boolean;
   forecast: IGoalForecastResponse;
   savedForecast: IGoalForecastResponse;
   strategy: PayoffStrategy | null;
@@ -97,12 +98,14 @@ const ForecastSummary = (props: ForecastSummaryProps): React.ReactNode => {
           }
           detail={getMonthsDifference()}
         />
-        <MetricTile
-          variant="plain"
-          label={props.isDebt ? t("total_interest") : t("interest_earned")}
-          value={isReached ? format(props.forecast.totalInterest) : "—"}
-          detail={getInterestDifference()}
-        />
+        {props.showInterest && (
+          <MetricTile
+            variant="plain"
+            label={props.isDebt ? t("total_interest") : t("interest_earned")}
+            value={isReached ? format(props.forecast.totalInterest) : "—"}
+            detail={getInterestDifference()}
+          />
+        )}
       </SimpleGrid>
       <BodyText tone="secondary" size="sm">
         {getStrategyComparison()}
