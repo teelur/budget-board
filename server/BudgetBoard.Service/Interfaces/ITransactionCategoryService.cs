@@ -51,4 +51,13 @@ public interface ITransactionCategoryService
     /// <param name="userGuid">The unique identifier of the user.</param>
     /// <param name="guid">The unique identifier of the category to delete.</param>
     Task DeleteTransactionCategoryAsync(Guid userGuid, Guid guid);
+
+    /// <summary>
+    /// Deletes a custom category without losing history: its transactions and rules move to its
+    /// parent category, and its budgets and icon are removed. Changes the caller has made to the
+    /// same unit of work are saved with it.
+    /// </summary>
+    /// <param name="userGuid">The unique identifier of the user.</param>
+    /// <param name="guid">The unique identifier of the category to delete.</param>
+    Task DeleteTransactionCategoryIntoParentAsync(Guid userGuid, Guid guid);
 }

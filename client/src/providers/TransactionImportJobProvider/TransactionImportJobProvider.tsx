@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import {
   accountsQueryKey,
   balancesQueryKey,
+  goalsQueryKey,
   institutionsQueryKey,
   invalidateRecurringQueries,
   transactionImportJobQueryKey,
@@ -97,6 +98,7 @@ export const TransactionImportJobProvider = ({
       queryClient.invalidateQueries({ queryKey: [balancesQueryKey] }),
       queryClient.invalidateQueries({ queryKey: [accountsQueryKey] }),
       queryClient.invalidateQueries({ queryKey: [institutionsQueryKey] }),
+      queryClient.invalidateQueries({ queryKey: [goalsQueryKey] }),
     ]).then(() => {
       if (activeJobIdRef.current !== importJob.id) {
         return;

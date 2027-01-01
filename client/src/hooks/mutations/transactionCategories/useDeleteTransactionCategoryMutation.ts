@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AxiosError } from "axios";
 import {
   budgetsQueryKey,
+  goalsQueryKey,
   transactionCategoriesQueryKey,
   transactionsQueryKey,
   translateAxiosError,
@@ -34,6 +35,7 @@ export const useDeleteTransactionCategoryMutation = () => {
       await queryClient.invalidateQueries({
         queryKey: [automaticRulesQueryKey],
       });
+      await queryClient.invalidateQueries({ queryKey: [goalsQueryKey] });
     },
     onError: (error: AxiosError) =>
       showNotification({

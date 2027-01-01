@@ -5,6 +5,7 @@ import {
   accountTypesQueryKey,
   assetTypesQueryKey,
   assetsQueryKey,
+  goalsQueryKey,
   institutionsQueryKey,
   transactionCategoriesQueryKey,
   transactionsQueryKey,
@@ -36,6 +37,7 @@ export const useUpdateUserSettingsMutation = () => {
       await queryClient.invalidateQueries({ queryKey: [institutionsQueryKey] });
       await queryClient.invalidateQueries({ queryKey: [assetTypesQueryKey] });
       await queryClient.invalidateQueries({ queryKey: [assetsQueryKey] });
+      await queryClient.invalidateQueries({ queryKey: [goalsQueryKey] });
     },
     onError: (error: any) => {
       showNotification({

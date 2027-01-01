@@ -8,6 +8,7 @@ export interface IGoalCreateRequest {
   monthlyContribution: number | null;
   accountIds: string[];
   payoffStrategy?: PayoffStrategy | null;
+  categoryName: string | null;
 }
 
 export interface IGoalUpdateRequest {
@@ -17,6 +18,7 @@ export interface IGoalUpdateRequest {
   amount?: number;
   monthlyContribution?: number | null;
   payoffStrategy?: PayoffStrategy | null;
+  accountIds?: string[];
 }
 
 export interface IGoalResponse {
@@ -32,7 +34,10 @@ export interface IGoalResponse {
   interestRate: number | null;
   completed: Date | null;
   percentComplete: number;
+  currentAmount: number;
   accounts: IAccountResponse[];
+  categoryID: string | null;
+  category: string | null;
   userID: string;
   payoffStrategy: PayoffStrategy | null;
   forecast: IGoalForecastResponse | null;

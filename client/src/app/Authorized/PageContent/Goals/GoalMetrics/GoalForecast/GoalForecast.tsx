@@ -84,7 +84,9 @@ const GoalForecast = (props: GoalForecastProps): React.ReactNode => {
 
   const getFootnote = (): string => {
     if (!isDebt) {
-      return t("savings_forecast_note");
+      return props.goal.category
+        ? t("savings_forecast_category_note")
+        : t("savings_forecast_note");
     }
 
     // Only a strategy splits the payment between debts.
@@ -146,6 +148,8 @@ const GoalForecast = (props: GoalForecastProps): React.ReactNode => {
             />
             <ForecastSummary
               isDebt={isDebt}
+              // A goal with a category earns no interest.
+              showInterest={!props.goal.category}
               forecast={forecast}
               savedForecast={props.forecast}
               strategy={strategy}

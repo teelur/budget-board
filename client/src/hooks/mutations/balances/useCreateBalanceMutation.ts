@@ -4,6 +4,7 @@ import { AxiosError } from "axios";
 import {
   accountsQueryKey,
   balancesQueryKey,
+  goalsQueryKey,
   institutionsQueryKey,
   translateAxiosError,
 } from "~/helpers/requests";
@@ -35,6 +36,7 @@ export const useCreateBalanceMutation = ({
       await queryClient.invalidateQueries({
         queryKey: [balancesQueryKey, accountId],
       });
+      await queryClient.invalidateQueries({ queryKey: [goalsQueryKey] });
     },
     onError: (error: AxiosError) =>
       showNotification({

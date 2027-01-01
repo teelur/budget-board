@@ -60,6 +60,7 @@ const TransactionTrendsWidget = ({
     [widget.configuration],
   );
   const transactionsQuery = useTransactionsQuery({
+    onlyCountedInTotals: true,
     selectedDates: months.map((month) => ({
       month: dayjs(month).month() + 1,
       year: dayjs(month).year(),

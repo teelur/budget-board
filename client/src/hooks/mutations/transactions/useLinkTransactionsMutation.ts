@@ -4,6 +4,7 @@ import { AxiosError } from "axios";
 import {
   accountsQueryKey,
   balancesQueryKey,
+  goalsQueryKey,
   institutionsQueryKey,
   invalidateRecurringQueries,
   transactionsQueryKey,
@@ -34,6 +35,7 @@ export const useLinkTransactionsMutation = () => {
       await queryClient.invalidateQueries({ queryKey: [balancesQueryKey] });
       await queryClient.invalidateQueries({ queryKey: [accountsQueryKey] });
       await queryClient.invalidateQueries({ queryKey: [institutionsQueryKey] });
+      await queryClient.invalidateQueries({ queryKey: [goalsQueryKey] });
     },
     onError: (error: AxiosError) => {
       showNotification({

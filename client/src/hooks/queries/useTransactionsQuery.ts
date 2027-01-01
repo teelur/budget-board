@@ -14,6 +14,8 @@ export interface useTransactionsQueryProps {
   includeHiddenAccounts?: boolean;
   includeHiddenCategory?: boolean;
   includeDeleted?: boolean;
+  /** For budgets and trends: leaves out the transfer sides the server marks. */
+  onlyCountedInTotals?: boolean;
   enabled?: boolean;
 }
 
@@ -22,6 +24,7 @@ export const useTransactionsQuery = ({
   includeHiddenAccounts,
   includeHiddenCategory,
   includeDeleted,
+  onlyCountedInTotals,
   enabled,
 }: useTransactionsQueryProps = {}) => {
   const { request } = useAuth();
@@ -61,7 +64,10 @@ export const useTransactionsQuery = ({
     queries,
     combine: (results) => {
       return {
-        data: results.map((result) => result.data ?? []).flat(1),
+        data: results
+          .map((result) => result.data ?? [])
+          .flat(1)
+          .filter((t) => !onlyCountedInTotals || !t.excludedFromTotals),
         isPending: results.some((result) => result.isPending),
         isError: results.some((result) => result.isError),
         isRefetching: results.some((result) => result.isRefetching),
