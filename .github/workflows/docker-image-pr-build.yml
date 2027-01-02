@@ -34,6 +34,19 @@ jobs:
     runs-on: ubuntu-latest
     needs: changes
     if: ${{ needs.changes.outputs.skip_workflow != 'true' }}
+    services:
+      # Without a database, the tests that need PostgreSQL are skipped.
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -54,6 +67,8 @@ jobs:
       - name: Test with the dotnet CLI
         working-directory: ./server
         run: dotnet test --no-build
+        env:
+          BUDGET_BOARD_TEST_POSTGRES_CONNECTION_STRING: "Host=localhost;Port=5432;Username=postgres;Password=postgres;Database=postgres"
 
   build-client:
     runs-on: ${{ matrix.platform == 'linux/arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
