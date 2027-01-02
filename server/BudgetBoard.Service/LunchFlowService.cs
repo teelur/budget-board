@@ -393,7 +393,7 @@ public class LunchFlowService(
                     }
 
                     await transactionService.CreateTransactionAsync(
-                        userData.Id,
+                        userData,
                         new TransactionCreateRequest
                         {
                             AccountID = userAccount.ID,
