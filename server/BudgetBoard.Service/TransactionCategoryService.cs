@@ -118,55 +118,55 @@ public class TransactionCategoryService(
         );
 
         await userDataContext.SaveChangesAsync();
-
-        static void UpdateBudgetsUsingCategory(
-            string oldValue,
-            string newValue,
-            IEnumerable<Budget> budgets
-        )
-        {
-            foreach (var budget in budgets)
-            {
-                if (budget.Category.Equals(oldValue, StringComparison.OrdinalIgnoreCase))
-                    budget.Category = newValue;
-            }
-        }
-
-        static void UpdateRecurringRulesUsingCategory(
-            string oldValue,
-            string newValue,
-            IEnumerable<RecurringRule> rules
-        )
-        {
-            foreach (var rule in rules)
-            {
-                if (oldValue.Equals(rule.Category, StringComparison.OrdinalIgnoreCase))
-                    rule.Category = newValue;
-                if (oldValue.Equals(rule.Subcategory, StringComparison.OrdinalIgnoreCase))
-                    rule.Subcategory = newValue;
-            }
-        }
-
-        static void UpdateChildrenCategoryType(
-            ICollection<Category> categories,
-            string parentValue,
-            string newCategoryType
-        ) =>
-            categories
-                .Where(c => c.Parent.Equals(parentValue, StringComparison.OrdinalIgnoreCase))
-                .ToList()
-                .ForEach(c => c.CategoryType = newCategoryType);
-
-        static void UpdateChildrenParentValue(
-            ICollection<Category> categories,
-            string oldParentValue,
-            string newParentValue
-        ) =>
-            categories
-                .Where(c => c.Parent.Equals(oldParentValue, StringComparison.OrdinalIgnoreCase))
-                .ToList()
-                .ForEach(c => c.Parent = newParentValue);
     }
+
+    private static void UpdateBudgetsUsingCategory(
+        string oldValue,
+        string newValue,
+        IEnumerable<Budget> budgets
+    )
+    {
+        foreach (var budget in budgets)
+        {
+            if (budget.Category.Equals(oldValue, StringComparison.OrdinalIgnoreCase))
+                budget.Category = newValue;
+        }
+    }
+
+    private static void UpdateRecurringRulesUsingCategory(
+        string oldValue,
+        string newValue,
+        IEnumerable<RecurringRule> rules
+    )
+    {
+        foreach (var rule in rules)
+        {
+            if (oldValue.Equals(rule.Category, StringComparison.OrdinalIgnoreCase))
+                rule.Category = newValue;
+            if (oldValue.Equals(rule.Subcategory, StringComparison.OrdinalIgnoreCase))
+                rule.Subcategory = newValue;
+        }
+    }
+
+    private static void UpdateChildrenCategoryType(
+        ICollection<Category> categories,
+        string parentValue,
+        string newCategoryType
+    ) =>
+        categories
+            .Where(c => c.Parent.Equals(parentValue, StringComparison.OrdinalIgnoreCase))
+            .ToList()
+            .ForEach(c => c.CategoryType = newCategoryType);
+
+    private static void UpdateChildrenParentValue(
+        ICollection<Category> categories,
+        string oldParentValue,
+        string newParentValue
+    ) =>
+        categories
+            .Where(c => c.Parent.Equals(oldParentValue, StringComparison.OrdinalIgnoreCase))
+            .ToList()
+            .ForEach(c => c.Parent = newParentValue);
 
     /// <inheritdoc />
     public async Task SetTransactionCategoryIconAsync(

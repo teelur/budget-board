@@ -204,32 +204,7 @@ public class BudgetService(
             allCategories
         );
 
-        var rolloverStartMonth = NormalizeToMonth(request.RolloverStartMonth);
-        if (rolloverStartMonth != budget.RolloverStartMonth)
-        {
-            if (
-                rolloverStartMonth.HasValue
-                && HasRolloverConflict(userData, budget.Category, budget.Month, allCategories)
-            )
-            {
-                logger.LogError("{LogMessage}", logLocalizer["BudgetRolloverConflictLog"]);
-                throw new BudgetBoardServiceException(
-                    responseLocalizer["BudgetRolloverConflictError"]
-                );
-            }
-
-            // Rollover is a standing setting for the category, so it carries forward to later months.
-            var budgetMonth = NormalizeToMonth(budget.Month);
-            foreach (
-                var categoryBudget in userData.Budgets.Where(b =>
-                    b.Category.Equals(budget.Category, StringComparison.OrdinalIgnoreCase)
-                    && NormalizeToMonth(b.Month) >= budgetMonth
-                )
-            )
-            {
-                categoryBudget.RolloverStartMonth = rolloverStartMonth;
-            }
-        }
+        ChangeRolloverStartMonth(userData, budget, request.RolloverStartMonth, allCategories);
 
         if (isParent && request.AutoUpdateLimit.HasValue)
         {
@@ -237,77 +212,143 @@ public class BudgetService(
         }
         BudgetHelpers.SyncAutoUpdatedLimits(userData, allCategories);
 
-        // If the budget being updated is a parent category, ensure that the sum of its children does not exceed the new limit.
         if (isParent)
         {
-            var childBudgetsLimitTotal = GetBudgetChildrenLimit(
-                budget.Category,
-                budget.Month,
-                userData
-            );
-
-            if (BudgetHasChildren(userData, budget) && childBudgetsLimitTotal > budget.Limit)
-            {
-                logger.LogError("{LogMessage}", logLocalizer["BudgetUpdateParentLimitErrorLog"]);
-                throw new BudgetBoardServiceException(
-                    responseLocalizer["BudgetUpdateParentLimitError"]
-                );
-            }
+            EnsureChildrenFitWithinLimit(userData, budget);
         }
-        // If the budget being updated is a child category, ensure that the sum of its siblings does not exceed the limit of the parent.
         else
         {
-            var parentCategory = TransactionCategoriesHelpers.GetParentCategory(
-                budget.Category,
-                allCategories
-            );
-
-            if (string.IsNullOrWhiteSpace(parentCategory))
-            {
-                await userDataContext.SaveChangesAsync();
-                return;
-            }
-
-            var parentBudget = userData.Budgets.SingleOrDefault(b =>
-                b.Category.Equals(parentCategory, StringComparison.OrdinalIgnoreCase)
-                && b.Month.Month == budget.Month.Month
-                && b.Month.Year == budget.Month.Year
-            );
-
-            var childBudgetsLimitTotal = GetBudgetChildrenLimit(
-                parentCategory,
-                budget.Month,
-                userData
-            );
-
-            if (parentBudget != null)
-            {
-                if (childBudgetsLimitTotal > parentBudget.Limit)
-                {
-                    parentBudget.Limit = childBudgetsLimitTotal;
-                }
-            }
-            else
-            {
-                // Any new budgets shouldn't run into this case, but for pre v2.2.0 budgets,
-                // we should create a parent budget if it doesn't exist
-                var newParentBudget = new Budget
-                {
-                    Month = budget.Month,
-                    Category = parentCategory,
-                    Limit = childBudgetsLimitTotal,
-                    AutoUpdateLimit = GetAutoUpdateLimitForCreatedParent(
-                        userData,
-                        parentCategory,
-                        budget.Month
-                    ),
-                    UserID = userData.Id,
-                };
-                userDataContext.Budgets.Add(newParentBudget);
-            }
+            RaiseParentLimitToCoverChildren(userData, budget, allCategories);
         }
 
         await userDataContext.SaveChangesAsync();
+    }
+
+    private void ChangeRolloverStartMonth(
+        ApplicationUser userData,
+        Budget budget,
+        DateOnly? requestedStartMonth,
+        IEnumerable<ITransactionCategoryResponse> allCategories
+    )
+    {
+        var rolloverStartMonth = NormalizeToMonth(requestedStartMonth);
+        if (rolloverStartMonth == budget.RolloverStartMonth)
+        {
+            return;
+        }
+
+        if (
+            rolloverStartMonth.HasValue
+            && HasRolloverConflict(userData, budget.Category, budget.Month, allCategories)
+        )
+        {
+            logger.LogError("{LogMessage}", logLocalizer["BudgetRolloverConflictLog"]);
+            throw new BudgetBoardServiceException(responseLocalizer["BudgetRolloverConflictError"]);
+        }
+
+        SetRolloverFromMonth(userData, budget.Category, budget.Month, rolloverStartMonth);
+    }
+
+    /// <summary>
+    /// Rollover is a standing setting for the category, so it carries forward to later months.
+    /// </summary>
+    private static void SetRolloverFromMonth(
+        ApplicationUser userData,
+        string category,
+        DateOnly fromMonth,
+        DateOnly? rolloverStartMonth
+    )
+    {
+        var firstMonth = StartOfMonth(fromMonth);
+        foreach (
+            var budget in userData.Budgets.Where(b =>
+                b.Category.Equals(category, StringComparison.OrdinalIgnoreCase)
+                && StartOfMonth(b.Month) >= firstMonth
+            )
+        )
+        {
+            budget.RolloverStartMonth = rolloverStartMonth;
+        }
+    }
+
+    private void EnsureChildrenFitWithinLimit(ApplicationUser userData, Budget parentBudget)
+    {
+        var childBudgetsLimitTotal = GetBudgetChildrenLimit(
+            parentBudget.Category,
+            parentBudget.Month,
+            userData
+        );
+
+        if (
+            BudgetHasChildren(userData, parentBudget)
+            && childBudgetsLimitTotal > parentBudget.Limit
+        )
+        {
+            logger.LogError("{LogMessage}", logLocalizer["BudgetUpdateParentLimitErrorLog"]);
+            throw new BudgetBoardServiceException(
+                responseLocalizer["BudgetUpdateParentLimitError"]
+            );
+        }
+    }
+
+    private void RaiseParentLimitToCoverChildren(
+        ApplicationUser userData,
+        Budget childBudget,
+        IEnumerable<ITransactionCategoryResponse> allCategories
+    )
+    {
+        var parentCategory = TransactionCategoriesHelpers.GetParentCategory(
+            childBudget.Category,
+            allCategories
+        );
+        if (string.IsNullOrWhiteSpace(parentCategory))
+        {
+            return;
+        }
+
+        var parentBudget = userData.Budgets.SingleOrDefault(b =>
+            b.Category.Equals(parentCategory, StringComparison.OrdinalIgnoreCase)
+            && b.Month.Month == childBudget.Month.Month
+            && b.Month.Year == childBudget.Month.Year
+        );
+        var childBudgetsLimitTotal = GetBudgetChildrenLimit(
+            parentCategory,
+            childBudget.Month,
+            userData
+        );
+
+        if (parentBudget == null)
+        {
+            // Budgets created before v2.2.0 may have no parent budget.
+            AddParentBudget(userData, parentCategory, childBudget.Month, childBudgetsLimitTotal);
+        }
+        else if (childBudgetsLimitTotal > parentBudget.Limit)
+        {
+            parentBudget.Limit = childBudgetsLimitTotal;
+        }
+    }
+
+    private void AddParentBudget(
+        ApplicationUser userData,
+        string parentCategory,
+        DateOnly month,
+        decimal limit
+    )
+    {
+        userDataContext.Budgets.Add(
+            new Budget
+            {
+                Month = month,
+                Category = parentCategory,
+                Limit = limit,
+                AutoUpdateLimit = GetAutoUpdateLimitForCreatedParent(
+                    userData,
+                    parentCategory,
+                    month
+                ),
+                UserID = userData.Id,
+            }
+        );
     }
 
     /// <inheritdoc />
@@ -344,19 +385,7 @@ public class BudgetService(
     /// <inheritdoc />
     public async Task<BudgetTemplateExport> ExportBudgetAsync(Guid userGuid, DateOnly month)
     {
-        var userData = await UserDataServiceHelper.GetCurrentUserAsync(
-            userDataContext,
-            logger,
-            logLocalizer,
-            responseLocalizer,
-            userGuid,
-            users =>
-                users
-                    .Include(u => u.Budgets)
-                    .Include(u => u.TransactionCategories)
-                    .Include(u => u.TransactionCategoryIcons)
-                    .Include(u => u.UserSettings)
-        );
+        var userData = await GetCurrentUserWithIconsAsync(userGuid);
 
         var monthBudgets = userData
             .Budgets.Where(b => b.Month.Month == month.Month && b.Month.Year == month.Year)
@@ -366,108 +395,163 @@ public class BudgetService(
         var iconsByCategory = userData
             .TransactionCategoryIcons.GroupBy(i => i.Category.ToLowerInvariant())
             .ToDictionary(g => g.Key, g => g.First().Icon);
-
         var budgetsByCategory = monthBudgets
             .GroupBy(b => b.Category.ToLowerInvariant())
             .ToDictionary(g => g.Key, g => g.First());
 
-        var export = new BudgetTemplateExport
+        var categories = allCategories
+            .Where(c => TransactionCategoriesHelpers.GetIsParentCategory(c.Value, allCategories))
+            .Select(parent =>
+                BuildParentTemplateItem(parent, allCategories, budgetsByCategory, iconsByCategory)
+            )
+            .OfType<BudgetTemplateCategoryItem>()
+            .ToList();
+
+        categories.AddRange(
+            BuildUnlistedTemplateItems(categories, monthBudgets, allCategories, iconsByCategory)
+        );
+
+        return new BudgetTemplateExport
         {
             Version = 1,
             Name = $"{month:MMMM yyyy} Budget",
             ExportedAt = DateTime.UtcNow,
-            Categories = [],
+            Categories = categories,
         };
+    }
 
-        var parentCategories = allCategories
-            .Where(c => TransactionCategoriesHelpers.GetIsParentCategory(c.Value, allCategories))
-            .ToList();
-
-        foreach (var parent in parentCategories)
-        {
-            var parentKey = parent.Value.ToLowerInvariant();
-            var hasParentBudget = budgetsByCategory.TryGetValue(parentKey, out var parentBudget);
-
-            var children = allCategories
-                .Where(c =>
-                    !TransactionCategoriesHelpers.GetIsParentCategory(c.Value, allCategories)
-                    && TransactionCategoriesHelpers
-                        .GetParentCategory(c.Value, allCategories)
-                        .Equals(parent.Value, StringComparison.OrdinalIgnoreCase)
-                )
-                .ToList();
-
-            var childItems = new List<BudgetTemplateCategoryItem>();
-            foreach (var child in children)
-            {
-                var childKey = child.Value.ToLowerInvariant();
-                if (budgetsByCategory.TryGetValue(childKey, out var childBudget))
-                {
-                    childItems.Add(
-                        new BudgetTemplateCategoryItem
-                        {
-                            Name = child.Value,
-                            CategoryType = child.CategoryType,
-                            Limit = childBudget.Limit,
-                            RolloverEnabled = childBudget.RolloverStartMonth.HasValue,
-                            Icon = iconsByCategory.GetValueOrDefault(childKey, child.Icon),
-                            Subcategories = [],
-                        }
-                    );
-                }
-            }
-
-            if (hasParentBudget || childItems.Count > 0)
-            {
-                export.Categories.Add(
-                    new BudgetTemplateCategoryItem
-                    {
-                        Name = parent.Value,
-                        CategoryType = parent.CategoryType,
-                        Limit = parentBudget?.Limit ?? childItems.Sum(c => c.Limit),
-                        RolloverEnabled = parentBudget?.RolloverStartMonth.HasValue ?? false,
-                        Icon = iconsByCategory.GetValueOrDefault(parentKey, parent.Icon),
-                        Subcategories = childItems,
-                    }
-                );
-            }
-        }
-
-        var processedCategoryKeys = export
-            .Categories.SelectMany(p =>
-                new[] { p.Name.ToLowerInvariant() }.Concat(
-                    p.Subcategories.Select(c => c.Name.ToLowerInvariant())
-                )
+    /// <summary>
+    /// Returns null when neither the parent nor any of its children has a budget.
+    /// </summary>
+    private static BudgetTemplateCategoryItem? BuildParentTemplateItem(
+        ITransactionCategoryResponse parent,
+        IEnumerable<ITransactionCategoryResponse> allCategories,
+        IReadOnlyDictionary<string, Budget> budgetsByCategory,
+        IReadOnlyDictionary<string, string> iconsByCategory
+    )
+    {
+        var childItems = new List<BudgetTemplateCategoryItem>();
+        foreach (
+            var child in allCategories.Where(c =>
+                !TransactionCategoriesHelpers.GetIsParentCategory(c.Value, allCategories)
+                && TransactionCategoriesHelpers
+                    .GetParentCategory(c.Value, allCategories)
+                    .Equals(parent.Value, StringComparison.OrdinalIgnoreCase)
             )
-            .ToHashSet();
-
-        foreach (var budget in monthBudgets)
+        )
         {
-            var key = budget.Category.ToLowerInvariant();
-            if (!processedCategoryKeys.Contains(key))
+            var childKey = child.Value.ToLowerInvariant();
+            if (budgetsByCategory.TryGetValue(childKey, out var childBudget))
             {
-                var cat = allCategories.FirstOrDefault(c =>
-                    c.Value.Equals(budget.Category, StringComparison.OrdinalIgnoreCase)
-                );
-                export.Categories.Add(
+                childItems.Add(
                     new BudgetTemplateCategoryItem
                     {
-                        Name = budget.Category,
-                        CategoryType = cat?.CategoryType ?? TransactionCategoryTypes.Expense,
-                        Limit = budget.Limit,
-                        RolloverEnabled = budget.RolloverStartMonth.HasValue,
-                        Icon = iconsByCategory.GetValueOrDefault(key, cat?.Icon ?? string.Empty),
+                        Name = child.Value,
+                        CategoryType = child.CategoryType,
+                        Limit = childBudget.Limit,
+                        RolloverEnabled = childBudget.RolloverStartMonth.HasValue,
+                        Icon = iconsByCategory.GetValueOrDefault(childKey, child.Icon),
                         Subcategories = [],
                     }
                 );
             }
         }
 
-        return export;
+        var parentKey = parent.Value.ToLowerInvariant();
+        var hasParentBudget = budgetsByCategory.TryGetValue(parentKey, out var parentBudget);
+        if (!hasParentBudget && childItems.Count == 0)
+        {
+            return null;
+        }
+
+        return new BudgetTemplateCategoryItem
+        {
+            Name = parent.Value,
+            CategoryType = parent.CategoryType,
+            Limit = parentBudget?.Limit ?? childItems.Sum(c => c.Limit),
+            RolloverEnabled = parentBudget?.RolloverStartMonth.HasValue ?? false,
+            Icon = iconsByCategory.GetValueOrDefault(parentKey, parent.Icon),
+            Subcategories = childItems,
+        };
+    }
+
+    /// <summary>
+    /// Budgets whose category did not appear in the category tree are exported at the top level.
+    /// </summary>
+    private static List<BudgetTemplateCategoryItem> BuildUnlistedTemplateItems(
+        IEnumerable<BudgetTemplateCategoryItem> listedItems,
+        IEnumerable<Budget> monthBudgets,
+        IEnumerable<ITransactionCategoryResponse> allCategories,
+        IReadOnlyDictionary<string, string> iconsByCategory
+    )
+    {
+        var listedKeys = listedItems
+            .SelectMany(p =>
+                new[] { p.Name.ToLowerInvariant() }.Concat(
+                    p.Subcategories.Select(c => c.Name.ToLowerInvariant())
+                )
+            )
+            .ToHashSet();
+
+        var unlistedItems = new List<BudgetTemplateCategoryItem>();
+        foreach (var budget in monthBudgets)
+        {
+            var key = budget.Category.ToLowerInvariant();
+            if (listedKeys.Contains(key))
+            {
+                continue;
+            }
+
+            var category = allCategories.FirstOrDefault(c =>
+                c.Value.Equals(budget.Category, StringComparison.OrdinalIgnoreCase)
+            );
+            unlistedItems.Add(
+                new BudgetTemplateCategoryItem
+                {
+                    Name = budget.Category,
+                    CategoryType = category?.CategoryType ?? TransactionCategoryTypes.Expense,
+                    Limit = budget.Limit,
+                    RolloverEnabled = budget.RolloverStartMonth.HasValue,
+                    Icon = iconsByCategory.GetValueOrDefault(key, category?.Icon ?? string.Empty),
+                    Subcategories = [],
+                }
+            );
+        }
+
+        return unlistedItems;
     }
 
     /// <inheritdoc />
     public async Task ImportBudgetAsync(Guid userGuid, BudgetImportRequest request)
+    {
+        ValidateImportRequest(request);
+
+        var userData = await GetCurrentUserWithIconsAsync(userGuid);
+        var allCategories = TransactionCategoriesHelpers.GetAllTransactionCategories(userData);
+        var targetMonth = StartOfMonth(request.Month);
+
+        EnsureImportCategoriesExist(request, allCategories);
+
+        if (request.NewCategories != null && request.NewCategories.Count > 0)
+        {
+            AddImportedCategories(userData, request.NewCategories);
+            await userDataContext.SaveChangesAsync();
+            allCategories = TransactionCategoriesHelpers.GetAllTransactionCategories(userData);
+        }
+
+        ImportBudgetItems(userData, request, targetMonth, allCategories);
+        CoverImportedChildrenWithParents(
+            userData,
+            targetMonth,
+            request.OverwriteExisting,
+            allCategories
+        );
+        BudgetHelpers.SyncAutoUpdatedLimits(userData, allCategories);
+
+        await userDataContext.SaveChangesAsync();
+    }
+
+    private static void ValidateImportRequest(BudgetImportRequest request)
     {
         var validationResults = new List<ValidationResult>();
         if (
@@ -481,24 +565,17 @@ public class BudgetService(
         {
             throw new BudgetBoardServiceException(validationResults[0].ErrorMessage);
         }
+    }
 
-        var userData = await UserDataServiceHelper.GetCurrentUserAsync(
-            userDataContext,
-            logger,
-            logLocalizer,
-            responseLocalizer,
-            userGuid,
-            users =>
-                users
-                    .Include(u => u.Budgets)
-                    .Include(u => u.TransactionCategories)
-                    .Include(u => u.TransactionCategoryIcons)
-                    .Include(u => u.UserSettings)
-        );
-
-        var allCategories = TransactionCategoriesHelpers.GetAllTransactionCategories(userData);
-        var targetMonth = StartOfMonth(request.Month);
-
+    /// <summary>
+    /// Every item must name a category that exists or is about to be created. This is checked up
+    /// front so that a bad item cannot leave a partial import behind.
+    /// </summary>
+    private void EnsureImportCategoriesExist(
+        BudgetImportRequest request,
+        IEnumerable<ITransactionCategoryResponse> allCategories
+    )
+    {
         var availableCategoryNames = allCategories
             .Select(c => c.Value)
             .Concat(
@@ -525,133 +602,132 @@ public class BudgetService(
                 );
             }
         }
+    }
 
-        void ApplyCategoryIcon(string categoryName, string? icon)
+    private void AddImportedCategories(
+        ApplicationUser userData,
+        IEnumerable<BudgetImportCategoryCreateRequest> newCategories
+    )
+    {
+        foreach (
+            var newCategory in newCategories.OrderBy(c =>
+                string.IsNullOrWhiteSpace(c.Parent) ? 0 : 1
+            )
+        )
         {
-            if (string.IsNullOrWhiteSpace(icon))
+            if (string.IsNullOrWhiteSpace(newCategory.Name))
             {
-                return;
+                continue;
             }
 
-            var iconValue = icon.Trim();
-            if (iconValue.Length > CategoryIcon.MaxIconLength)
+            var allCategories = TransactionCategoriesHelpers.GetAllTransactionCategories(userData);
+            var name = newCategory.Name.Trim();
+            if (allCategories.Any(c => c.Value.Equals(name, StringComparison.OrdinalIgnoreCase)))
             {
-                iconValue = iconValue[..CategoryIcon.MaxIconLength];
+                continue;
             }
 
-            var existingIcon = userData.TransactionCategoryIcons.FirstOrDefault(i =>
-                i.Category.Equals(categoryName, StringComparison.OrdinalIgnoreCase)
+            var parentName = newCategory.Parent?.Trim() ?? string.Empty;
+            if (parentName.Equals(name, StringComparison.OrdinalIgnoreCase))
+            {
+                parentName = string.Empty;
+            }
+
+            userDataContext.TransactionCategories.Add(
+                new Category
+                {
+                    Value = name,
+                    Parent = parentName,
+                    CategoryType = ResolveImportedCategoryType(
+                        parentName,
+                        newCategory.CategoryType,
+                        allCategories
+                    ),
+                    UserID = userData.Id,
+                }
             );
+            ApplyCategoryIcon(userData, name, newCategory.Icon);
+        }
+    }
 
-            if (existingIcon != null)
-            {
-                existingIcon.Icon = iconValue;
-            }
-            else
-            {
-                var newIcon = new CategoryIcon
+    /// <summary>
+    /// A subcategory takes its parent's type. A parent category is an expense unless it says income.
+    /// </summary>
+    private string ResolveImportedCategoryType(
+        string parentName,
+        string requestedType,
+        IEnumerable<ITransactionCategoryResponse> allCategories
+    )
+    {
+        if (string.IsNullOrEmpty(parentName))
+        {
+            return string.Equals(
+                requestedType,
+                TransactionCategoryTypes.Income,
+                StringComparison.OrdinalIgnoreCase
+            )
+                ? TransactionCategoryTypes.Income
+                : TransactionCategoryTypes.Expense;
+        }
+
+        var parentCategory = allCategories.FirstOrDefault(c =>
+            c.Value.Equals(parentName, StringComparison.OrdinalIgnoreCase)
+        );
+        if (
+            parentCategory == null
+            || !TransactionCategoriesHelpers.GetIsParentCategory(parentName, allCategories)
+        )
+        {
+            logger.LogError("{LogMessage}", logLocalizer["TransactionCategoryParentNotFoundLog"]);
+            throw new BudgetBoardServiceException(
+                responseLocalizer["TransactionCategoryParentNotFoundError"]
+            );
+        }
+
+        return parentCategory.CategoryType;
+    }
+
+    private void ApplyCategoryIcon(ApplicationUser userData, string categoryName, string? icon)
+    {
+        if (string.IsNullOrWhiteSpace(icon))
+        {
+            return;
+        }
+
+        var iconValue = icon.Trim();
+        if (iconValue.Length > CategoryIcon.MaxIconLength)
+        {
+            iconValue = iconValue[..CategoryIcon.MaxIconLength];
+        }
+
+        var existingIcon = userData.TransactionCategoryIcons.FirstOrDefault(i =>
+            i.Category.Equals(categoryName, StringComparison.OrdinalIgnoreCase)
+        );
+
+        if (existingIcon != null)
+        {
+            existingIcon.Icon = iconValue;
+        }
+        else
+        {
+            userDataContext.TransactionCategoryIcons.Add(
+                new CategoryIcon
                 {
                     Category = categoryName,
                     Icon = iconValue,
                     UserID = userData.Id,
-                };
-                userDataContext.TransactionCategoryIcons.Add(newIcon);
-            }
-        }
-
-        // 1. Create any requested new categories that don't exist yet
-        if (request.NewCategories != null && request.NewCategories.Count > 0)
-        {
-            var orderedNewCategories = request
-                .NewCategories.OrderBy(c => string.IsNullOrWhiteSpace(c.Parent) ? 0 : 1)
-                .ToList();
-
-            foreach (var newCat in orderedNewCategories)
-            {
-                if (string.IsNullOrWhiteSpace(newCat.Name))
-                {
-                    continue;
                 }
-
-                var trimmedName = newCat.Name.Trim();
-                var exists = allCategories.Any(c =>
-                    c.Value.Equals(trimmedName, StringComparison.OrdinalIgnoreCase)
-                );
-                if (!exists)
-                {
-                    var parentName = newCat.Parent?.Trim() ?? string.Empty;
-                    if (parentName.Equals(trimmedName, StringComparison.OrdinalIgnoreCase))
-                    {
-                        parentName = string.Empty;
-                    }
-
-                    string resolvedType;
-                    if (!string.IsNullOrEmpty(parentName))
-                    {
-                        var parentCategory = allCategories.FirstOrDefault(c =>
-                            c.Value.Equals(parentName, StringComparison.OrdinalIgnoreCase)
-                        );
-                        if (parentCategory == null)
-                        {
-                            logger.LogError(
-                                "{LogMessage}",
-                                logLocalizer["TransactionCategoryParentNotFoundLog"]
-                            );
-                            throw new BudgetBoardServiceException(
-                                responseLocalizer["TransactionCategoryParentNotFoundError"]
-                            );
-                        }
-                        if (
-                            !TransactionCategoriesHelpers.GetIsParentCategory(
-                                parentName,
-                                allCategories
-                            )
-                        )
-                        {
-                            logger.LogError(
-                                "{LogMessage}",
-                                logLocalizer["TransactionCategoryParentNotFoundLog"]
-                            );
-                            throw new BudgetBoardServiceException(
-                                responseLocalizer["TransactionCategoryParentNotFoundError"]
-                            );
-                        }
-
-                        resolvedType = parentCategory.CategoryType;
-                    }
-                    else
-                    {
-                        resolvedType = string.Equals(
-                            newCat.CategoryType,
-                            TransactionCategoryTypes.Income,
-                            StringComparison.OrdinalIgnoreCase
-                        )
-                            ? TransactionCategoryTypes.Income
-                            : TransactionCategoryTypes.Expense;
-                    }
-
-                    var category = new Category
-                    {
-                        Value = trimmedName,
-                        Parent = parentName,
-                        CategoryType = resolvedType,
-                        UserID = userData.Id,
-                    };
-                    userDataContext.TransactionCategories.Add(category);
-
-                    ApplyCategoryIcon(category.Value, newCat.Icon);
-
-                    allCategories = TransactionCategoriesHelpers.GetAllTransactionCategories(
-                        userData
-                    );
-                }
-            }
-
-            await userDataContext.SaveChangesAsync();
-            allCategories = TransactionCategoriesHelpers.GetAllTransactionCategories(userData);
+            );
         }
+    }
 
-        // 2. Process budget items
+    private void ImportBudgetItems(
+        ApplicationUser userData,
+        BudgetImportRequest request,
+        DateOnly targetMonth,
+        IEnumerable<ITransactionCategoryResponse> allCategories
+    )
+    {
         var existingBudgetsForMonth = userData
             .Budgets.Where(b =>
                 b.Month.Month == targetMonth.Month && b.Month.Year == targetMonth.Year
@@ -663,39 +739,24 @@ public class BudgetService(
             var categoryName = item.Category.Trim();
             var categoryKey = categoryName.ToLowerInvariant();
 
-            ApplyCategoryIcon(categoryName, item.Icon);
+            ApplyCategoryIcon(userData, categoryName, item.Icon);
 
-            DateOnly? resolvedRolloverStartMonth = null;
-            if (item.RolloverEnabled)
-            {
-                if (!HasRolloverConflict(userData, categoryName, targetMonth, allCategories))
-                {
-                    var inheritedStart = GetInheritedRolloverStartMonth(
-                        userData,
-                        categoryName,
-                        targetMonth
-                    );
-                    resolvedRolloverStartMonth = inheritedStart ?? targetMonth;
-                }
-            }
-
+            DateOnly? rolloverStartMonth =
+                item.RolloverEnabled
+                && !HasRolloverConflict(userData, categoryName, targetMonth, allCategories)
+                    ? GetInheritedRolloverStartMonth(userData, categoryName, targetMonth)
+                        ?? targetMonth
+                    : null;
             var limit = Math.Max(0, item.Limit);
 
             if (existingBudgetsForMonth.TryGetValue(categoryKey, out var existingBudget))
             {
-                if (request.OverwriteExisting)
+                if (!request.OverwriteExisting)
                 {
-                    existingBudget.Limit = limit;
-                    foreach (
-                        var categoryBudget in userData.Budgets.Where(b =>
-                            b.Category.Equals(categoryName, StringComparison.OrdinalIgnoreCase)
-                            && NormalizeToMonth(b.Month) >= targetMonth
-                        )
-                    )
-                    {
-                        categoryBudget.RolloverStartMonth = resolvedRolloverStartMonth;
-                    }
+                    continue;
                 }
+
+                existingBudget.Limit = limit;
             }
             else
             {
@@ -704,7 +765,7 @@ public class BudgetService(
                     Month = targetMonth,
                     Category = categoryName,
                     Limit = limit,
-                    RolloverStartMonth = resolvedRolloverStartMonth,
+                    RolloverStartMonth = rolloverStartMonth,
                     AutoUpdateLimit = GetInheritedAutoUpdateLimit(
                         userData,
                         categoryName,
@@ -714,23 +775,26 @@ public class BudgetService(
                 };
                 userDataContext.Budgets.Add(newBudget);
                 existingBudgetsForMonth[categoryKey] = newBudget;
-                if (request.OverwriteExisting)
-                {
-                    foreach (
-                        var categoryBudget in userData.Budgets.Where(b =>
-                            !ReferenceEquals(b, newBudget)
-                            && b.Category.Equals(categoryName, StringComparison.OrdinalIgnoreCase)
-                            && NormalizeToMonth(b.Month) >= targetMonth
-                        )
-                    )
-                    {
-                        categoryBudget.RolloverStartMonth = resolvedRolloverStartMonth;
-                    }
-                }
+            }
+
+            if (request.OverwriteExisting)
+            {
+                SetRolloverFromMonth(userData, categoryName, targetMonth, rolloverStartMonth);
             }
         }
+    }
 
-        // 3. Ensure parent limits are at least the sum of their children
+    /// <summary>
+    /// A parent limit must be at least the sum of its children's. An existing limit is only raised
+    /// when the import is allowed to overwrite.
+    /// </summary>
+    private void CoverImportedChildrenWithParents(
+        ApplicationUser userData,
+        DateOnly targetMonth,
+        bool overwriteExisting,
+        IEnumerable<ITransactionCategoryResponse> allCategories
+    )
+    {
         foreach (
             var parent in allCategories.Where(c =>
                 TransactionCategoriesHelpers.GetIsParentCategory(c.Value, allCategories)
@@ -742,37 +806,20 @@ public class BudgetService(
                 && b.Month.Month == targetMonth.Month
                 && b.Month.Year == targetMonth.Year
             );
-
             var childTotal = GetBudgetChildrenLimit(parent.Value, targetMonth, userData);
 
-            if (parentBudget != null)
+            if (parentBudget == null)
             {
-                if (request.OverwriteExisting && childTotal > parentBudget.Limit)
+                if (childTotal > 0)
                 {
-                    parentBudget.Limit = childTotal;
+                    AddParentBudget(userData, parent.Value, targetMonth, childTotal);
                 }
             }
-            else if (childTotal > 0)
+            else if (overwriteExisting && childTotal > parentBudget.Limit)
             {
-                var newParentBudget = new Budget
-                {
-                    Month = targetMonth,
-                    Category = parent.Value,
-                    Limit = childTotal,
-                    AutoUpdateLimit = GetAutoUpdateLimitForCreatedParent(
-                        userData,
-                        parent.Value,
-                        targetMonth
-                    ),
-                    UserID = userData.Id,
-                };
-                userDataContext.Budgets.Add(newParentBudget);
+                parentBudget.Limit = childTotal;
             }
         }
-
-        BudgetHelpers.SyncAutoUpdatedLimits(userData, allCategories);
-
-        await userDataContext.SaveChangesAsync();
     }
 
     private async Task<ApplicationUser> GetCurrentUserAsync(Guid id)
@@ -787,6 +834,23 @@ public class BudgetService(
                 users
                     .Include(u => u.Budgets)
                     .Include(u => u.TransactionCategories)
+                    .Include(u => u.UserSettings)
+        );
+    }
+
+    private async Task<ApplicationUser> GetCurrentUserWithIconsAsync(Guid id)
+    {
+        return await UserDataServiceHelper.GetCurrentUserAsync(
+            userDataContext,
+            logger,
+            logLocalizer,
+            responseLocalizer,
+            id,
+            users =>
+                users
+                    .Include(u => u.Budgets)
+                    .Include(u => u.TransactionCategories)
+                    .Include(u => u.TransactionCategoryIcons)
                     .Include(u => u.UserSettings)
         );
     }

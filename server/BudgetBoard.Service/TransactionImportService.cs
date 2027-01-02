@@ -176,106 +176,7 @@ public class TransactionImportService(
 
         try
         {
-            var request = JsonSerializer.Deserialize<TransactionImportRequest>(job.Payload);
-            if (request is null)
-            {
-                throw new InvalidOperationException("The import payload could not be read.");
-            }
-
-            var transactions = request.Transactions.ToList();
-            var errors = new List<string>();
-            var notificationErrors = new List<string>();
-            for (var offset = 0; offset < transactions.Count; offset += BatchSize)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-
-                var batch = transactions.Skip(offset).Take(BatchSize).ToList();
-                var succeededCount = 0;
-                var failedCount = 0;
-
-                try
-                {
-                    await transactionService.ImportTransactionsAsync(
-                        job.UserID,
-                        new TransactionImportRequest
-                        {
-                            Transactions = batch,
-                            AccountNameToIDMap = request.AccountNameToIDMap,
-                        }
-                    );
-                    succeededCount = batch.Count;
-                }
-                catch (Exception batchException)
-                {
-                    userDataContext.ChangeTracker.Clear();
-                    logger.LogWarning(
-                        batchException,
-                        "{LogMessage}",
-                        logLocalizer["TransactionImportBatchFailedLog", job.ID, offset]
-                    );
-
-                    foreach (
-                        var (transaction, index) in batch.Select(
-                            (transaction, index) => (transaction, index)
-                        )
-                    )
-                    {
-                        cancellationToken.ThrowIfCancellationRequested();
-
-                        try
-                        {
-                            await transactionService.ImportTransactionsAsync(
-                                job.UserID,
-                                new TransactionImportRequest
-                                {
-                                    Transactions = [transaction],
-                                    AccountNameToIDMap = request.AccountNameToIDMap,
-                                }
-                            );
-                            succeededCount++;
-                        }
-                        catch (Exception rowException)
-                        {
-                            failedCount++;
-                            if (errors.Count < 10)
-                            {
-                                var rowNumber = offset + index + 1;
-                                errors.Add($"Row {rowNumber}: {rowException.Message}");
-                                notificationErrors.Add(
-                                    $"Row {rowNumber}: {GetNotificationErrorMessage(rowException)}"
-                                );
-                            }
-                        }
-                        finally
-                        {
-                            userDataContext.ChangeTracker.Clear();
-                        }
-                    }
-                }
-
-                await UpdateProgressAsync(
-                    job.ID,
-                    offset + batch.Count,
-                    succeededCount,
-                    failedCount,
-                    errors,
-                    cancellationToken
-                );
-
-                if (await IsCancellationRequestedAsync(job.ID, cancellationToken))
-                {
-                    await CancelJobAsync(job.ID, cancellationToken);
-                    await notificationScope.CompleteAsync();
-                    return true;
-                }
-            }
-
-            await CompleteJobAsync(job.ID, errors, cancellationToken);
-            await notificationScope.CompleteAsync();
-            if (errors.Count > 0)
-            {
-                await NotifyImportFailureIfCompletedAsync(job.ID, job.UserID, notificationErrors);
-            }
+            await RunJobAsync(job, notificationScope, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -284,37 +185,172 @@ public class TransactionImportService(
         }
         catch (Exception exception)
         {
-            userDataContext.ChangeTracker.Clear();
-            job = await userDataContext.TransactionImportJobs.FindAsync(
-                [job.ID],
-                cancellationToken
-            );
-            if (job is null)
-            {
-                ExceptionDispatchInfo.Capture(exception).Throw();
-            }
-
-            job.Status = TransactionImportJobStatus.Failed;
-            job.ErrorMessage = exception.Message;
-            job.CompletedAt = nowProvider.UtcNow;
-            job.LastHeartbeatAt = null;
-            job.LeaseExpiresAt = null;
-            await userDataContext.SaveChangesAsync(cancellationToken);
-            await notificationScope.CompleteAsync();
-            await NotifyImportFailureAsync(
-                job.UserID,
-                job.TotalCount,
-                FormatNotificationErrorDetails([GetNotificationErrorMessage(exception)])
-            );
-
-            logger.LogError(
-                exception,
-                "{LogMessage}",
-                logLocalizer["TransactionImportJobFailedLog", job.ID]
-            );
+            await FailJobAsync(job.ID, exception, notificationScope, cancellationToken);
         }
 
         return true;
+    }
+
+    private async Task RunJobAsync(
+        TransactionImportJob job,
+        INotificationActivityScope notificationScope,
+        CancellationToken cancellationToken
+    )
+    {
+        var request =
+            JsonSerializer.Deserialize<TransactionImportRequest>(job.Payload)
+            ?? throw new InvalidOperationException("The import payload could not be read.");
+
+        var transactions = request.Transactions.ToList();
+        var errors = new List<string>();
+        var notificationErrors = new List<string>();
+        for (var offset = 0; offset < transactions.Count; offset += BatchSize)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var batch = transactions.Skip(offset).Take(BatchSize).ToList();
+            var (succeededCount, failedCount) = await ImportBatchAsync(
+                job,
+                batch,
+                request.AccountNameToIDMap,
+                offset,
+                errors,
+                notificationErrors,
+                cancellationToken
+            );
+
+            await UpdateProgressAsync(
+                job.ID,
+                offset + batch.Count,
+                succeededCount,
+                failedCount,
+                errors,
+                cancellationToken
+            );
+
+            if (await IsCancellationRequestedAsync(job.ID, cancellationToken))
+            {
+                await CancelJobAsync(job.ID, cancellationToken);
+                await notificationScope.CompleteAsync();
+                return;
+            }
+        }
+
+        await CompleteJobAsync(job.ID, errors, cancellationToken);
+        await notificationScope.CompleteAsync();
+        if (errors.Count > 0)
+        {
+            await NotifyImportFailureIfCompletedAsync(job.ID, job.UserID, notificationErrors);
+        }
+    }
+
+    /// <summary>
+    /// Imports a batch in one go, falling back to one row at a time so that a bad row only fails
+    /// itself.
+    /// </summary>
+    private async Task<(int Succeeded, int Failed)> ImportBatchAsync(
+        TransactionImportJob job,
+        List<TransactionImport> batch,
+        IEnumerable<AccountNameToIDKeyValuePair> accountNameToIDMap,
+        int offset,
+        List<string> errors,
+        List<string> notificationErrors,
+        CancellationToken cancellationToken
+    )
+    {
+        try
+        {
+            await ImportRowsAsync(job.UserID, batch, accountNameToIDMap);
+            return (batch.Count, 0);
+        }
+        catch (Exception batchException)
+        {
+            userDataContext.ChangeTracker.Clear();
+            logger.LogWarning(
+                batchException,
+                "{LogMessage}",
+                logLocalizer["TransactionImportBatchFailedLog", job.ID, offset]
+            );
+        }
+
+        var succeededCount = 0;
+        var failedCount = 0;
+        foreach (var (transaction, index) in batch.Select((row, index) => (row, index)))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            try
+            {
+                await ImportRowsAsync(job.UserID, [transaction], accountNameToIDMap);
+                succeededCount++;
+            }
+            catch (Exception rowException)
+            {
+                failedCount++;
+                if (errors.Count < 10)
+                {
+                    var rowNumber = offset + index + 1;
+                    errors.Add($"Row {rowNumber}: {rowException.Message}");
+                    notificationErrors.Add(
+                        $"Row {rowNumber}: {GetNotificationErrorMessage(rowException)}"
+                    );
+                }
+            }
+            finally
+            {
+                userDataContext.ChangeTracker.Clear();
+            }
+        }
+
+        return (succeededCount, failedCount);
+    }
+
+    private Task ImportRowsAsync(
+        Guid userId,
+        IEnumerable<TransactionImport> rows,
+        IEnumerable<AccountNameToIDKeyValuePair> accountNameToIDMap
+    ) =>
+        transactionService.ImportTransactionsAsync(
+            userId,
+            new TransactionImportRequest
+            {
+                Transactions = rows,
+                AccountNameToIDMap = accountNameToIDMap,
+            }
+        );
+
+    private async Task FailJobAsync(
+        Guid jobId,
+        Exception exception,
+        INotificationActivityScope notificationScope,
+        CancellationToken cancellationToken
+    )
+    {
+        userDataContext.ChangeTracker.Clear();
+        var job = await userDataContext.TransactionImportJobs.FindAsync([jobId], cancellationToken);
+        if (job is null)
+        {
+            ExceptionDispatchInfo.Capture(exception).Throw();
+        }
+
+        job.Status = TransactionImportJobStatus.Failed;
+        job.ErrorMessage = exception.Message;
+        job.CompletedAt = nowProvider.UtcNow;
+        job.LastHeartbeatAt = null;
+        job.LeaseExpiresAt = null;
+        await userDataContext.SaveChangesAsync(cancellationToken);
+        await notificationScope.CompleteAsync();
+        await NotifyImportFailureAsync(
+            job.UserID,
+            job.TotalCount,
+            FormatNotificationErrorDetails([GetNotificationErrorMessage(exception)])
+        );
+
+        logger.LogError(
+            exception,
+            "{LogMessage}",
+            logLocalizer["TransactionImportJobFailedLog", job.ID]
+        );
     }
 
     private async Task NotifyImportFailureIfCompletedAsync(
@@ -547,104 +583,138 @@ public class TransactionImportService(
             && job.LeaseExpiresAt != null
             && job.LeaseExpiresAt < now
         );
+
         if (userDataContext.Database.IsRelational())
         {
-            await expiredJobs
-                .Where(job => job.CancellationRequestedAt != null)
-                .ExecuteUpdateAsync(
-                    setters =>
-                        setters
-                            .SetProperty(job => job.Status, TransactionImportJobStatus.Cancelled)
-                            .SetProperty(job => job.CompletedAt, now)
-                            .SetProperty(job => job.LeaseExpiresAt, (DateTime?)null)
-                            .SetProperty(job => job.LastHeartbeatAt, (DateTime?)null),
-                    cancellationToken
-                );
-            await expiredJobs
-                .Where(job => job.CancellationRequestedAt == null)
-                .ExecuteUpdateAsync(
-                    setters =>
-                        setters
-                            .SetProperty(job => job.Status, TransactionImportJobStatus.Pending)
-                            .SetProperty(job => job.LeaseExpiresAt, (DateTime?)null)
-                            .SetProperty(job => job.LastHeartbeatAt, (DateTime?)null),
-                    cancellationToken
-                );
+            await ReleaseExpiredJobsAsync(expiredJobs, now, cancellationToken);
+            return await ClaimWithRowLockAsync(now, cancellationToken);
         }
-        else
+
+        await ReleaseExpiredTrackedJobsAsync(expiredJobs, now, cancellationToken);
+        return await ClaimTrackedJobAsync(now, cancellationToken);
+    }
+
+    private static async Task ReleaseExpiredJobsAsync(
+        IQueryable<TransactionImportJob> expiredJobs,
+        DateTime now,
+        CancellationToken cancellationToken
+    )
+    {
+        await expiredJobs
+            .Where(job => job.CancellationRequestedAt != null)
+            .ExecuteUpdateAsync(
+                setters =>
+                    setters
+                        .SetProperty(job => job.Status, TransactionImportJobStatus.Cancelled)
+                        .SetProperty(job => job.CompletedAt, now)
+                        .SetProperty(job => job.LeaseExpiresAt, (DateTime?)null)
+                        .SetProperty(job => job.LastHeartbeatAt, (DateTime?)null),
+                cancellationToken
+            );
+        await expiredJobs
+            .Where(job => job.CancellationRequestedAt == null)
+            .ExecuteUpdateAsync(
+                setters =>
+                    setters
+                        .SetProperty(job => job.Status, TransactionImportJobStatus.Pending)
+                        .SetProperty(job => job.LeaseExpiresAt, (DateTime?)null)
+                        .SetProperty(job => job.LastHeartbeatAt, (DateTime?)null),
+                cancellationToken
+            );
+    }
+
+    private async Task ReleaseExpiredTrackedJobsAsync(
+        IQueryable<TransactionImportJob> expiredJobs,
+        DateTime now,
+        CancellationToken cancellationToken
+    )
+    {
+        foreach (var expiredJob in await expiredJobs.ToListAsync(cancellationToken))
         {
-            var expiredJobsInMemory = await expiredJobs.ToListAsync(cancellationToken);
-            foreach (var expiredJob in expiredJobsInMemory)
+            if (expiredJob.CancellationRequestedAt != null)
             {
-                expiredJob.Status =
-                    expiredJob.CancellationRequestedAt != null
-                        ? TransactionImportJobStatus.Cancelled
-                        : TransactionImportJobStatus.Pending;
-                expiredJob.CompletedAt =
-                    expiredJob.CancellationRequestedAt != null ? now : expiredJob.CompletedAt;
-                expiredJob.LeaseExpiresAt = null;
-                expiredJob.LastHeartbeatAt = null;
+                expiredJob.Status = TransactionImportJobStatus.Cancelled;
+                expiredJob.CompletedAt = now;
+            }
+            else
+            {
+                expiredJob.Status = TransactionImportJobStatus.Pending;
+            }
+            expiredJob.LeaseExpiresAt = null;
+            expiredJob.LastHeartbeatAt = null;
+        }
+
+        await userDataContext.SaveChangesAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Locks the oldest pending job so that two workers cannot both claim it.
+    /// </summary>
+    private async Task<TransactionImportJob?> ClaimWithRowLockAsync(
+        DateTime now,
+        CancellationToken cancellationToken
+    )
+    {
+        var executionStrategy = userDataContext.Database.CreateExecutionStrategy();
+        return await executionStrategy.ExecuteAsync(async () =>
+        {
+            await using var databaseTransaction =
+                await userDataContext.Database.BeginTransactionAsync(cancellationToken);
+            var job = await userDataContext
+                .TransactionImportJobs.FromSqlRaw(
+                    """
+                    SELECT *
+                    FROM "TransactionImportJob"
+                    WHERE "Status" = 'Pending'
+                    ORDER BY "CreatedAt"
+                    FOR UPDATE SKIP LOCKED
+                    LIMIT 1
+                    """
+                )
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (job is not null)
+            {
+                await MarkClaimedAsync(job, now, cancellationToken);
             }
 
-            await userDataContext.SaveChangesAsync(cancellationToken);
-        }
+            await databaseTransaction.CommitAsync(cancellationToken);
+            return job;
+        });
+    }
 
-        if (userDataContext.Database.IsRelational())
-        {
-            var executionStrategy = userDataContext.Database.CreateExecutionStrategy();
-            return await executionStrategy.ExecuteAsync(async () =>
-            {
-                await using var databaseTransaction =
-                    await userDataContext.Database.BeginTransactionAsync(cancellationToken);
-                var job = await userDataContext
-                    .TransactionImportJobs.FromSqlRaw(
-                        """
-                        SELECT *
-                        FROM "TransactionImportJob"
-                        WHERE "Status" = 'Pending'
-                        ORDER BY "CreatedAt"
-                        FOR UPDATE SKIP LOCKED
-                        LIMIT 1
-                        """
-                    )
-                    .FirstOrDefaultAsync(cancellationToken);
-
-                if (job is null)
-                {
-                    await databaseTransaction.CommitAsync(cancellationToken);
-                    return null;
-                }
-
-                job.Status = TransactionImportJobStatus.Running;
-                job.AttemptCount++;
-                job.StartedAt ??= now;
-                job.LastHeartbeatAt = now;
-                job.LeaseExpiresAt = now.Add(JobLeaseDuration);
-                await userDataContext.SaveChangesAsync(cancellationToken);
-                await databaseTransaction.CommitAsync(cancellationToken);
-                return job;
-            });
-        }
-
-        var inMemoryJob = await userDataContext
+    private async Task<TransactionImportJob?> ClaimTrackedJobAsync(
+        DateTime now,
+        CancellationToken cancellationToken
+    )
+    {
+        var job = await userDataContext
             .TransactionImportJobs.Where(importJob =>
                 importJob.Status == TransactionImportJobStatus.Pending
             )
             .OrderBy(importJob => importJob.CreatedAt)
             .FirstOrDefaultAsync(cancellationToken);
 
-        if (inMemoryJob is null)
+        if (job is not null)
         {
-            return null;
+            await MarkClaimedAsync(job, now, cancellationToken);
         }
 
-        inMemoryJob.Status = TransactionImportJobStatus.Running;
-        inMemoryJob.AttemptCount++;
-        inMemoryJob.StartedAt ??= now;
-        inMemoryJob.LastHeartbeatAt = now;
-        inMemoryJob.LeaseExpiresAt = now.Add(JobLeaseDuration);
+        return job;
+    }
+
+    private async Task MarkClaimedAsync(
+        TransactionImportJob job,
+        DateTime now,
+        CancellationToken cancellationToken
+    )
+    {
+        job.Status = TransactionImportJobStatus.Running;
+        job.AttemptCount++;
+        job.StartedAt ??= now;
+        job.LastHeartbeatAt = now;
+        job.LeaseExpiresAt = now.Add(JobLeaseDuration);
         await userDataContext.SaveChangesAsync(cancellationToken);
-        return inMemoryJob;
     }
 
     private static TransactionImportJobResponse ToResponse(TransactionImportJob job) =>

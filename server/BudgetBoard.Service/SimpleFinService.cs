@@ -522,103 +522,26 @@ public class SimpleFinService(
         {
             try
             {
-                var existingOrganization = userData.SimpleFinOrganizations.SingleOrDefault(o =>
-                    o.Domain == simpleFinAccount.Org.Domain
-                );
-                if (existingOrganization == null)
+                var organization = await UpsertOrganizationAsync(userData, simpleFinAccount.Org);
+                if (organization == null)
                 {
-                    var simpleFinOrganization = simpleFinAccount.Org;
-                    await simpleFinOrganizationService.CreateSimpleFinOrganizationAsync(
-                        userData.Id,
-                        new SimpleFinOrganizationCreateRequest
-                        {
-                            Domain = simpleFinOrganization.Domain,
-                            SimpleFinUrl = simpleFinOrganization.SimpleFinUrl,
-                            Name = simpleFinOrganization.Name,
-                            Url = simpleFinOrganization.Url,
-                            SyncID = simpleFinOrganization.SyncID,
-                        }
+                    logger.LogError(
+                        "{LogMessage}",
+                        logLocalizer[
+                            "SyncSimpleFinOrganizationCreationErrorLog",
+                            simpleFinAccount.Name
+                        ]
                     );
-
-                    existingOrganization = userData.SimpleFinOrganizations.SingleOrDefault(o =>
-                        o.Domain == simpleFinAccount.Org.Domain
+                    errors.Add(
+                        responseLocalizer[
+                            "SyncSimpleFinOrganizationCreationError",
+                            simpleFinAccount.Name
+                        ]
                     );
-                    if (existingOrganization == null)
-                    {
-                        logger.LogError(
-                            "{LogMessage}",
-                            logLocalizer[
-                                "SyncSimpleFinOrganizationCreationErrorLog",
-                                simpleFinAccount.Name
-                            ]
-                        );
-                        errors.Add(
-                            responseLocalizer[
-                                "SyncSimpleFinOrganizationCreationError",
-                                simpleFinAccount.Name
-                            ]
-                        );
-                        continue;
-                    }
-                }
-                else
-                {
-                    await simpleFinOrganizationService.UpdateSimpleFinOrganizationAsync(
-                        userData.Id,
-                        new SimpleFinOrganizationUpdateRequest
-                        {
-                            ID = existingOrganization.ID,
-                            Domain = simpleFinAccount.Org.Domain,
-                            SimpleFinUrl = simpleFinAccount.Org.SimpleFinUrl,
-                            Name = simpleFinAccount.Org.Name,
-                            Url = simpleFinAccount.Org.Url,
-                        }
-                    );
+                    continue;
                 }
 
-                var existingAccount = userData.SimpleFinAccounts.SingleOrDefault(a =>
-                    a.SyncID == simpleFinAccount.Id
-                    && a.Organization?.Domain == simpleFinAccount.Org.Domain
-                );
-                if (existingAccount == null)
-                {
-                    await simpleFinAccountService.CreateSimpleFinAccountAsync(
-                        userData.Id,
-                        new SimpleFinAccountCreateRequest
-                        {
-                            SyncID = simpleFinAccount.Id,
-                            Name = simpleFinAccount.Name,
-                            Currency = simpleFinAccount.Currency,
-                            Balance = decimal.Parse(
-                                simpleFinAccount.Balance,
-                                CultureInfo.InvariantCulture
-                            ),
-                            BalanceDate = simpleFinAccount.BalanceDate,
-                            OrganizationId = existingOrganization.ID,
-                        }
-                    );
-                }
-                else
-                {
-                    await simpleFinAccountService.UpdateSimpleFinAccountAsync(
-                        userData.Id,
-                        new SimpleFinAccountUpdateRequest
-                        {
-                            ID = existingAccount.ID,
-                            SyncID = simpleFinAccount.Id,
-                            Name = simpleFinAccount.Name,
-                            Currency = simpleFinAccount.Currency,
-                            Balance = decimal.Parse(
-                                simpleFinAccount.Balance,
-                                CultureInfo.InvariantCulture
-                            ),
-                            BalanceDate = DateTimeOffset
-                                .FromUnixTimeSeconds(simpleFinAccount.BalanceDate)
-                                .UtcDateTime,
-                            LastSync = existingAccount.LastSync,
-                        }
-                    );
-                }
+                await UpsertAccountAsync(userData, simpleFinAccount, organization.ID);
             }
             catch (Exception ex)
             {
@@ -638,6 +561,92 @@ public class SimpleFinService(
         }
 
         return errors;
+    }
+
+    /// <returns>The user's organization, or null if it could not be created.</returns>
+    private async Task<SimpleFinOrganization?> UpsertOrganizationAsync(
+        ApplicationUser userData,
+        ISimpleFinOrganizationData organization
+    )
+    {
+        var existingOrganization = userData.SimpleFinOrganizations.SingleOrDefault(o =>
+            o.Domain == organization.Domain
+        );
+        if (existingOrganization == null)
+        {
+            await simpleFinOrganizationService.CreateSimpleFinOrganizationAsync(
+                userData.Id,
+                new SimpleFinOrganizationCreateRequest
+                {
+                    Domain = organization.Domain,
+                    SimpleFinUrl = organization.SimpleFinUrl,
+                    Name = organization.Name,
+                    Url = organization.Url,
+                    SyncID = organization.SyncID,
+                }
+            );
+
+            return userData.SimpleFinOrganizations.SingleOrDefault(o =>
+                o.Domain == organization.Domain
+            );
+        }
+
+        await simpleFinOrganizationService.UpdateSimpleFinOrganizationAsync(
+            userData.Id,
+            new SimpleFinOrganizationUpdateRequest
+            {
+                ID = existingOrganization.ID,
+                Domain = organization.Domain,
+                SimpleFinUrl = organization.SimpleFinUrl,
+                Name = organization.Name,
+                Url = organization.Url,
+            }
+        );
+        return existingOrganization;
+    }
+
+    private async Task UpsertAccountAsync(
+        ApplicationUser userData,
+        ISimpleFinAccountData simpleFinAccount,
+        Guid organizationId
+    )
+    {
+        var existingAccount = userData.SimpleFinAccounts.SingleOrDefault(a =>
+            a.SyncID == simpleFinAccount.Id && a.Organization?.Domain == simpleFinAccount.Org.Domain
+        );
+        if (existingAccount == null)
+        {
+            await simpleFinAccountService.CreateSimpleFinAccountAsync(
+                userData.Id,
+                new SimpleFinAccountCreateRequest
+                {
+                    SyncID = simpleFinAccount.Id,
+                    Name = simpleFinAccount.Name,
+                    Currency = simpleFinAccount.Currency,
+                    Balance = decimal.Parse(simpleFinAccount.Balance, CultureInfo.InvariantCulture),
+                    BalanceDate = simpleFinAccount.BalanceDate,
+                    OrganizationId = organizationId,
+                }
+            );
+        }
+        else
+        {
+            await simpleFinAccountService.UpdateSimpleFinAccountAsync(
+                userData.Id,
+                new SimpleFinAccountUpdateRequest
+                {
+                    ID = existingAccount.ID,
+                    SyncID = simpleFinAccount.Id,
+                    Name = simpleFinAccount.Name,
+                    Currency = simpleFinAccount.Currency,
+                    Balance = decimal.Parse(simpleFinAccount.Balance, CultureInfo.InvariantCulture),
+                    BalanceDate = DateTimeOffset
+                        .FromUnixTimeSeconds(simpleFinAccount.BalanceDate)
+                        .UtcDateTime,
+                    LastSync = existingAccount.LastSync,
+                }
+            );
+        }
     }
 
     private async Task<List<string>> SyncAccountsAsync(

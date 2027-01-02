@@ -115,52 +115,52 @@ public class AccountTypeService(
         }
 
         await userDataContext.SaveChangesAsync();
+    }
 
-        static void UpdateOrphanedChildren(
-            ICollection<AccountType> accountTypes,
-            string oldParentValue
+    private static void UpdateOrphanedChildren(
+        ICollection<AccountType> accountTypes,
+        string oldParentValue
+    )
+    {
+        foreach (
+            var child in accountTypes.Where(a =>
+                a.Parent.Equals(oldParentValue, StringComparison.OrdinalIgnoreCase)
+            )
         )
         {
-            foreach (
-                var child in accountTypes.Where(a =>
-                    a.Parent.Equals(oldParentValue, StringComparison.OrdinalIgnoreCase)
-                )
-            )
-            {
-                child.Parent = string.Empty;
-            }
+            child.Parent = string.Empty;
         }
+    }
 
-        static void UpdateChildrenClassification(
-            ICollection<AccountType> accountTypes,
-            string parentValue,
-            AccountTypeClassification newClassification
+    private static void UpdateChildrenClassification(
+        ICollection<AccountType> accountTypes,
+        string parentValue,
+        AccountTypeClassification newClassification
+    )
+    {
+        foreach (
+            var child in accountTypes.Where(a =>
+                a.Parent.Equals(parentValue, StringComparison.OrdinalIgnoreCase)
+            )
         )
         {
-            foreach (
-                var child in accountTypes.Where(a =>
-                    a.Parent.Equals(parentValue, StringComparison.OrdinalIgnoreCase)
-                )
-            )
-            {
-                child.Classification = newClassification;
-            }
+            child.Classification = newClassification;
         }
+    }
 
-        static void UpdateChildrenParentValue(
-            ICollection<AccountType> accountTypes,
-            string oldParentValue,
-            string newParentValue
+    private static void UpdateChildrenParentValue(
+        ICollection<AccountType> accountTypes,
+        string oldParentValue,
+        string newParentValue
+    )
+    {
+        foreach (
+            var child in accountTypes.Where(a =>
+                a.Parent.Equals(oldParentValue, StringComparison.OrdinalIgnoreCase)
+            )
         )
         {
-            foreach (
-                var child in accountTypes.Where(a =>
-                    a.Parent.Equals(oldParentValue, StringComparison.OrdinalIgnoreCase)
-                )
-            )
-            {
-                child.Parent = newParentValue;
-            }
+            child.Parent = newParentValue;
         }
     }
 

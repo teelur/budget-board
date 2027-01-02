@@ -27,57 +27,13 @@ public class GoalService(
         var userData = await GetCurrentUserAsync(userGuid);
         var today = nowProvider.Today;
 
-        if (
-            (request.MonthlyContribution == 0 || !request.MonthlyContribution.HasValue)
-            && !request.CompleteDate.HasValue
-        )
-        {
-            logger.LogError("{LogMessage}", logLocalizer["GoalMissingContributionOrDateLog"]);
-            throw new BudgetBoardServiceException(
-                responseLocalizer["GoalMissingContributionOrDateError"]
-            );
-        }
-
-        if (request.MonthlyContribution.HasValue && request.CompleteDate.HasValue)
-        {
-            logger.LogError("{LogMessage}", logLocalizer["GoalBothDateAndContributionLog"]);
-            throw new BudgetBoardServiceException(
-                responseLocalizer["GoalBothDateAndContributionError"]
-            );
-        }
-
-        if (request.CompleteDate.HasValue && request.CompleteDate.Value < today)
-        {
-            logger.LogError("{LogMessage}", logLocalizer["GoalCreatePastDateLog"]);
-            throw new BudgetBoardServiceException(responseLocalizer["GoalCreateInPastError"]);
-        }
+        ValidateNewGoal(request, today);
 
         var hasCategory = !string.IsNullOrWhiteSpace(request.CategoryName);
-
-        // Goals with a category count what is spent in the category, so accounts are optional.
-        if (!hasCategory && !request.AccountIds.Any())
-        {
-            logger.LogError("{LogMessage}", logLocalizer["GoalCreateNoAccountsLog"]);
-            throw new BudgetBoardServiceException(responseLocalizer["GoalCreateNoAccountsError"]);
-        }
-
-        decimal runningBalance = 0.0M;
-        var accounts = new List<Account>();
-        foreach (var accountId in request.AccountIds)
-        {
-            var account = userData.Accounts.FirstOrDefault((a) => a.ID == accountId);
-            if (account == null)
-            {
-                logger.LogError("{LogMessage}", logLocalizer["GoalCreateInvalidAccountLog"]);
-                throw new BudgetBoardServiceException(
-                    responseLocalizer["GoalCreateInvalidAccountError"]
-                );
-            }
-
-            runningBalance +=
-                AccountBalanceHelpers.GetLatestBalanceOnOrBefore(account, today)?.Amount ?? 0;
-            accounts.Add(account);
-        }
+        var accounts = GetNewGoalAccounts(userData, request.AccountIds, hasCategory);
+        var runningBalance = accounts.Sum(a =>
+            AccountBalanceHelpers.GetLatestBalanceOnOrBefore(a, today)?.Amount ?? 0
+        );
 
         GoalPayoffStrategy? payoffStrategy = null;
         if (request.PayoffStrategy != null)
@@ -88,20 +44,9 @@ public class GoalService(
             );
         }
 
-        // Payoff goals track a debt balance, so they cannot use a category. The balance of the
-        // accounts does not matter here, because goals with a category do not use it.
-        if (hasCategory && request.Amount < 0)
+        if (hasCategory)
         {
-            logger.LogError("{LogMessage}", logLocalizer["GoalCategoryTargetLog"]);
-            throw new BudgetBoardServiceException(responseLocalizer["GoalCategoryTargetError"]);
-        }
-
-        if (hasCategory && request.Amount == 0)
-        {
-            logger.LogError("{LogMessage}", logLocalizer["GoalCategoryNotSupportedLog"]);
-            throw new BudgetBoardServiceException(
-                responseLocalizer["GoalCategoryNotSupportedError"]
-            );
+            ValidateCategoryTarget(request.Amount);
         }
 
         var newGoal = new Goal
@@ -128,6 +73,67 @@ public class GoalService(
         if (hasCategory)
         {
             await TryUpdateGoalBudgetAsync(userData.Id, newGoal, today);
+        }
+    }
+
+    private void ValidateNewGoal(IGoalCreateRequest request, DateOnly today)
+    {
+        if (
+            (request.MonthlyContribution == 0 || !request.MonthlyContribution.HasValue)
+            && !request.CompleteDate.HasValue
+        )
+        {
+            throw Rejected(
+                "GoalMissingContributionOrDateLog",
+                "GoalMissingContributionOrDateError"
+            );
+        }
+
+        if (request.MonthlyContribution.HasValue && request.CompleteDate.HasValue)
+        {
+            throw Rejected("GoalBothDateAndContributionLog", "GoalBothDateAndContributionError");
+        }
+
+        if (request.CompleteDate.HasValue && request.CompleteDate.Value < today)
+        {
+            throw Rejected("GoalCreatePastDateLog", "GoalCreateInPastError");
+        }
+    }
+
+    private List<Account> GetNewGoalAccounts(
+        ApplicationUser userData,
+        IEnumerable<Guid> accountIds,
+        bool hasCategory
+    )
+    {
+        // Goals with a category count what is spent in the category, so accounts are optional.
+        if (!hasCategory && !accountIds.Any())
+        {
+            throw Rejected("GoalCreateNoAccountsLog", "GoalCreateNoAccountsError");
+        }
+
+        return accountIds
+            .Select(accountId =>
+                userData.Accounts.FirstOrDefault(a => a.ID == accountId)
+                ?? throw Rejected("GoalCreateInvalidAccountLog", "GoalCreateInvalidAccountError")
+            )
+            .ToList();
+    }
+
+    /// <summary>
+    /// Payoff goals track a debt balance, so they cannot use a category. The balance of the accounts
+    /// does not matter here, because goals with a category do not use it.
+    /// </summary>
+    private void ValidateCategoryTarget(decimal amount)
+    {
+        if (amount < 0)
+        {
+            throw Rejected("GoalCategoryTargetLog", "GoalCategoryTargetError");
+        }
+
+        if (amount == 0)
+        {
+            throw Rejected("GoalCategoryNotSupportedLog", "GoalCategoryNotSupportedError");
         }
     }
 
@@ -238,58 +244,7 @@ public class GoalService(
         var goal = GetGoalById(userData, request.ID);
         var today = nowProvider.Today;
 
-        if (
-            request.CompleteDate.IsSpecified
-            && !request.CompleteDate.Value.HasValue
-            && request.MonthlyContribution.IsSpecified
-            && (
-                !request.MonthlyContribution.Value.HasValue
-                || request.MonthlyContribution.Value <= 0
-            )
-        )
-        {
-            logger.LogError("{LogMessage}", logLocalizer["GoalMissingContributionOrDateLog"]);
-            throw new BudgetBoardServiceException(
-                responseLocalizer["GoalMissingContributionOrDateError"]
-            );
-        }
-
-        if (
-            request.CompleteDate.IsSpecified
-            && request.CompleteDate.Value.HasValue
-            && request.MonthlyContribution.IsSpecified
-            && request.MonthlyContribution.Value.HasValue
-        )
-        {
-            logger.LogError("{LogMessage}", logLocalizer["GoalBothDateAndContributionLog"]);
-            throw new BudgetBoardServiceException(
-                responseLocalizer["GoalBothDateAndContributionError"]
-            );
-        }
-
-        var completeDate = request.CompleteDate;
-        if (
-            completeDate.IsSpecified
-            && completeDate.Value is DateOnly completeDateValue
-            && completeDateValue < today
-        )
-        {
-            logger.LogError("{LogMessage}", logLocalizer["GoalUpdatePastDateLog"]);
-            throw new BudgetBoardServiceException(responseLocalizer["GoalUpdatePastDateError"]);
-        }
-
-        var monthlyContribution = request.MonthlyContribution;
-        if (
-            monthlyContribution.IsSpecified
-            && monthlyContribution.Value is decimal monthlyContributionValue
-            && monthlyContributionValue <= 0
-        )
-        {
-            logger.LogError("{LogMessage}", logLocalizer["GoalUpdateNoMonthlyContributionLog"]);
-            throw new BudgetBoardServiceException(
-                responseLocalizer["GoalUpdateNoMonthlyContributionError"]
-            );
-        }
+        ValidateGoalUpdate(request, today);
 
         GoalPayoffStrategy? payoffStrategy = null;
         if (request.PayoffStrategy.IsSpecified && request.PayoffStrategy.Value != null)
@@ -299,32 +254,13 @@ public class GoalService(
 
         if (goal.CategoryID.HasValue && request.Amount <= 0)
         {
-            logger.LogError("{LogMessage}", logLocalizer["GoalCategoryTargetLog"]);
-            throw new BudgetBoardServiceException(responseLocalizer["GoalCategoryTargetError"]);
+            throw Rejected("GoalCategoryTargetLog", "GoalCategoryTargetError");
         }
 
-        List<Account>? accounts = null;
-        if (request.AccountIds != null)
-        {
-            if (!goal.CategoryID.HasValue)
-            {
-                logger.LogError("{LogMessage}", logLocalizer["GoalUpdateAccountsLog"]);
-                throw new BudgetBoardServiceException(responseLocalizer["GoalUpdateAccountsError"]);
-            }
-
-            var accountIds = request.AccountIds.ToHashSet();
-            accounts = userData.Accounts.Where(a => accountIds.Contains(a.ID)).ToList();
-            if (accounts.Count != accountIds.Count)
-            {
-                logger.LogError("{LogMessage}", logLocalizer["GoalUpdateInvalidAccountLog"]);
-                throw new BudgetBoardServiceException(
-                    responseLocalizer["GoalCreateInvalidAccountError"]
-                );
-            }
-
-            // Deleted accounts are not offered for selection, so keep them in case they are restored.
-            accounts = accounts.Union(goal.Accounts.Where(a => a.Deleted.HasValue)).ToList();
-        }
+        var accounts =
+            request.AccountIds == null
+                ? null
+                : GetUpdatedGoalAccounts(userData, goal, request.AccountIds);
 
         // A category the user named themselves keeps its name.
         var renameCategory =
@@ -334,6 +270,96 @@ public class GoalService(
             && IsAutomaticCategoryValue(goal.Category.Value, goal.Name);
         var oldEstimate = await EstimateGoalBudgetAsync(userData.Id, goal, today);
 
+        ApplyGoalUpdate(goal, request, payoffStrategy);
+        if (accounts != null)
+        {
+            goal.Accounts = accounts;
+        }
+
+        if (renameCategory)
+        {
+            // Renaming the category also updates its transactions, budgets and rules. It saves the
+            // goal changes with it, so neither is kept if the rename fails.
+            await RenameGoalCategoryAsync(userData, goal);
+        }
+
+        await userDataContext.SaveChangesAsync();
+
+        // An edit that does not change what this month needs leaves a budget the user has edited
+        // alone.
+        await TryUpdateGoalBudgetAsync(userData.Id, goal, today, oldEstimate);
+    }
+
+    private void ValidateGoalUpdate(IGoalUpdateRequest request, DateOnly today)
+    {
+        var completeDate = request.CompleteDate;
+        var monthlyContribution = request.MonthlyContribution;
+
+        if (
+            completeDate.IsSpecified
+            && !completeDate.Value.HasValue
+            && monthlyContribution.IsSpecified
+            && (!monthlyContribution.Value.HasValue || monthlyContribution.Value <= 0)
+        )
+        {
+            throw Rejected(
+                "GoalMissingContributionOrDateLog",
+                "GoalMissingContributionOrDateError"
+            );
+        }
+
+        if (
+            completeDate.IsSpecified
+            && completeDate.Value.HasValue
+            && monthlyContribution.IsSpecified
+            && monthlyContribution.Value.HasValue
+        )
+        {
+            throw Rejected("GoalBothDateAndContributionLog", "GoalBothDateAndContributionError");
+        }
+
+        if (completeDate.IsSpecified && completeDate.Value < today)
+        {
+            throw Rejected("GoalUpdatePastDateLog", "GoalUpdatePastDateError");
+        }
+
+        if (monthlyContribution.IsSpecified && monthlyContribution.Value <= 0)
+        {
+            throw Rejected(
+                "GoalUpdateNoMonthlyContributionLog",
+                "GoalUpdateNoMonthlyContributionError"
+            );
+        }
+    }
+
+    private List<Account> GetUpdatedGoalAccounts(
+        ApplicationUser userData,
+        Goal goal,
+        IEnumerable<Guid> requestedAccountIds
+    )
+    {
+        if (!goal.CategoryID.HasValue)
+        {
+            throw Rejected("GoalUpdateAccountsLog", "GoalUpdateAccountsError");
+        }
+
+        var accountIds = requestedAccountIds.ToHashSet();
+        var accounts = userData.Accounts.Where(a => accountIds.Contains(a.ID)).ToList();
+        if (accounts.Count != accountIds.Count)
+        {
+            throw Rejected("GoalUpdateInvalidAccountLog", "GoalCreateInvalidAccountError");
+        }
+
+        // Deleted accounts are not offered for selection, so keep them in case they are restored.
+        return accounts.Union(goal.Accounts.Where(a => a.Deleted.HasValue)).ToList();
+    }
+
+    private static void ApplyGoalUpdate(
+        Goal goal,
+        IGoalUpdateRequest request,
+        GoalPayoffStrategy? payoffStrategy
+    )
+    {
         if (!string.IsNullOrEmpty(request.Name))
         {
             goal.Name = request.Name;
@@ -354,23 +380,6 @@ public class GoalService(
         {
             goal.PayoffStrategy = payoffStrategy;
         }
-        if (accounts != null)
-        {
-            goal.Accounts = accounts;
-        }
-
-        if (renameCategory)
-        {
-            // Renaming the category also updates its transactions, budgets and rules. It saves the
-            // goal changes with it, so neither is kept if the rename fails.
-            await RenameGoalCategoryAsync(userData, goal);
-        }
-
-        await userDataContext.SaveChangesAsync();
-
-        // An edit that does not change what this month needs leaves a budget the user has edited
-        // alone.
-        await TryUpdateGoalBudgetAsync(userData.Id, goal, today, oldEstimate);
     }
 
     /// <inheritdoc />
@@ -409,10 +418,7 @@ public class GoalService(
 
         if (goal.Completed.HasValue || !await TryCompleteGoalAsync(userGuid, goal, completedDate))
         {
-            logger.LogError("{LogMessage}", logLocalizer["GoalCompleteAlreadyCompletedLog"]);
-            throw new BudgetBoardServiceException(
-                responseLocalizer["GoalCompleteAlreadyCompletedError"]
-            );
+            throw Rejected("GoalCompleteAlreadyCompletedLog", "GoalCompleteAlreadyCompletedError");
         }
 
         await NotifyGoalReachedAsync(userGuid, goal);
@@ -454,10 +460,7 @@ public class GoalService(
     {
         if (!EnumText<GoalPayoffStrategy>.TryParse(text, out var strategy) || startingBalance >= 0)
         {
-            logger.LogError("{LogMessage}", logLocalizer["GoalInvalidPayoffStrategyLog"]);
-            throw new BudgetBoardServiceException(
-                responseLocalizer["GoalInvalidPayoffStrategyError"]
-            );
+            throw Rejected("GoalInvalidPayoffStrategyLog", "GoalInvalidPayoffStrategyError");
         }
 
         return strategy;
@@ -522,6 +525,12 @@ public class GoalService(
         }
     }
 
+    private BudgetBoardServiceException Rejected(string logKey, string errorKey)
+    {
+        logger.LogError("{LogMessage}", logLocalizer[logKey]);
+        return new BudgetBoardServiceException(responseLocalizer[errorKey]);
+    }
+
     private async Task<ApplicationUser> GetCurrentUserAsync(Guid id)
     {
         return await UserDataServiceHelper.GetCurrentUserAsync(
@@ -549,8 +558,7 @@ public class GoalService(
         var goal = user.Goals.FirstOrDefault(g => g.ID == goalId);
         if (goal == null)
         {
-            logger.LogError("{LogMessage}", logLocalizer["GoalNotFoundLog"]);
-            throw new BudgetBoardServiceException(responseLocalizer["GoalNotFoundError"]);
+            throw Rejected("GoalNotFoundLog", "GoalNotFoundError");
         }
 
         return goal;
@@ -1045,43 +1053,48 @@ public class GoalService(
         }
 
         var monthlyInterestRate = CalculateAverageInterestRate(goal, asOfDate) / 12;
-        decimal monthlyPaymentsWithInterest = monthlyPaymentsWithoutInterest;
-
-        if (monthlyInterestRate > 0)
+        if (monthlyInterestRate <= 0)
         {
-            if (goal.Amount == 0)
-            {
-                monthlyPaymentsWithInterest =
-                    amountLeft
-                    * (
-                        monthlyInterestRate
-                        * (decimal)Math.Pow(1 + (double)monthlyInterestRate, numberOfMonthsLeft)
-                        / (
-                            ((decimal)Math.Pow(1 + (double)monthlyInterestRate, numberOfMonthsLeft))
-                            - 1
-                        )
-                    );
-            }
-            else
-            {
-                monthlyPaymentsWithInterest =
-                    (
-                        monthlyInterestRate
-                        * (
-                            goal.InitialAmount
-                            + goal.Amount
-                            - totalBalance
-                                * (decimal)
-                                    Math.Pow((double)(1 + monthlyInterestRate), numberOfMonthsLeft)
-                        )
-                    )
-                    / (
-                        (decimal)Math.Pow((double)(1 + monthlyInterestRate), numberOfMonthsLeft) - 1
-                    );
-            }
+            return monthlyPaymentsWithoutInterest;
         }
 
-        return monthlyPaymentsWithInterest;
+        return goal.Amount == 0
+            ? CalculateDebtPayment(amountLeft, monthlyInterestRate, numberOfMonthsLeft)
+            : CalculateSavingsContribution(
+                goal,
+                totalBalance,
+                monthlyInterestRate,
+                numberOfMonthsLeft
+            );
+    }
+
+    /// <summary>
+    /// The level monthly payment that clears a debt in the given number of months.
+    /// </summary>
+    private static decimal CalculateDebtPayment(
+        decimal amountLeft,
+        decimal monthlyInterestRate,
+        int numberOfMonths
+    )
+    {
+        var growth = (decimal)Math.Pow(1 + (double)monthlyInterestRate, numberOfMonths);
+        return amountLeft * (monthlyInterestRate * growth / (growth - 1));
+    }
+
+    /// <summary>
+    /// The level monthly contribution that reaches a savings target while the balance earns interest.
+    /// </summary>
+    private static decimal CalculateSavingsContribution(
+        Goal goal,
+        decimal totalBalance,
+        decimal monthlyInterestRate,
+        int numberOfMonths
+    )
+    {
+        var growth = (decimal)Math.Pow((double)(1 + monthlyInterestRate), numberOfMonths);
+        return monthlyInterestRate
+            * (goal.InitialAmount + goal.Amount - totalBalance * growth)
+            / (growth - 1);
     }
 
     private static decimal GetGoalMonthlyContributionProgress(

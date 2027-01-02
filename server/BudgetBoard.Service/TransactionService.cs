@@ -370,77 +370,7 @@ public class TransactionService(
         var removedTagIds = new HashSet<Guid>();
         foreach (var request in requests)
         {
-            var transaction = GetTransactionByID(userData, request.ID);
-            var originalAmount = transaction.Amount;
-            var originalDate = transaction.Date;
-            var originalDetails = GetRecurringMatchDetails(transaction);
-            var finalAmount = request.Amount ?? originalAmount;
-            var finalDate = request.Date ?? originalDate;
-            await notificationActivityService.TrackBudgetMonthAsync(userGuid, originalDate);
-            await notificationActivityService.TrackBudgetMonthAsync(userGuid, finalDate);
-
-            var linkedTransaction = GetLinkedTransaction(transaction);
-            if (
-                linkedTransaction != null
-                && request.Amount.HasValue
-                && !AreOppositeAmounts(finalAmount, linkedTransaction.Amount)
-            )
-            {
-                throw new BudgetBoardServiceException(
-                    responseLocalizer["TransactionLinkedAmountUpdateError"]
-                );
-            }
-
-            if (request.Amount.HasValue)
-            {
-                transaction.Amount = finalAmount;
-            }
-            if (request.Date.HasValue)
-            {
-                transaction.Date = finalDate;
-            }
-            if (request.Category.IsSpecified)
-            {
-                transaction.Category = request.Category.Value;
-            }
-            if (request.Subcategory.IsSpecified)
-            {
-                transaction.Subcategory = request.Subcategory.Value;
-            }
-            if (request.MerchantName.IsSpecified)
-            {
-                transaction.MerchantName = request.MerchantName.Value;
-            }
-            if (request.Notes is not null)
-            {
-                transaction.Notes = request.Notes;
-            }
-
-            if (request.AddTags is not null || request.RemoveTags is not null)
-            {
-                removedTagIds.UnionWith(
-                    await tagService.ApplyTagChangesAsync(
-                        userData.Id,
-                        transaction,
-                        request.AddTags,
-                        request.RemoveTags
-                    )
-                );
-            }
-
-            await recurringRuleService.MatchUpdatedTransactionAsync(
-                userData.Id,
-                transaction,
-                GetRecurringMatchDetails(transaction) != originalDetails
-            );
-
-            UpdateBalancesForEditedTransaction(
-                transaction,
-                originalAmount,
-                originalDate,
-                finalAmount,
-                finalDate
-            );
+            removedTagIds.UnionWith(await ApplyTransactionUpdateAsync(userData, request));
         }
 
         await tagService.DeleteOrphanedTagsAsync(userData.Id, removedTagIds);
@@ -449,34 +379,108 @@ public class TransactionService(
         {
             await userDataContext.SaveChangesAsync();
         }
+    }
 
-        static (string?, string?, string?, decimal, DateOnly) GetRecurringMatchDetails(
-            Transaction transaction
-        ) =>
-            (
-                transaction.MerchantName,
-                transaction.Category,
-                transaction.Subcategory,
-                transaction.Amount,
-                transaction.Date
-            );
+    /// <returns>The tags removed from the transaction, which may no longer be in use.</returns>
+    private async Task<IEnumerable<Guid>> ApplyTransactionUpdateAsync(
+        ApplicationUser userData,
+        ITransactionUpdateRequest request
+    )
+    {
+        var transaction = GetTransactionByID(userData, request.ID);
+        var originalAmount = transaction.Amount;
+        var originalDate = transaction.Date;
+        var originalDetails = GetRecurringMatchDetails(transaction);
+        var finalAmount = request.Amount ?? originalAmount;
+        var finalDate = request.Date ?? originalDate;
+        await notificationActivityService.TrackBudgetMonthAsync(userData.Id, originalDate);
+        await notificationActivityService.TrackBudgetMonthAsync(userData.Id, finalDate);
 
-        void UpdateBalancesForEditedTransaction(
-            Transaction transaction,
-            decimal originalAmount,
-            DateOnly originalDate,
-            decimal finalAmount,
-            DateOnly finalDate
+        var linkedTransaction = GetLinkedTransaction(transaction);
+        if (
+            linkedTransaction != null
+            && request.Amount.HasValue
+            && !AreOppositeAmounts(finalAmount, linkedTransaction.Amount)
         )
         {
-            if (transaction.Account!.Source == AccountSource.Manual)
-            {
-                SubtractAmountFromBalances(transaction, originalAmount, originalDate);
-                CreateBalanceForDateIfNotExists(transaction.Account, finalDate);
-                AddAmountToBalances(transaction, finalAmount, finalDate);
-            }
+            throw new BudgetBoardServiceException(
+                responseLocalizer["TransactionLinkedAmountUpdateError"]
+            );
+        }
+
+        ApplyRequestedValues(transaction, request);
+
+        IEnumerable<Guid> removedTagIds = [];
+        if (request.AddTags is not null || request.RemoveTags is not null)
+        {
+            removedTagIds = await tagService.ApplyTagChangesAsync(
+                userData.Id,
+                transaction,
+                request.AddTags,
+                request.RemoveTags
+            );
+        }
+
+        await recurringRuleService.MatchUpdatedTransactionAsync(
+            userData.Id,
+            transaction,
+            GetRecurringMatchDetails(transaction) != originalDetails
+        );
+
+        if (transaction.Account!.Source == AccountSource.Manual)
+        {
+            SubtractAmountFromBalances(transaction, originalAmount, originalDate);
+            CreateBalanceForDateIfNotExists(transaction.Account, finalDate);
+            AddAmountToBalances(transaction, finalAmount, finalDate);
+        }
+
+        return removedTagIds;
+    }
+
+    private static void ApplyRequestedValues(
+        Transaction transaction,
+        ITransactionUpdateRequest request
+    )
+    {
+        if (request.Amount.HasValue)
+        {
+            transaction.Amount = request.Amount.Value;
+        }
+        if (request.Date.HasValue)
+        {
+            transaction.Date = request.Date.Value;
+        }
+        if (request.Category.IsSpecified)
+        {
+            transaction.Category = request.Category.Value;
+        }
+        if (request.Subcategory.IsSpecified)
+        {
+            transaction.Subcategory = request.Subcategory.Value;
+        }
+        if (request.MerchantName.IsSpecified)
+        {
+            transaction.MerchantName = request.MerchantName.Value;
+        }
+        if (request.Notes is not null)
+        {
+            transaction.Notes = request.Notes;
         }
     }
+
+    /// <summary>
+    /// The values recurring rules match on.
+    /// </summary>
+    private static (string?, string?, string?, decimal, DateOnly) GetRecurringMatchDetails(
+        Transaction transaction
+    ) =>
+        (
+            transaction.MerchantName,
+            transaction.Category,
+            transaction.Subcategory,
+            transaction.Amount,
+            transaction.Date
+        );
 
     /// <inheritdoc />
     public async Task DeleteTransactionsAsync(
@@ -689,6 +693,66 @@ public class TransactionService(
         int dateWindowDays = DefaultLinkCandidateDateWindowDays
     )
     {
+        await EnsureTransactionsCanBeLinkedAsync(
+            sourceTransaction,
+            targetTransaction,
+            dateWindowDays
+        );
+
+        await notificationActivityService.TrackBudgetMonthAsync(
+            userData.Id,
+            sourceTransaction.Date
+        );
+        await notificationActivityService.TrackBudgetMonthAsync(
+            userData.Id,
+            targetTransaction.Date
+        );
+
+        ShareCategory(sourceTransaction, targetTransaction);
+        MoveToEarlierDate(sourceTransaction, targetTransaction);
+
+        var link = new TransactionLink
+        {
+            SourceTransactionID = sourceTransaction.ID,
+            SourceTransaction = sourceTransaction,
+            TargetTransactionID = targetTransaction.ID,
+            TargetTransaction = targetTransaction,
+        };
+        sourceTransaction.SourceTransactionLink = link;
+        targetTransaction.TargetTransactionLink = link;
+        userDataContext.TransactionLinks.Add(link);
+
+        // A transfer can be recurring too. Keep existing associations and look for new ones, since
+        // the category and date may have changed.
+        await recurringRuleService.MatchUpdatedTransactionAsync(
+            userData.Id,
+            sourceTransaction,
+            true
+        );
+        await recurringRuleService.MatchUpdatedTransactionAsync(
+            userData.Id,
+            targetTransaction,
+            true
+        );
+
+        if (!deferSave)
+        {
+            await SaveTransactionLinkAsync();
+        }
+
+        return
+        [
+            new TransactionResponse(sourceTransaction),
+            new TransactionResponse(targetTransaction),
+        ];
+    }
+
+    private async Task EnsureTransactionsCanBeLinkedAsync(
+        Transaction sourceTransaction,
+        Transaction targetTransaction,
+        int dateWindowDays
+    )
+    {
         if (sourceTransaction.ID == targetTransaction.ID)
         {
             throw new BudgetBoardServiceException(
@@ -728,94 +792,57 @@ public class TransactionService(
                 responseLocalizer["TransactionAlreadyLinkedError"]
             );
         }
+    }
 
-        await notificationActivityService.TrackBudgetMonthAsync(
-            userData.Id,
-            sourceTransaction.Date
-        );
-        await notificationActivityService.TrackBudgetMonthAsync(
-            userData.Id,
-            targetTransaction.Date
-        );
-
-        var categorizedTransaction =
-            !string.IsNullOrWhiteSpace(sourceTransaction.Category) ? sourceTransaction
-            : !string.IsNullOrWhiteSpace(targetTransaction.Category) ? targetTransaction
+    /// <summary>
+    /// Gives both sides the category of whichever has one, or marks them as a transfer.
+    /// </summary>
+    private static void ShareCategory(Transaction source, Transaction target)
+    {
+        var categorized =
+            !string.IsNullOrWhiteSpace(source.Category) ? source
+            : !string.IsNullOrWhiteSpace(target.Category) ? target
             : null;
-        var category = categorizedTransaction?.Category ?? TransferCategory;
-        var subcategory = categorizedTransaction?.Subcategory;
-        sourceTransaction.Category = category;
-        sourceTransaction.Subcategory = subcategory;
-        targetTransaction.Category = category;
-        targetTransaction.Subcategory = subcategory;
+        var category = categorized?.Category ?? TransferCategory;
+        var subcategory = categorized?.Subcategory;
 
-        var linkDate =
-            sourceTransaction.Date <= targetTransaction.Date
-                ? sourceTransaction.Date
-                : targetTransaction.Date;
-        UpdateBalanceForDateChange(sourceTransaction, linkDate);
-        UpdateBalanceForDateChange(targetTransaction, linkDate);
-        sourceTransaction.Date = linkDate;
-        targetTransaction.Date = linkDate;
+        source.Category = category;
+        source.Subcategory = subcategory;
+        target.Category = category;
+        target.Subcategory = subcategory;
+    }
 
-        var link = new TransactionLink
+    private void MoveToEarlierDate(Transaction source, Transaction target)
+    {
+        var linkDate = source.Date <= target.Date ? source.Date : target.Date;
+        MoveToDate(source, linkDate);
+        MoveToDate(target, linkDate);
+    }
+
+    private void MoveToDate(Transaction transaction, DateOnly date)
+    {
+        if (transaction.Date != date && transaction.Account!.Source == AccountSource.Manual)
         {
-            SourceTransactionID = sourceTransaction.ID,
-            SourceTransaction = sourceTransaction,
-            TargetTransactionID = targetTransaction.ID,
-            TargetTransaction = targetTransaction,
-        };
-        sourceTransaction.SourceTransactionLink = link;
-        targetTransaction.TargetTransactionLink = link;
-        userDataContext.TransactionLinks.Add(link);
-
-        // A transfer can be recurring too. Keep existing associations and look for new ones, since
-        // the category and date may have changed.
-        await recurringRuleService.MatchUpdatedTransactionAsync(
-            userData.Id,
-            sourceTransaction,
-            true
-        );
-        await recurringRuleService.MatchUpdatedTransactionAsync(
-            userData.Id,
-            targetTransaction,
-            true
-        );
-
-        if (!deferSave)
-        {
-            try
-            {
-                await userDataContext.SaveChangesAsync();
-            }
-            catch (DbUpdateException exception)
-            {
-                throw new BudgetBoardServiceException(
-                    responseLocalizer["TransactionAlreadyLinkedError"],
-                    exception
-                );
-            }
+            SubtractAmountFromBalances(transaction, transaction.Amount, transaction.Date);
+            CreateBalanceForDateIfNotExists(transaction.Account, date);
+            AddAmountToBalances(transaction, transaction.Amount, date);
         }
 
-        return
-        [
-            new TransactionResponse(sourceTransaction),
-            new TransactionResponse(targetTransaction),
-        ];
+        transaction.Date = date;
+    }
 
-        void UpdateBalanceForDateChange(Transaction transaction, DateOnly finalDate)
+    private async Task SaveTransactionLinkAsync()
+    {
+        try
         {
-            if (
-                transaction.Date == finalDate
-                || transaction.Account!.Source != AccountSource.Manual
-            )
-            {
-                return;
-            }
-
-            SubtractAmountFromBalances(transaction, transaction.Amount, transaction.Date);
-            CreateBalanceForDateIfNotExists(transaction.Account, finalDate);
-            AddAmountToBalances(transaction, transaction.Amount, finalDate);
+            await userDataContext.SaveChangesAsync();
+        }
+        catch (DbUpdateException exception)
+        {
+            throw new BudgetBoardServiceException(
+                responseLocalizer["TransactionAlreadyLinkedError"],
+                exception
+            );
         }
     }
 

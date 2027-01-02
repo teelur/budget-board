@@ -344,113 +344,188 @@ public class DemoSeedService(
             // Don't generate transactions in the future
             var endDay = monthOffset == 0 ? today : lastDay;
 
-            // Paycheck on 1st and 15th
             if (includeIncome)
             {
-                foreach (var paydayOffset in new[] { 0, 14 })
-                {
-                    var transactionDate = firstDay.AddDays(paydayOffset);
-                    if (transactionDate > endDay)
-                        continue;
-
-                    var income = TransactionPool.First(t => t.Category == "Income");
-                    var amount = GenerateRandomDecimal(rng, income.Min, income.Max);
-
-                    await transactionService.CreateTransactionAsync(
-                        userId,
-                        new TransactionCreateRequest
-                        {
-                            Amount = amount,
-                            Date = transactionDate,
-                            Category = income.Category,
-                            Subcategory = income.Subcategory,
-                            MerchantName = income.Merchant,
-                            Source = "Manual",
-                            AccountID = accountId,
-                        }
-                    );
-                }
+                await SeedPaychecksAsync(userId, accountId, rng, firstDay, endDay);
             }
 
-            // Monthly savings transfer on the 2nd
             if (savingsTransferAmount > 0)
             {
-                var transferDate = firstDay.AddDays(2);
-                if (transferDate <= endDay)
-                {
-                    await transactionService.CreateTransactionAsync(
-                        userId,
-                        new TransactionCreateRequest
-                        {
-                            Amount = savingsTransferAmount,
-                            Date = transferDate,
-                            Category = "Transfer",
-                            Subcategory = "",
-                            MerchantName = "Transfer from Checking",
-                            Source = "Manual",
-                            AccountID = accountId,
-                        }
-                    );
-                }
+                await SeedSavingsTransferAsync(
+                    userId,
+                    accountId,
+                    savingsTransferAmount,
+                    firstDay,
+                    endDay
+                );
             }
 
-            // Monthly growth (e.g. investment returns)
             if (monthlyGrowthRate > 0)
             {
-                var growthAmount = Math.Round(growthBase * monthlyGrowthRate, 2);
-                var growthDate = firstDay.AddDays(rng.Next(1, 5));
-                if (growthDate <= endDay)
-                {
-                    await transactionService.CreateTransactionAsync(
-                        userId,
-                        new TransactionCreateRequest
-                        {
-                            Amount = growthAmount,
-                            Date = growthDate,
-                            Category = "Income",
-                            Subcategory = "Interest Income",
-                            MerchantName = "Market Returns",
-                            Source = "Manual",
-                            AccountID = accountId,
-                        }
-                    );
-                    growthBase += growthAmount;
-                }
+                growthBase += await SeedGrowthAsync(
+                    userId,
+                    accountId,
+                    rng,
+                    Math.Round(growthBase * monthlyGrowthRate, 2),
+                    firstDay,
+                    endDay
+                );
             }
 
-            // Expenses
             if (expenseFrequencyPerMonth > 0)
             {
-                var expensePool = TransactionPool.Where(t => t.IsExpense).ToArray();
-
-                int transactionCount = rng.Next(
-                    (int)(expenseFrequencyPerMonth * 0.7),
-                    (int)(expenseFrequencyPerMonth * 1.3) + 1
+                await SeedExpensesAsync(
+                    userId,
+                    accountId,
+                    rng,
+                    expenseFrequencyPerMonth,
+                    firstDay,
+                    endDay
                 );
-                var maxDayOffset = endDay.DayNumber - firstDay.DayNumber;
-                for (int i = 0; i < transactionCount; i++)
-                {
-                    var transactionDate = GenerateRandomDateAfter(rng, firstDay, maxDayOffset);
-                    var template = expensePool[rng.Next(expensePool.Length)];
-                    var amount = -GenerateRandomDecimal(rng, template.Min, template.Max);
-
-                    await transactionService.CreateTransactionAsync(
-                        userId,
-                        new TransactionCreateRequest
-                        {
-                            Amount = amount,
-                            Date = transactionDate,
-                            Category = template.Category,
-                            Subcategory = template.Subcategory,
-                            MerchantName = template.Merchant,
-                            Source = "Manual",
-                            AccountID = accountId,
-                        }
-                    );
-                }
             }
         }
     }
+
+    private async Task SeedPaychecksAsync(
+        Guid userId,
+        Guid accountId,
+        Random rng,
+        DateOnly firstDay,
+        DateOnly endDay
+    )
+    {
+        var income = TransactionPool.First(t => t.Category == "Income");
+
+        // Paid on the 1st and 15th.
+        foreach (var paydayOffset in new[] { 0, 14 })
+        {
+            var transactionDate = firstDay.AddDays(paydayOffset);
+            if (transactionDate > endDay)
+                continue;
+
+            await CreateDemoTransactionAsync(
+                userId,
+                accountId,
+                GenerateRandomDecimal(rng, income.Min, income.Max),
+                transactionDate,
+                income.Category,
+                income.Subcategory,
+                income.Merchant
+            );
+        }
+    }
+
+    private async Task SeedSavingsTransferAsync(
+        Guid userId,
+        Guid accountId,
+        decimal amount,
+        DateOnly firstDay,
+        DateOnly endDay
+    )
+    {
+        var transferDate = firstDay.AddDays(2);
+        if (transferDate > endDay)
+        {
+            return;
+        }
+
+        await CreateDemoTransactionAsync(
+            userId,
+            accountId,
+            amount,
+            transferDate,
+            "Transfer",
+            "",
+            "Transfer from Checking"
+        );
+    }
+
+    /// <summary>
+    /// Adds a month of investment returns and returns the amount added.
+    /// </summary>
+    private async Task<decimal> SeedGrowthAsync(
+        Guid userId,
+        Guid accountId,
+        Random rng,
+        decimal amount,
+        DateOnly firstDay,
+        DateOnly endDay
+    )
+    {
+        var growthDate = firstDay.AddDays(rng.Next(1, 5));
+        if (growthDate > endDay)
+        {
+            return 0;
+        }
+
+        await CreateDemoTransactionAsync(
+            userId,
+            accountId,
+            amount,
+            growthDate,
+            "Income",
+            "Interest Income",
+            "Market Returns"
+        );
+        return amount;
+    }
+
+    private async Task SeedExpensesAsync(
+        Guid userId,
+        Guid accountId,
+        Random rng,
+        int frequencyPerMonth,
+        DateOnly firstDay,
+        DateOnly endDay
+    )
+    {
+        var expensePool = TransactionPool.Where(t => t.IsExpense).ToArray();
+        var transactionCount = rng.Next(
+            (int)(frequencyPerMonth * 0.7),
+            (int)(frequencyPerMonth * 1.3) + 1
+        );
+        var maxDayOffset = endDay.DayNumber - firstDay.DayNumber;
+
+        for (var i = 0; i < transactionCount; i++)
+        {
+            var transactionDate = GenerateRandomDateAfter(rng, firstDay, maxDayOffset);
+            var template = expensePool[rng.Next(expensePool.Length)];
+            var amount = -GenerateRandomDecimal(rng, template.Min, template.Max);
+
+            await CreateDemoTransactionAsync(
+                userId,
+                accountId,
+                amount,
+                transactionDate,
+                template.Category,
+                template.Subcategory,
+                template.Merchant
+            );
+        }
+    }
+
+    private Task CreateDemoTransactionAsync(
+        Guid userId,
+        Guid accountId,
+        decimal amount,
+        DateOnly date,
+        string category,
+        string subcategory,
+        string merchant
+    ) =>
+        transactionService.CreateTransactionAsync(
+            userId,
+            new TransactionCreateRequest
+            {
+                Amount = amount,
+                Date = date,
+                Category = category,
+                Subcategory = subcategory,
+                MerchantName = merchant,
+                Source = "Manual",
+                AccountID = accountId,
+            }
+        );
 
     private void SeedAssetData(ApplicationUser user)
     {

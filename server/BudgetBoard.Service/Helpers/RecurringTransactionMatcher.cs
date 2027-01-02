@@ -311,34 +311,75 @@ internal sealed class RecurringTransactionMatcher(
             return null;
         }
 
+        var (dueDate, score, replaces) = FindOpenDueDate(
+            rule,
+            transaction,
+            expectedAmount,
+            window,
+            specificity
+        );
+        if (dueDate is null)
+        {
+            return null;
+        }
+
+        var reason = GetReason(
+            rule,
+            transaction,
+            dueDate.Value,
+            window,
+            merchantMatch,
+            accountTransactions
+        );
+        return reason is null
+            ? null
+            : new RecurringMatch(
+                rule,
+                transaction,
+                dueDate.Value,
+                reason.Value,
+                score,
+                categoryMatches,
+                replaces
+            );
+    }
+
+    /// <summary>
+    /// Finds the nearest due date the transaction can pay: one with no payment yet, or one whose
+    /// flexible match this transaction beats by a clear margin, in which case that is replaced.
+    /// </summary>
+    private (DateOnly? DueDate, double Score, Transaction? Replaces) FindOpenDueDate(
+        RecurringRule rule,
+        Transaction transaction,
+        decimal expectedAmount,
+        MatchWindow window,
+        double specificity
+    )
+    {
         var assignedByDueDate = PairAssignedTransactions(
             rule,
             rule.Transactions.Where(assigned => assigned != transaction),
             transaction.Date,
             transaction.Date
         );
-        var score = 0.0;
-        Transaction? replaces = null;
-        DateOnly? dueDate = null;
-        foreach (
-            var candidate in RecurringRuleOccurrenceCalculator
-                .GetOccurrences(
-                    rule,
-                    RecurringRuleOccurrenceCalculator.AddDays(
-                        transaction.Date,
-                        -Math.Max(window.Review, window.ClearLate)
-                    ),
-                    RecurringRuleOccurrenceCalculator.AddDays(transaction.Date, window.Review),
-                    responseLocalizer
-                )
-                .OrderBy(date => Math.Abs(date.DayNumber - transaction.Date.DayNumber))
-        )
+        var candidates = RecurringRuleOccurrenceCalculator
+            .GetOccurrences(
+                rule,
+                RecurringRuleOccurrenceCalculator.AddDays(
+                    transaction.Date,
+                    -Math.Max(window.Review, window.ClearLate)
+                ),
+                RecurringRuleOccurrenceCalculator.AddDays(transaction.Date, window.Review),
+                responseLocalizer
+            )
+            .OrderBy(date => Math.Abs(date.DayNumber - transaction.Date.DayNumber));
+
+        foreach (var candidate in candidates)
         {
-            score = GetScore(expectedAmount, transaction, candidate, window, specificity);
+            var score = GetScore(expectedAmount, transaction, candidate, window, specificity);
             if (!assignedByDueDate.TryGetValue(candidate, out var assigned))
             {
-                dueDate = candidate;
-                break;
+                return (candidate, score, null);
             }
             if (assigned.RecurringLinkSource == RecurringLinkSource.Flexible)
             {
@@ -352,68 +393,51 @@ internal sealed class RecurringTransactionMatcher(
                 );
                 if (assignedScore - score >= ScoreMargin)
                 {
-                    dueDate = candidate;
-                    replaces = assigned;
-                    break;
+                    return (candidate, score, assigned);
                 }
             }
         }
-        if (dueDate is null)
+
+        return (null, 0, null);
+    }
+
+    private RecurringMatchReason? GetReason(
+        RecurringRule rule,
+        Transaction transaction,
+        DateOnly date,
+        MatchWindow window,
+        RecurringMerchantMatch merchantMatch,
+        IReadOnlyCollection<Transaction> accountTransactions
+    )
+    {
+        var expectedAmount = getExpectedAmount(rule);
+        var isInClearWindow = window.IsClear(date, transaction.Date);
+        var isUsualAmount = IsUsualAmount(rule, expectedAmount, transaction.Amount);
+
+        if (!HasMerchant(rule))
         {
-            return null;
+            return isUsualAmount && isInClearWindow ? RecurringMatchReason.AnyMerchant : null;
         }
-
-        var reason = GetReason(dueDate.Value);
-        return reason is null
-            ? null
-            : new RecurringMatch(
-                rule,
-                transaction,
-                dueDate.Value,
-                reason.Value,
-                score,
-                categoryMatches,
-                replaces
-            );
-
-        RecurringMatchReason? GetReason(DateOnly date)
+        if (merchantMatch == RecurringMerchantMatch.Similar)
         {
-            var isInClearWindow = window.IsClear(date, transaction.Date);
-            var isUsualAmount = IsUsualAmount(rule, expectedAmount, transaction.Amount);
-
-            if (isAnyMerchant)
-            {
-                return isUsualAmount && isInClearWindow ? RecurringMatchReason.AnyMerchant : null;
-            }
-            if (merchantMatch == RecurringMerchantMatch.Similar)
-            {
-                return isUsualAmount ? RecurringMatchReason.SimilarMerchant : null;
-            }
-            if (!isUsualAmount)
-            {
-                if (
-                    merchantMatch == RecurringMerchantMatch.Generic
-                    || HasUnrelatedTransactions(
-                        rule,
-                        transaction,
-                        date,
-                        window,
-                        accountTransactions
-                    )
-                )
-                {
-                    return null;
-                }
-                if (!IsPlausibleAmount(rule, expectedAmount, transaction.Amount))
-                {
-                    return RecurringMatchReason.UnusualAmount;
-                }
-            }
-
-            return isInClearWindow
-                ? RecurringMatchReason.Clear
-                : RecurringMatchReason.DifferentDate;
+            return isUsualAmount ? RecurringMatchReason.SimilarMerchant : null;
         }
+        if (!isUsualAmount)
+        {
+            if (
+                merchantMatch == RecurringMerchantMatch.Generic
+                || HasUnrelatedTransactions(rule, transaction, date, window, accountTransactions)
+            )
+            {
+                return null;
+            }
+            if (!IsPlausibleAmount(rule, expectedAmount, transaction.Amount))
+            {
+                return RecurringMatchReason.UnusualAmount;
+            }
+        }
+
+        return isInClearWindow ? RecurringMatchReason.Clear : RecurringMatchReason.DifferentDate;
     }
 
     /// <summary>

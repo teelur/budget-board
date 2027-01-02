@@ -329,86 +329,7 @@ public class LunchFlowService(
         {
             try
             {
-                var lunchFlowTransactionsData = await GetLunchFlowTransactionsDataAsync(
-                    userData.LunchFlowApiKey,
-                    lunchFlowAccount.SyncID
-                );
-                if (lunchFlowTransactionsData == null)
-                {
-                    logger.LogError(
-                        "{LogMessage}",
-                        logLocalizer[
-                            "LunchFlowTransactionDataRetrievalErrorLog",
-                            lunchFlowAccount.SyncID
-                        ]
-                    );
-                    errors.Add(
-                        responseLocalizer[
-                            "LunchFlowTransactionDataRetrievalError",
-                            lunchFlowAccount.SyncID
-                        ]
-                    );
-                    continue;
-                }
-
-                var userAccount = userData.Accounts.FirstOrDefault(a =>
-                    a.ID == lunchFlowAccount.LinkedAccountId!.Value
-                );
-                if (userAccount == null)
-                {
-                    logger.LogError(
-                        "{LogMessage}",
-                        logLocalizer[
-                            "LunchFlowLinkedAccountNotFoundForSyncErrorLog",
-                            lunchFlowAccount.SyncID
-                        ]
-                    );
-                    errors.Add(
-                        responseLocalizer[
-                            "LunchFlowLinkedAccountNotFoundForSyncError",
-                            lunchFlowAccount.SyncID
-                        ]
-                    );
-                    continue;
-                }
-
-                // Updated as transactions are created, since a response can repeat one.
-                var syncedIds = userAccount.Transactions.Select(t => t.SyncID).ToHashSet();
-
-                // SyncStartDate allows the user to specify a date from which to start syncing transactions.
-                // If it is unset, all transactions will be synced.
-                var transactionsToSync = lunchFlowTransactionsData.Transactions.Where(t =>
-                    !lunchFlowAccount.SyncStartDate.HasValue
-                    || DateOnly.Parse(t.Date, CultureInfo.InvariantCulture)
-                        >= lunchFlowAccount.SyncStartDate.Value
-                );
-
-                foreach (var transaction in transactionsToSync)
-                {
-                    if (transaction.ID != null && syncedIds.Contains(transaction.ID))
-                    {
-                        continue;
-                    }
-
-                    await transactionService.CreateTransactionAsync(
-                        userData,
-                        new TransactionCreateRequest
-                        {
-                            AccountID = userAccount.ID,
-                            SyncID = transaction.ID,
-                            Amount = transaction.Amount,
-                            Date = DateOnly.Parse(transaction.Date, CultureInfo.InvariantCulture),
-                            MerchantName = transaction.Merchant,
-                            Source = EnumText<TransactionSource>.From(TransactionSource.LunchFlow),
-                        }
-                    );
-
-                    // Without an ID there is nothing to tell transactions apart by.
-                    if (!string.IsNullOrEmpty(transaction.ID))
-                    {
-                        syncedIds.Add(transaction.ID);
-                    }
-                }
+                errors.AddRange(await SyncAccountTransactionsAsync(userData, lunchFlowAccount));
             }
             catch (Exception ex)
             {
@@ -428,6 +349,93 @@ public class LunchFlowService(
         }
 
         return errors;
+    }
+
+    /// <returns>The errors to show the user, if the account could not be synced.</returns>
+    private async Task<IList<string>> SyncAccountTransactionsAsync(
+        ApplicationUser userData,
+        LunchFlowAccount lunchFlowAccount
+    )
+    {
+        var lunchFlowTransactionsData = await GetLunchFlowTransactionsDataAsync(
+            userData.LunchFlowApiKey!,
+            lunchFlowAccount.SyncID
+        );
+        if (lunchFlowTransactionsData == null)
+        {
+            logger.LogError(
+                "{LogMessage}",
+                logLocalizer["LunchFlowTransactionDataRetrievalErrorLog", lunchFlowAccount.SyncID]
+            );
+            return
+            [
+                responseLocalizer[
+                    "LunchFlowTransactionDataRetrievalError",
+                    lunchFlowAccount.SyncID
+                ],
+            ];
+        }
+
+        var userAccount = userData.Accounts.FirstOrDefault(a =>
+            a.ID == lunchFlowAccount.LinkedAccountId!.Value
+        );
+        if (userAccount == null)
+        {
+            logger.LogError(
+                "{LogMessage}",
+                logLocalizer[
+                    "LunchFlowLinkedAccountNotFoundForSyncErrorLog",
+                    lunchFlowAccount.SyncID
+                ]
+            );
+            return
+            [
+                responseLocalizer[
+                    "LunchFlowLinkedAccountNotFoundForSyncError",
+                    lunchFlowAccount.SyncID
+                ],
+            ];
+        }
+
+        // Updated as transactions are created, since a response can repeat one.
+        var syncedIds = userAccount.Transactions.Select(t => t.SyncID).ToHashSet();
+
+        // SyncStartDate allows the user to specify a date from which to start syncing transactions.
+        // If it is unset, all transactions will be synced.
+        var transactionsToSync = lunchFlowTransactionsData.Transactions.Where(t =>
+            !lunchFlowAccount.SyncStartDate.HasValue
+            || DateOnly.Parse(t.Date, CultureInfo.InvariantCulture)
+                >= lunchFlowAccount.SyncStartDate.Value
+        );
+
+        foreach (var transaction in transactionsToSync)
+        {
+            if (transaction.ID != null && syncedIds.Contains(transaction.ID))
+            {
+                continue;
+            }
+
+            await transactionService.CreateTransactionAsync(
+                userData,
+                new TransactionCreateRequest
+                {
+                    AccountID = userAccount.ID,
+                    SyncID = transaction.ID,
+                    Amount = transaction.Amount,
+                    Date = DateOnly.Parse(transaction.Date, CultureInfo.InvariantCulture),
+                    MerchantName = transaction.Merchant,
+                    Source = EnumText<TransactionSource>.From(TransactionSource.LunchFlow),
+                }
+            );
+
+            // Without an ID there is nothing to tell transactions apart by.
+            if (!string.IsNullOrEmpty(transaction.ID))
+            {
+                syncedIds.Add(transaction.ID);
+            }
+        }
+
+        return [];
     }
 
     private async Task<HttpResponseMessage> QueryLunchFlowBalanceDataAsync(

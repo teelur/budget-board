@@ -47,370 +47,359 @@ public class UserSettingsService(
         var userSettings = userData.UserSettings;
         if (userSettings == null)
         {
-            logger.LogError("{LogMessage}", logLocalizer["UserSettingsNotFoundLog"]);
-            throw new BudgetBoardServiceException(responseLocalizer["UserSettingsNotFoundError"]);
+            throw Rejected("UserSettingsNotFoundLog", "UserSettingsNotFoundError");
         }
 
-        HandleCurrencyChange();
-        HandleDecimalPlacesChange();
-        HandleLanguageChange();
-        HandleDateFormatChange();
-        HandleBudgetWarningThresholdChange();
-        HandleLargeTransactionThresholdChange();
-        HandleRecurringReminderLeadTimeDaysChange();
-        HandleForceSyncLookbackMonthsChange();
-        await HandleDisableBuiltInTransactionCategoriesChange();
-        await HandleDisableBuiltInAccountTypesChange();
-        await HandleDisableBuiltInAssetTypesChange();
-        HandleEnableAutoCategorizerChange();
-        HandleAutoCategorizerMinimumProbabilityPercentageChange();
+        UpdateCurrency(userSettings, request);
+        UpdateDecimalPlaces(userSettings, request);
+        UpdateLanguage(userSettings, request);
+        UpdateDateFormat(userSettings, request);
+        UpdateBudgetWarningThreshold(userSettings, request);
+        UpdateLargeTransactionThreshold(userSettings, request);
+        UpdateRecurringReminderLeadTimeDays(userSettings, request);
+        UpdateForceSyncLookbackMonths(userSettings, request);
+        await UpdateDisableBuiltInTransactionCategoriesAsync(userData, userSettings, request);
+        await UpdateDisableBuiltInAccountTypesAsync(userData, userSettings, request);
+        await UpdateDisableBuiltInAssetTypesAsync(userData, userSettings, request);
+        UpdateEnableAutoCategorizer(userSettings, request);
+        UpdateAutoCategorizerMinimumProbabilityPercentage(userSettings, request);
 
         await userDataContext.SaveChangesAsync();
+    }
 
-        void HandleCurrencyChange()
+    private void UpdateCurrency(UserSettings userSettings, IUserSettingsUpdateRequest request)
+    {
+        if (
+            string.IsNullOrEmpty(request.Currency)
+            || request.Currency.Equals(userSettings.Currency, StringComparison.OrdinalIgnoreCase)
+        )
         {
-            if (
-                string.IsNullOrEmpty(request.Currency)
-                || request.Currency.Equals(
-                    userSettings.Currency,
-                    StringComparison.OrdinalIgnoreCase
-                )
-            )
-            {
-                return;
-            }
-
-            var isValidCurrency = LocalizationHelpers.CurrencyCodes.Contains(request.Currency);
-            if (!isValidCurrency)
-            {
-                logger.LogError("{LogMessage}", logLocalizer["InvalidCurrencyCodeLog"]);
-                throw new BudgetBoardServiceException(
-                    responseLocalizer["InvalidCurrencyCodeError"]
-                );
-            }
-
-            userSettings.Currency = request.Currency;
+            return;
         }
 
-        void HandleLanguageChange()
+        var isValidCurrency = LocalizationHelpers.CurrencyCodes.Contains(request.Currency);
+        if (!isValidCurrency)
         {
-            if (
-                string.IsNullOrEmpty(request.Language)
-                || request.Language.Equals(
-                    userSettings.Language,
-                    StringComparison.OrdinalIgnoreCase
-                )
-            )
-            {
-                return;
-            }
+            throw Rejected("InvalidCurrencyCodeLog", "InvalidCurrencyCodeError");
+        }
 
-            var isValidLanguage = SupportedLanguages.AllUserLanguageOptions.Contains(
-                request.Language.ToLowerInvariant()
+        userSettings.Currency = request.Currency;
+    }
+
+    private void UpdateDecimalPlaces(UserSettings userSettings, IUserSettingsUpdateRequest request)
+    {
+        if (
+            !request.DecimalPlaces.HasValue
+            || userSettings.DecimalPlaces == request.DecimalPlaces.Value
+        )
+        {
+            return;
+        }
+
+        if (request.DecimalPlaces.Value < 0 || request.DecimalPlaces.Value > 3)
+        {
+            throw Rejected("InvalidDecimalPlacesLog", "InvalidDecimalPlacesError");
+        }
+
+        userSettings.DecimalPlaces = request.DecimalPlaces.Value;
+    }
+
+    private void UpdateLanguage(UserSettings userSettings, IUserSettingsUpdateRequest request)
+    {
+        if (
+            string.IsNullOrEmpty(request.Language)
+            || request.Language.Equals(userSettings.Language, StringComparison.OrdinalIgnoreCase)
+        )
+        {
+            return;
+        }
+
+        var isValidLanguage = SupportedLanguages.AllUserLanguageOptions.Contains(
+            request.Language.ToLowerInvariant()
+        );
+        if (!isValidLanguage)
+        {
+            throw Rejected("InvalidLanguageCodeLog", "InvalidLanguageCodeError");
+        }
+
+        userSettings.Language = request.Language.ToLowerInvariant();
+    }
+
+    private void UpdateDateFormat(UserSettings userSettings, IUserSettingsUpdateRequest request)
+    {
+        if (
+            string.IsNullOrEmpty(request.DateFormat)
+            || request.DateFormat.Equals(
+                userSettings.DateFormat,
+                StringComparison.OrdinalIgnoreCase
+            )
+        )
+        {
+            return;
+        }
+
+        var isValidDateFormat = LocalizationHelpers.IsValidDateFormat(request.DateFormat);
+        if (!isValidDateFormat)
+        {
+            throw Rejected("InvalidDateFormatLog", "InvalidDateFormatError");
+        }
+
+        userSettings.DateFormat = request.DateFormat;
+    }
+
+    private void UpdateBudgetWarningThreshold(
+        UserSettings userSettings,
+        IUserSettingsUpdateRequest request
+    )
+    {
+        if (
+            !request.BudgetWarningThreshold.HasValue
+            || userSettings.BudgetWarningThreshold == request.BudgetWarningThreshold.Value
+        )
+        {
+            return;
+        }
+
+        if (request.BudgetWarningThreshold.Value < 0 || request.BudgetWarningThreshold.Value > 100)
+        {
+            throw Rejected(
+                "InvalidBudgetWarningThresholdLog",
+                "InvalidBudgetWarningThresholdError"
             );
-            if (!isValidLanguage)
-            {
-                logger.LogError("{LogMessage}", logLocalizer["InvalidLanguageCodeLog"]);
-                throw new BudgetBoardServiceException(
-                    responseLocalizer["InvalidLanguageCodeError"]
-                );
-            }
-
-            userSettings.Language = request.Language.ToLowerInvariant();
         }
 
-        void HandleDecimalPlacesChange()
+        userSettings.BudgetWarningThreshold = request.BudgetWarningThreshold.Value;
+    }
+
+    private void UpdateLargeTransactionThreshold(
+        UserSettings userSettings,
+        IUserSettingsUpdateRequest request
+    )
+    {
+        if (!request.LargeTransactionThreshold.IsSpecified)
         {
-            if (
-                !request.DecimalPlaces.HasValue
-                || userSettings.DecimalPlaces == request.DecimalPlaces.Value
-            )
-            {
-                return;
-            }
-
-            if (request.DecimalPlaces.Value < 0 || request.DecimalPlaces.Value > 3)
-            {
-                logger.LogError("{LogMessage}", logLocalizer["InvalidDecimalPlacesLog"]);
-                throw new BudgetBoardServiceException(
-                    responseLocalizer["InvalidDecimalPlacesError"]
-                );
-            }
-
-            userSettings.DecimalPlaces = request.DecimalPlaces.Value;
+            return;
         }
 
-        void HandleDateFormatChange()
+        var threshold = request.LargeTransactionThreshold.Value;
+        if (threshold.HasValue && threshold.Value <= 0)
         {
-            if (
-                string.IsNullOrEmpty(request.DateFormat)
-                || request.DateFormat.Equals(
-                    userSettings.DateFormat,
-                    StringComparison.OrdinalIgnoreCase
-                )
-            )
-            {
-                return;
-            }
-
-            var isValidDateFormat = LocalizationHelpers.IsValidDateFormat(request.DateFormat);
-            if (!isValidDateFormat)
-            {
-                logger.LogError("{LogMessage}", logLocalizer["InvalidDateFormatLog"]);
-                throw new BudgetBoardServiceException(responseLocalizer["InvalidDateFormatError"]);
-            }
-
-            userSettings.DateFormat = request.DateFormat;
-        }
-
-        void HandleBudgetWarningThresholdChange()
-        {
-            if (
-                !request.BudgetWarningThreshold.HasValue
-                || userSettings.BudgetWarningThreshold == request.BudgetWarningThreshold.Value
-            )
-            {
-                return;
-            }
-
-            if (
-                request.BudgetWarningThreshold.Value < 0
-                || request.BudgetWarningThreshold.Value > 100
-            )
-            {
-                logger.LogError("{LogMessage}", logLocalizer["InvalidBudgetWarningThresholdLog"]);
-                throw new BudgetBoardServiceException(
-                    responseLocalizer["InvalidBudgetWarningThresholdError"]
-                );
-            }
-
-            userSettings.BudgetWarningThreshold = request.BudgetWarningThreshold.Value;
-        }
-
-        void HandleLargeTransactionThresholdChange()
-        {
-            if (!request.LargeTransactionThreshold.IsSpecified)
-            {
-                return;
-            }
-
-            var threshold = request.LargeTransactionThreshold.Value;
-            if (threshold.HasValue && threshold.Value <= 0)
-            {
-                logger.LogError(
-                    "{LogMessage}",
-                    logLocalizer["InvalidLargeTransactionThresholdLog"]
-                );
-                throw new BudgetBoardServiceException(
-                    responseLocalizer["InvalidLargeTransactionThresholdError"]
-                );
-            }
-
-            userSettings.LargeTransactionThreshold = threshold;
-        }
-
-        void HandleRecurringReminderLeadTimeDaysChange()
-        {
-            if (!request.RecurringReminderLeadTimeDays.HasValue)
-            {
-                return;
-            }
-
-            if (
-                request.RecurringReminderLeadTimeDays.Value < 1
-                || request.RecurringReminderLeadTimeDays.Value > 365
-            )
-            {
-                logger.LogError(
-                    "{LogMessage}",
-                    logLocalizer["InvalidRecurringReminderLeadTimeDaysLog"]
-                );
-                throw new BudgetBoardServiceException(
-                    responseLocalizer["InvalidRecurringReminderLeadTimeDaysError"]
-                );
-            }
-
-            userSettings.RecurringReminderLeadTimeDays = request
-                .RecurringReminderLeadTimeDays
-                .Value;
-        }
-
-        void HandleForceSyncLookbackMonthsChange()
-        {
-            if (
-                !request.ForceSyncLookbackMonths.HasValue
-                || userSettings.ForceSyncLookbackMonths == request.ForceSyncLookbackMonths.Value
-            )
-            {
-                return;
-            }
-
-            if (
-                request.ForceSyncLookbackMonths.Value < 0
-                || request.ForceSyncLookbackMonths.Value > 12
-            )
-            {
-                logger.LogError("{LogMessage}", logLocalizer["InvalidForceSyncLookbackMonthsLog"]);
-                throw new BudgetBoardServiceException(
-                    responseLocalizer["InvalidForceSyncLookbackMonthsError"]
-                );
-            }
-            userSettings.ForceSyncLookbackMonths = request.ForceSyncLookbackMonths.Value;
-        }
-
-        async Task HandleDisableBuiltInTransactionCategoriesChange()
-        {
-            if (
-                !request.DisableBuiltInTransactionCategories.HasValue
-                || userSettings.DisableBuiltInTransactionCategories
-                    == request.DisableBuiltInTransactionCategories.Value
-            )
-            {
-                return;
-            }
-
-            if (request.DisableBuiltInTransactionCategories.Value)
-            {
-                await transactionCategoryService.ClearBuiltInTransactionCategoryReferencesAsync(
-                    userGuid
-                );
-            }
-
-            userSettings.DisableBuiltInTransactionCategories = request
-                .DisableBuiltInTransactionCategories
-                .Value;
-        }
-
-        async Task HandleDisableBuiltInAccountTypesChange()
-        {
-            if (
-                !request.DisableBuiltInAccountTypes.HasValue
-                || userSettings.DisableBuiltInAccountTypes
-                    == request.DisableBuiltInAccountTypes.Value
-            )
-            {
-                return;
-            }
-
-            var builtInTypeValues = new HashSet<string>(
-                AccountTypeConstants.DefaultAccountTypes.Select(at => at.Value),
-                StringComparer.OrdinalIgnoreCase
+            throw Rejected(
+                "InvalidLargeTransactionThresholdLog",
+                "InvalidLargeTransactionThresholdError"
             );
-            if (request.DisableBuiltInAccountTypes.Value)
-            {
-                await accountTypeService.ClearBuiltInAccountTypeReferencesAsync(userGuid);
-            }
-            else
-            {
-                var hasConflictingCustomAccountTypes = userData.AccountTypes.Any(cat =>
-                    builtInTypeValues.Contains(cat.Value.ToLowerInvariant())
-                );
-                if (hasConflictingCustomAccountTypes)
-                {
-                    logger.LogError(
-                        "{LogMessage}",
-                        logLocalizer["EnableBuiltInAccountTypesConflictLog"]
-                    );
-                    throw new BudgetBoardServiceException(
-                        responseLocalizer["EnableBuiltInAccountTypesConflictError"]
-                    );
-                }
-            }
-
-            userSettings.DisableBuiltInAccountTypes = request.DisableBuiltInAccountTypes.Value;
         }
 
-        async Task HandleDisableBuiltInAssetTypesChange()
-        {
-            if (
-                !request.DisableBuiltInAssetTypes.HasValue
-                || userSettings.DisableBuiltInAssetTypes == request.DisableBuiltInAssetTypes.Value
-            )
-            {
-                return;
-            }
+        userSettings.LargeTransactionThreshold = threshold;
+    }
 
-            var builtInTypeValues = new HashSet<string>(
-                AssetTypeConstants.DefaultAssetTypes.Select(at => at.Value),
-                StringComparer.OrdinalIgnoreCase
+    private void UpdateRecurringReminderLeadTimeDays(
+        UserSettings userSettings,
+        IUserSettingsUpdateRequest request
+    )
+    {
+        if (!request.RecurringReminderLeadTimeDays.HasValue)
+        {
+            return;
+        }
+
+        if (
+            request.RecurringReminderLeadTimeDays.Value < 1
+            || request.RecurringReminderLeadTimeDays.Value > 365
+        )
+        {
+            throw Rejected(
+                "InvalidRecurringReminderLeadTimeDaysLog",
+                "InvalidRecurringReminderLeadTimeDaysError"
             );
-            if (request.DisableBuiltInAssetTypes.Value)
-            {
-                await assetTypeService.ClearBuiltInAssetTypeReferencesAsync(userGuid);
-            }
-            else
-            {
-                // Built-in types cannot be re-enabled if the user has custom asset types that conflict with the built-in types.
-                var hasConflictingCustomAssetTypes = userData.AssetTypes.Any(at =>
-                    builtInTypeValues.Contains(at.Value.ToLowerInvariant())
-                );
-                if (hasConflictingCustomAssetTypes)
-                {
-                    logger.LogError(
-                        "{LogMessage}",
-                        logLocalizer["EnableBuiltInAssetTypesConflictLog"]
-                    );
-                    throw new BudgetBoardServiceException(
-                        responseLocalizer["EnableBuiltInAssetTypesConflictError"]
-                    );
-                }
-            }
-
-            userSettings.DisableBuiltInAssetTypes = request.DisableBuiltInAssetTypes.Value;
         }
 
-        void HandleEnableAutoCategorizerChange()
+        userSettings.RecurringReminderLeadTimeDays = request.RecurringReminderLeadTimeDays.Value;
+    }
+
+    private void UpdateForceSyncLookbackMonths(
+        UserSettings userSettings,
+        IUserSettingsUpdateRequest request
+    )
+    {
+        if (
+            !request.ForceSyncLookbackMonths.HasValue
+            || userSettings.ForceSyncLookbackMonths == request.ForceSyncLookbackMonths.Value
+        )
         {
-            if (
-                !request.EnableAutoCategorizer.HasValue
-                || userSettings.EnableAutoCategorizer == request.EnableAutoCategorizer.Value
-            )
-            {
-                return;
-            }
-
-            // We can only enable auto categorizer if we trained it
-            if (
-                request.EnableAutoCategorizer.Value
-                && userSettings.AutoCategorizerLastTrained == null
-            )
-            {
-                logger.LogError("{LogMessage}", logLocalizer["AutoCategorizerNotTrainedLog"]);
-                throw new BudgetBoardServiceException(
-                    responseLocalizer["AutoCategorizerNotTrained"]
-                );
-            }
-            userSettings.EnableAutoCategorizer = request.EnableAutoCategorizer.Value;
+            return;
         }
 
-        void HandleAutoCategorizerMinimumProbabilityPercentageChange()
+        if (request.ForceSyncLookbackMonths.Value < 0 || request.ForceSyncLookbackMonths.Value > 12)
         {
-            if (
-                !request.AutoCategorizerMinimumProbabilityPercentage.HasValue
-                || userSettings.AutoCategorizerMinimumProbabilityPercentage
-                    == request.AutoCategorizerMinimumProbabilityPercentage.Value
-            )
-            {
-                return;
-            }
-
-            if (
-                request.AutoCategorizerMinimumProbabilityPercentage.Value < 0
-                || request.AutoCategorizerMinimumProbabilityPercentage.Value > 100
-            )
-            {
-                logger.LogError(
-                    "{LogMessage}",
-                    logLocalizer["InvalidAutoCategorizerMinimumProbabilityPercentageLog"]
-                );
-                throw new BudgetBoardServiceException(
-                    responseLocalizer["InvalidAutoCategorizerMinimumProbabilityPercentageError"]
-                );
-            }
-            userSettings.AutoCategorizerMinimumProbabilityPercentage = request
-                .AutoCategorizerMinimumProbabilityPercentage
-                .Value;
+            throw Rejected(
+                "InvalidForceSyncLookbackMonthsLog",
+                "InvalidForceSyncLookbackMonthsError"
+            );
         }
+        userSettings.ForceSyncLookbackMonths = request.ForceSyncLookbackMonths.Value;
+    }
+
+    private async Task UpdateDisableBuiltInTransactionCategoriesAsync(
+        ApplicationUser userData,
+        UserSettings userSettings,
+        IUserSettingsUpdateRequest request
+    )
+    {
+        if (
+            !request.DisableBuiltInTransactionCategories.HasValue
+            || userSettings.DisableBuiltInTransactionCategories
+                == request.DisableBuiltInTransactionCategories.Value
+        )
+        {
+            return;
+        }
+
+        if (request.DisableBuiltInTransactionCategories.Value)
+        {
+            await transactionCategoryService.ClearBuiltInTransactionCategoryReferencesAsync(
+                userData.Id
+            );
+        }
+
+        userSettings.DisableBuiltInTransactionCategories = request
+            .DisableBuiltInTransactionCategories
+            .Value;
+    }
+
+    private async Task UpdateDisableBuiltInAccountTypesAsync(
+        ApplicationUser userData,
+        UserSettings userSettings,
+        IUserSettingsUpdateRequest request
+    )
+    {
+        if (
+            !request.DisableBuiltInAccountTypes.HasValue
+            || userSettings.DisableBuiltInAccountTypes == request.DisableBuiltInAccountTypes.Value
+        )
+        {
+            return;
+        }
+
+        var builtInTypeValues = new HashSet<string>(
+            AccountTypeConstants.DefaultAccountTypes.Select(at => at.Value),
+            StringComparer.OrdinalIgnoreCase
+        );
+        if (request.DisableBuiltInAccountTypes.Value)
+        {
+            await accountTypeService.ClearBuiltInAccountTypeReferencesAsync(userData.Id);
+        }
+        else
+        {
+            var hasConflictingCustomAccountTypes = userData.AccountTypes.Any(cat =>
+                builtInTypeValues.Contains(cat.Value.ToLowerInvariant())
+            );
+            if (hasConflictingCustomAccountTypes)
+            {
+                throw Rejected(
+                    "EnableBuiltInAccountTypesConflictLog",
+                    "EnableBuiltInAccountTypesConflictError"
+                );
+            }
+        }
+
+        userSettings.DisableBuiltInAccountTypes = request.DisableBuiltInAccountTypes.Value;
+    }
+
+    private async Task UpdateDisableBuiltInAssetTypesAsync(
+        ApplicationUser userData,
+        UserSettings userSettings,
+        IUserSettingsUpdateRequest request
+    )
+    {
+        if (
+            !request.DisableBuiltInAssetTypes.HasValue
+            || userSettings.DisableBuiltInAssetTypes == request.DisableBuiltInAssetTypes.Value
+        )
+        {
+            return;
+        }
+
+        var builtInTypeValues = new HashSet<string>(
+            AssetTypeConstants.DefaultAssetTypes.Select(at => at.Value),
+            StringComparer.OrdinalIgnoreCase
+        );
+        if (request.DisableBuiltInAssetTypes.Value)
+        {
+            await assetTypeService.ClearBuiltInAssetTypeReferencesAsync(userData.Id);
+        }
+        else
+        {
+            // Built-in types cannot be re-enabled if the user has custom asset types that conflict with the built-in types.
+            var hasConflictingCustomAssetTypes = userData.AssetTypes.Any(at =>
+                builtInTypeValues.Contains(at.Value.ToLowerInvariant())
+            );
+            if (hasConflictingCustomAssetTypes)
+            {
+                throw Rejected(
+                    "EnableBuiltInAssetTypesConflictLog",
+                    "EnableBuiltInAssetTypesConflictError"
+                );
+            }
+        }
+
+        userSettings.DisableBuiltInAssetTypes = request.DisableBuiltInAssetTypes.Value;
+    }
+
+    private void UpdateEnableAutoCategorizer(
+        UserSettings userSettings,
+        IUserSettingsUpdateRequest request
+    )
+    {
+        if (
+            !request.EnableAutoCategorizer.HasValue
+            || userSettings.EnableAutoCategorizer == request.EnableAutoCategorizer.Value
+        )
+        {
+            return;
+        }
+
+        // We can only enable auto categorizer if we trained it
+        if (request.EnableAutoCategorizer.Value && userSettings.AutoCategorizerLastTrained == null)
+        {
+            throw Rejected("AutoCategorizerNotTrainedLog", "AutoCategorizerNotTrained");
+        }
+        userSettings.EnableAutoCategorizer = request.EnableAutoCategorizer.Value;
+    }
+
+    private void UpdateAutoCategorizerMinimumProbabilityPercentage(
+        UserSettings userSettings,
+        IUserSettingsUpdateRequest request
+    )
+    {
+        if (
+            !request.AutoCategorizerMinimumProbabilityPercentage.HasValue
+            || userSettings.AutoCategorizerMinimumProbabilityPercentage
+                == request.AutoCategorizerMinimumProbabilityPercentage.Value
+        )
+        {
+            return;
+        }
+
+        if (
+            request.AutoCategorizerMinimumProbabilityPercentage.Value < 0
+            || request.AutoCategorizerMinimumProbabilityPercentage.Value > 100
+        )
+        {
+            throw Rejected(
+                "InvalidAutoCategorizerMinimumProbabilityPercentageLog",
+                "InvalidAutoCategorizerMinimumProbabilityPercentageError"
+            );
+        }
+        userSettings.AutoCategorizerMinimumProbabilityPercentage = request
+            .AutoCategorizerMinimumProbabilityPercentage
+            .Value;
+    }
+
+    private BudgetBoardServiceException Rejected(string logKey, string errorKey)
+    {
+        logger.LogError("{LogMessage}", logLocalizer[logKey]);
+        return new BudgetBoardServiceException(responseLocalizer[errorKey]);
     }
 
     private async Task<ApplicationUser> GetCurrentUserAsync(Guid id)
