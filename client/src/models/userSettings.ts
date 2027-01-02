@@ -11,7 +11,6 @@ export interface IUserSettingsResponse {
   disableBuiltInAccountTypes: boolean;
   disableBuiltInAssetTypes: boolean;
   enableAutoCategorizer: boolean;
-  autoCategorizerModelOID?: number;
   autoCategorizerLastTrained?: Date;
   autoCategorizerModelStartDate?: Date;
   autoCategorizerModelEndDate?: Date;
@@ -31,7 +30,6 @@ export interface IUserSettingsUpdateRequest {
   disableBuiltInAccountTypes?: boolean;
   disableBuiltInAssetTypes?: boolean;
   enableAutoCategorizer?: boolean;
-  autoCategorizerModelOID?: number;
   autoCategorizerLastTrained?: Date;
   autoCategorizerModelStartDate?: Date;
   autoCategorizerModelEndDate?: Date;

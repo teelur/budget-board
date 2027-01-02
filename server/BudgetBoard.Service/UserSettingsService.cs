@@ -197,7 +197,10 @@ public class UserSettingsService(
             var threshold = request.LargeTransactionThreshold.Value;
             if (threshold.HasValue && threshold.Value <= 0)
             {
-                logger.LogError("{LogMessage}", logLocalizer["InvalidLargeTransactionThresholdLog"]);
+                logger.LogError(
+                    "{LogMessage}",
+                    logLocalizer["InvalidLargeTransactionThresholdLog"]
+                );
                 throw new BudgetBoardServiceException(
                     responseLocalizer["InvalidLargeTransactionThresholdError"]
                 );
@@ -227,8 +230,9 @@ public class UserSettingsService(
                 );
             }
 
-            userSettings.RecurringReminderLeadTimeDays =
-                request.RecurringReminderLeadTimeDays.Value;
+            userSettings.RecurringReminderLeadTimeDays = request
+                .RecurringReminderLeadTimeDays
+                .Value;
         }
 
         void HandleForceSyncLookbackMonthsChange()
@@ -366,7 +370,10 @@ public class UserSettingsService(
             }
 
             // We can only enable auto categorizer if we trained it
-            if (request.EnableAutoCategorizer.Value && userSettings.AutoCategorizerModelOID == null)
+            if (
+                request.EnableAutoCategorizer.Value
+                && userSettings.AutoCategorizerLastTrained == null
+            )
             {
                 logger.LogError("{LogMessage}", logLocalizer["AutoCategorizerNotTrainedLog"]);
                 throw new BudgetBoardServiceException(

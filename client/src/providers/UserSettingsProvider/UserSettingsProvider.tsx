@@ -15,7 +15,6 @@ export interface UserSettingsContextValue {
   disableBuiltInAssetTypes: boolean;
   disableBuiltInTransactionCategories: boolean;
   enableAutoCategorizer: boolean;
-  autoCategorizerModelOID: number | null;
   autoCategorizerLastTrained: Date | null;
   autoCategorizerModelStartDate: Date | null;
   autoCategorizerModelEndDate: Date | null;
@@ -36,7 +35,6 @@ export const UserSettingsContext =
     disableBuiltInAssetTypes: false,
     disableBuiltInTransactionCategories: false,
     enableAutoCategorizer: false,
-    autoCategorizerModelOID: null,
     autoCategorizerLastTrained: null,
     autoCategorizerModelStartDate: null,
     autoCategorizerModelEndDate: null,
@@ -85,8 +83,6 @@ export const UserSettingsProvider = ({
       userSettingsQuery.data?.disableBuiltInTransactionCategories ?? false,
     enableAutoCategorizer:
       userSettingsQuery.data?.enableAutoCategorizer ?? false,
-    autoCategorizerModelOID:
-      userSettingsQuery.data?.autoCategorizerModelOID ?? null,
     autoCategorizerLastTrained:
       userSettingsQuery.data?.autoCategorizerLastTrained ?? null,
     autoCategorizerModelStartDate:
