@@ -57,120 +57,110 @@ public class TransactionCategoryServiceRuleConditionTests
         merchantCondition.Value.Should().Be("Coffee");
     }
 
+    public enum Removal
+    {
+        Delete,
+        DeleteParent,
+        MergeIntoParent,
+        MergeTopLevel,
+        TurnOffBuiltIns,
+    }
+
+    public static TheoryData<Removal, string> Removals()
+    {
+        var data = new TheoryData<Removal, string>();
+        foreach (var removal in Enum.GetValues<Removal>())
+        {
+            data.Add(removal, Is);
+            data.Add(removal, IsNot);
+        }
+
+        return data;
+    }
+
     [Theory]
-    [InlineData(Is)]
-    [InlineData(IsNot)]
-    public async Task DeleteTransactionCategoryAsync_WhenUsedInCondition_ShouldRemoveRule(
+    [MemberData(nameof(Removals))]
+    public async Task RunSavedAutomaticRulesAsync_WhenConditionCategoryRemoved_ShouldKeepAndSkipRule(
+        Removal removal,
         string conditionOperator
     )
     {
         // Arrange
         var helper = new TestHelper();
-        var category = AddCategory(helper, "Coffee");
-        AddRule(helper, conditionOperator, "coffee");
-        var unrelatedRule = AddRule(helper, Is, "Groceries");
+        var removedValue = await RemoveCategoryUsedInCondition(helper, removal, conditionOperator);
+
+        // Without the skip, "is" would match the first transaction and "is not" the second.
+        var account = new AccountFaker(helper.demoUser.Id).Generate();
+        account.HideTransactions = false;
+        var transactions = new TransactionFaker([account.ID]).Generate(2);
+        transactions[0].Category = removedValue;
+        transactions[0].Subcategory = removedValue;
+        transactions[1].Category = null;
+        transactions[1].Subcategory = null;
+        transactions.ForEach(t => t.Deleted = null);
+        helper.UserDataContext.Accounts.Add(account);
+        helper.UserDataContext.Transactions.AddRange(transactions);
+        helper.UserDataContext.SaveChanges();
+
+        var transactionService = new Mock<ITransactionService>();
+        var automaticRuleService = new AutomaticRuleService(
+            Mock.Of<ILogger<IAutomaticRuleService>>(),
+            helper.UserDataContext,
+            transactionService.Object,
+            TestHelper.CreateMockLocalizer<ResponseStrings>(),
+            TestHelper.CreateMockLocalizer<LogStrings>()
+        );
 
         // Act
-        await CreateService(helper).DeleteTransactionCategoryAsync(helper.demoUser.Id, category.ID);
+        await automaticRuleService.RunSavedAutomaticRulesAsync(helper.demoUser.Id);
 
         // Assert
-        helper.UserDataContext.AutomaticRules.Should().Equal(unrelatedRule);
-        helper.UserDataContext.RuleConditions.Should().ContainSingle();
-        helper.UserDataContext.RuleActions.Should().ContainSingle();
+        transactionService.VerifyNoOtherCalls();
+        helper
+            .UserDataContext.RuleConditions.AsNoTracking()
+            .Should()
+            .ContainSingle()
+            .Which.Value.Should()
+            .Be(removedValue);
     }
 
-    [Fact]
-    public async Task DeleteTransactionCategoryAsync_WhenChildUsedInCondition_ShouldRemoveRule()
-    {
-        // Arrange
-        var helper = new TestHelper();
-        var parent = AddCategory(helper, "Drinks");
-        AddCategory(helper, "Coffee", parent.Value);
-        AddRule(helper, Is, "Coffee");
-
-        // Act
-        await CreateService(helper).DeleteTransactionCategoryAsync(helper.demoUser.Id, parent.ID);
-
-        // Assert
-        helper.UserDataContext.AutomaticRules.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task DeleteTransactionCategoryIntoParentAsync_WhenExcludedByCondition_ShouldExcludeParent()
-    {
-        // Arrange
-        var helper = new TestHelper();
-        var parent = AddCategory(helper, "Drinks");
-        var child = AddCategory(helper, "Coffee", parent.Value);
-        var rule = AddRule(helper, IsNot, "Coffee");
-
-        // Act
-        await CreateService(helper)
-            .DeleteTransactionCategoryIntoParentAsync(helper.demoUser.Id, child.ID);
-
-        // Assert
-        helper.UserDataContext.AutomaticRules.Should().Equal(rule);
-        rule.Conditions.Should().ContainSingle().Which.Value.Should().Be(parent.Value);
-    }
-
-    // The parent holds more than the merged category did, so "is" parent would match more.
-    [Fact]
-    public async Task DeleteTransactionCategoryIntoParentAsync_WhenRequiredByCondition_ShouldRemoveRule()
-    {
-        // Arrange
-        var helper = new TestHelper();
-        var parent = AddCategory(helper, "Drinks");
-        var child = AddCategory(helper, "Coffee", parent.Value);
-        AddRule(helper, Is, "Coffee");
-
-        // Act
-        await CreateService(helper)
-            .DeleteTransactionCategoryIntoParentAsync(helper.demoUser.Id, child.ID);
-
-        // Assert
-        helper.UserDataContext.AutomaticRules.Should().BeEmpty();
-    }
-
-    [Theory]
-    [InlineData(Is)]
-    [InlineData(IsNot)]
-    public async Task DeleteTransactionCategoryIntoParentAsync_WhenTopLevelUsedInCondition_ShouldRemoveRule(
+    private static async Task<string> RemoveCategoryUsedInCondition(
+        TestHelper helper,
+        Removal removal,
         string conditionOperator
     )
     {
-        // Arrange
-        var helper = new TestHelper();
-        var category = AddCategory(helper, "Coffee");
-        AddRule(helper, conditionOperator, "Coffee");
+        var service = CreateService(helper);
+        var userId = helper.demoUser.Id;
 
-        // Act
-        await CreateService(helper)
-            .DeleteTransactionCategoryIntoParentAsync(helper.demoUser.Id, category.ID);
+        if (removal == Removal.TurnOffBuiltIns)
+        {
+            var builtIn = TransactionCategoriesConstants.DefaultTransactionCategories.First().Value;
+            AddRule(helper, conditionOperator, builtIn);
+            await service.ClearBuiltInTransactionCategoryReferencesAsync(userId);
+            helper.UserDataContext.UserSettings.Add(
+                new UserSettings { UserID = userId, DisableBuiltInTransactionCategories = true }
+            );
+            await helper.UserDataContext.SaveChangesAsync();
+            return builtIn;
+        }
 
-        // Assert
-        helper.UserDataContext.AutomaticRules.Should().BeEmpty();
-    }
+        var parent = AddCategory(helper, "Drinks");
+        var child = AddCategory(helper, "Coffee", parent.Value);
+        var topLevel = AddCategory(helper, "Podcasts");
+        var used = removal == Removal.MergeTopLevel ? topLevel : child;
+        AddRule(helper, conditionOperator, used.Value);
 
-    [Fact]
-    public async Task ClearBuiltInTransactionCategoryReferencesAsync_WhenUsedInCondition_ShouldRemoveRule()
-    {
-        // Arrange
-        var helper = new TestHelper();
-        var builtInValues = TransactionCategoriesConstants
-            .DefaultTransactionCategories.Select(c => c.Value)
-            .ToList();
-        // A category of the user's own with a built-in name stays after built-ins are turned off.
-        var ownCategory = AddCategory(helper, builtInValues[0]);
-        var ownCategoryRule = AddRule(helper, Is, ownCategory.Value);
-        AddRule(helper, IsNot, builtInValues[1].ToUpperInvariant());
+        await (
+            removal switch
+            {
+                Removal.Delete => service.DeleteTransactionCategoryAsync(userId, child.ID),
+                Removal.DeleteParent => service.DeleteTransactionCategoryAsync(userId, parent.ID),
+                _ => service.DeleteTransactionCategoryIntoParentAsync(userId, used.ID),
+            }
+        );
 
-        // Act
-        await CreateService(helper)
-            .ClearBuiltInTransactionCategoryReferencesAsync(helper.demoUser.Id);
-        await helper.UserDataContext.SaveChangesAsync();
-
-        // Assert
-        helper.UserDataContext.AutomaticRules.Should().Equal(ownCategoryRule);
+        return used.Value;
     }
 
     private static TransactionCategoryService CreateService(TestHelper helper) =>

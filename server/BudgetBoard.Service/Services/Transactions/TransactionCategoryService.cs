@@ -10,7 +10,7 @@ using Microsoft.Extensions.Logging;
 
 namespace BudgetBoard.Service;
 
-public partial class TransactionCategoryService(
+public class TransactionCategoryService(
     ILogger<ITransactionCategoryService> logger,
     UserDataContext userDataContext,
     IStringLocalizer<ResponseStrings> responseLocalizer,
@@ -97,7 +97,16 @@ public partial class TransactionCategoryService(
         );
 
         UpdateBudgetsUsingCategory(oldValue, request.Value, userData.Budgets);
-        UpdateRulesUsingCategory(oldValue, request.Value, userData.AutomaticRules);
+        UpdateRuleActionsUsingCategory(
+            oldValue,
+            request.Value,
+            userData.AutomaticRules.SelectMany(r => r.Actions)
+        );
+        UpdateRuleConditionsUsingCategory(
+            oldValue,
+            request.Value,
+            userData.AutomaticRules.SelectMany(r => r.Conditions)
+        );
         UpdateRecurringRulesUsingCategory(oldValue, request.Value, userData.RecurringRules);
         UpdateIconsUsingCategory(oldValue, request.Value, userData.TransactionCategoryIcons);
 
@@ -283,15 +292,6 @@ public partial class TransactionCategoryService(
             RemoveIconsUsingCategory(category, userData.TransactionCategoryIcons);
         }
 
-        // A user's own category with a built-in name still exists, so its rules stay.
-        var ownCategoryValues = userData
-            .TransactionCategories.Select(c => c.Value)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var category in builtInCategoryValues.Except(ownCategoryValues))
-        {
-            RemoveRulesWithConditionsOnCategory(category, userData.AutomaticRules);
-        }
-
         foreach (var category in userData.TransactionCategories)
         {
             if (builtInCategoryValues.Contains(category.Parent))
@@ -340,7 +340,6 @@ public partial class TransactionCategoryService(
             null,
             userData.AutomaticRules.SelectMany(r => r.Actions)
         );
-        RemoveRulesWithConditionsOnCategory(transactionCategory.Value, userData.AutomaticRules);
         RemoveIconsUsingCategory(transactionCategory.Value, userData.TransactionCategoryIcons);
 
         userData.TransactionCategories.Remove(transactionCategory);
@@ -371,7 +370,6 @@ public partial class TransactionCategoryService(
                     null,
                     userData.AutomaticRules.SelectMany(r => r.Actions)
                 );
-                RemoveRulesWithConditionsOnCategory(child.Value, userData.AutomaticRules);
                 RemoveIconsUsingCategory(child.Value, userData.TransactionCategoryIcons);
                 userData.TransactionCategories.Remove(child);
             }
@@ -447,11 +445,6 @@ public partial class TransactionCategoryService(
             parent,
             userData.AutomaticRules.SelectMany(r => r.Actions)
         );
-        if (parent != null)
-        {
-            MoveRuleExclusionsToParent(value, parent, userData.AutomaticRules);
-        }
-        RemoveRulesWithConditionsOnCategory(value, userData.AutomaticRules);
         RemoveIconsUsingCategory(value, userData.TransactionCategoryIcons);
 
         userData.TransactionCategories.Remove(transactionCategory);
@@ -715,5 +708,43 @@ public partial class TransactionCategoryService(
             .ToList();
         foreach (var icon in toRemove)
             icons.Remove(icon);
+    }
+
+    private static void UpdateRuleActionsUsingCategory(
+        string oldValue,
+        string? newValue,
+        IEnumerable<RuleAction> actions
+    )
+    {
+        foreach (var action in actions)
+        {
+            if (
+                action.Field.Equals(
+                    AutomaticRuleConstants.TransactionFields.Category,
+                    StringComparison.OrdinalIgnoreCase
+                ) && action.Value.Equals(oldValue, StringComparison.OrdinalIgnoreCase)
+            )
+                action.Value = newValue ?? string.Empty;
+        }
+    }
+
+    // Only renames change conditions. A removed category stays in them, so the rule is skipped until
+    // it is edited, as any rewrite could make it match more transactions.
+    private static void UpdateRuleConditionsUsingCategory(
+        string oldValue,
+        string newValue,
+        IEnumerable<RuleCondition> conditions
+    )
+    {
+        foreach (var condition in conditions)
+        {
+            if (
+                condition.Field.Equals(
+                    AutomaticRuleConstants.TransactionFields.Category,
+                    StringComparison.OrdinalIgnoreCase
+                ) && condition.Value.Equals(oldValue, StringComparison.OrdinalIgnoreCase)
+            )
+                condition.Value = newValue;
+        }
     }
 }
