@@ -328,6 +328,12 @@
     <data name="LunchFlowDeserializationErrorLog" xml:space="preserve">
         <value>Failed to deserialize LunchFlow account data. Error: {0}</value>
     </data>
+    <data name="LunchFlowRequestErrorLog" xml:space="preserve">
+        <value>The request to LunchFlow failed: {0}.</value>
+    </data>
+    <data name="LunchFlowRequestStatusErrorLog" xml:space="preserve">
+        <value>LunchFlow returned status code {0}.</value>
+    </data>
     <data name="LunchFlowLinkedAccountNotFoundForSyncErrorLog" xml:space="preserve">
         <value>Linked account not found for LunchFlow account {0} during sync.</value>
     </data>
@@ -489,6 +495,9 @@
     </data>
     <data name="TransactionImportBatchFailedLog" xml:space="preserve">
         <value>Transaction import job {0} batch {1} failed; retrying rows individually.</value>
+    </data>
+    <data name="TransactionImportRowFailedLog" xml:space="preserve">
+        <value>Transaction import job {0} row {1} failed.</value>
     </data>
     <data name="TransactionImportJobFailedLog" xml:space="preserve">
         <value>Transaction import job {0} failed.</value>

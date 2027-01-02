@@ -356,7 +356,7 @@ public class TransactionImportServiceTests
         completedJob.ProcessedCount.Should().Be(2);
         completedJob.SucceededCount.Should().Be(1);
         completedJob.FailedCount.Should().Be(1);
-        completedJob.ErrorMessage.Should().Contain("Row 2");
+        completedJob.ErrorMessage.Should().StartWith("TransactionImportRowError [2, ");
         notifications.Verify(
             n =>
                 n.DispatchAsync(
@@ -395,8 +395,8 @@ public class TransactionImportServiceTests
         completedJob.SucceededCount.Should().Be(0);
         completedJob.FailedCount.Should().Be(11);
         completedJob.ErrorMessage.Should().NotBeNull();
-        completedJob.ErrorMessage!.Should().Contain("Row 10");
-        completedJob.ErrorMessage.Should().NotContain("Row 11");
+        completedJob.ErrorMessage!.Should().Contain("TransactionImportRowError [10, ");
+        completedJob.ErrorMessage.Should().NotContain("TransactionImportRowError [11, ");
     }
 
     [Fact]
@@ -422,7 +422,9 @@ public class TransactionImportServiceTests
         var failedJob = await helper.UserDataContext.TransactionImportJobs.FindAsync(job.ID);
         failedJob.Should().NotBeNull();
         failedJob!.Status.Should().Be(TransactionImportJobStatus.Failed);
-        failedJob.ErrorMessage.Should().Be("The import payload could not be read.");
+        failedJob
+            .ErrorMessage.Should()
+            .Be("NotificationUnexpectedImportError [InvalidOperationException]");
         failedJob.CompletedAt.Should().Be(now);
         failedJob.LeaseExpiresAt.Should().BeNull();
         failedJob.LastHeartbeatAt.Should().BeNull();
@@ -435,6 +437,48 @@ public class TransactionImportServiceTests
                     )
                 ),
             Times.Once
+        );
+    }
+
+    [Fact]
+    public async Task ReadStatusAsync_WhenRowFailsUnexpectedly_ShouldNotExposeExceptionDetails()
+    {
+        var helper = new TestHelper();
+        var exception = new DbUpdateException("duplicate key violates constraint PK_Transaction");
+        var importService = new Mock<ITransactionService>();
+        importService
+            .Setup(service =>
+                service.ImportTransactionsAsync(
+                    It.IsAny<Guid>(),
+                    It.IsAny<ITransactionImportRequest>()
+                )
+            )
+            .ThrowsAsync(exception);
+        var logger = new Mock<ILogger<TransactionImportService>>();
+        var service = CreateService(
+            helper,
+            Mock.Of<INowProvider>(),
+            importService.Object,
+            logger: logger.Object
+        );
+        var job = AddJob(helper, CreateTransactions(11));
+
+        await service.ProcessNextAsync(CancellationToken.None);
+        var status = await service.ReadStatusAsync(helper.demoUser.Id, job.ID);
+
+        status!.ErrorMessage.Should().Contain("NotificationUnexpectedImportError");
+        status.ErrorMessage.Should().NotContain(exception.Message);
+        // One warning for the failed batch and one for each row, including rows left out of the summary.
+        logger.Verify(
+            log =>
+                log.Log(
+                    LogLevel.Warning,
+                    It.IsAny<EventId>(),
+                    It.IsAny<It.IsAnyType>(),
+                    exception,
+                    It.IsAny<Func<It.IsAnyType, Exception?, string>>()
+                ),
+            Times.Exactly(12)
         );
     }
 
@@ -469,10 +513,12 @@ public class TransactionImportServiceTests
 
         var failedJob = await helper.UserDataContext.TransactionImportJobs.FindAsync(job.ID);
         failedJob!.Status.Should().Be(TransactionImportJobStatus.CompletedWithErrors);
-        failedJob.ErrorMessage.Should().Be("Row 1: Invalid imported row");
+        failedJob.ErrorMessage.Should().Be("TransactionImportRowError [1, Invalid imported row]");
         notification.Should().NotBeNull();
         notification!.Message.Should().Be("NotificationImportFailureWithErrorCount [1]");
-        notification.FinancialDetails.Should().Be("Row 1: Invalid imported row");
+        notification
+            .FinancialDetails.Should()
+            .Be("TransactionImportRowError [1, Invalid imported row]");
         notifications.Verify(
             dispatcher =>
                 dispatcher.DispatchAsync(
@@ -940,7 +986,8 @@ public class TransactionImportServiceTests
         TestHelper helper,
         INowProvider nowProvider,
         ITransactionService? transactionService = null,
-        INotificationDispatcher? notificationDispatcher = null
+        INotificationDispatcher? notificationDispatcher = null,
+        ILogger<TransactionImportService>? logger = null
     )
     {
         return new TransactionImportService(
@@ -949,7 +996,7 @@ public class TransactionImportServiceTests
             nowProvider,
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
-            Mock.Of<ILogger<TransactionImportService>>(),
+            logger ?? Mock.Of<ILogger<TransactionImportService>>(),
             notificationDispatcher ?? Mock.Of<INotificationDispatcher>(),
             TestHelper.CreateMockNotificationActivityService()
         );
