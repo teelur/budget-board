@@ -664,4 +664,7 @@
   <data name="LunchFlowApiKeyRequestError" xml:space="preserve">
     <value>Failed to connect to LunchFlow to verify the API key.</value>
   </data>
+  <data name="TransactionImportRowError" xml:space="preserve">
+    <value>Row {0}: {1}</value>
+  </data>
 </root>
