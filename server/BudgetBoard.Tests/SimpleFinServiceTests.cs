@@ -91,6 +91,37 @@ public class SimpleFinServiceTests
     }
 
     [Fact]
+    public async Task ConfigureAccessTokenAsync_WhenTheDecodeRequestCannotBeSent_ShouldThrow()
+    {
+        var helper = new TestHelper();
+        var clientFactory = new Mock<IHttpClientFactory>();
+        clientFactory
+            .Setup(factory => factory.CreateClient(SimpleFinService.ClientName))
+            .Throws(new InvalidOperationException("no client"));
+        var service = new SimpleFinService(
+            clientFactory.Object,
+            helper.UserDataContext,
+            Mock.Of<ILogger<ISimpleFinService>>(),
+            Mock.Of<INowProvider>(),
+            Mock.Of<IAccountService>(),
+            Mock.Of<ITransactionService>(),
+            Mock.Of<IBalanceService>(),
+            Mock.Of<ISimpleFinOrganizationService>(),
+            Mock.Of<ISimpleFinAccountService>(),
+            TestHelper.CreateMockLocalizer<ResponseStrings>(),
+            TestHelper.CreateMockLocalizer<LogStrings>()
+        );
+        var setupToken = Convert.ToBase64String("https://example.com/claim"u8);
+
+        var configure = () => service.ConfigureAccessTokenAsync(helper.demoUser.Id, setupToken);
+
+        await configure
+            .Should()
+            .ThrowAsync<BudgetBoardServiceException>()
+            .WithMessage("SimpleFinDecodeTokenRequestError");
+    }
+
+    [Fact]
     public async Task ConfigureAccessTokenAsync_WhenCalledWithInvalidUserId_ShouldThrowInvalidUserError()
     {
         // Arrange
