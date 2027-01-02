@@ -94,7 +94,6 @@
   "budget_monthly_amount_fraction_editable_styled": "<0>{{amount}}</0> <1>di</1>",
   "budget_previous_month_no_budgets": "Il mese precedente non presentava budget.",
   "budget_projected_fraction_styled": "<0>Previsto:</0> <1/> <2>of</2> <3>{{total}}</3>",
-  "budget_summary": "Riepilogo del bilancio",
   "budget_warning_threshold": "Soglia di allerta di bilancio",
   "budget_warning_threshold_description": "Imposta la soglia percentuale al di sopra della quale i budget diventeranno gialli.",
   "budget_warning_threshold_invalid_message": "La soglia di avviso deve essere compresa tra 0 e 100.",
