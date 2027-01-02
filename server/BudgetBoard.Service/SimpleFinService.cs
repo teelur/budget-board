@@ -591,7 +591,7 @@ public class SimpleFinService(
                             Currency = simpleFinAccount.Currency,
                             Balance = decimal.Parse(
                                 simpleFinAccount.Balance,
-                                CultureInfo.InvariantCulture.NumberFormat
+                                CultureInfo.InvariantCulture
                             ),
                             BalanceDate = simpleFinAccount.BalanceDate,
                             OrganizationId = existingOrganization.ID,
@@ -610,7 +610,7 @@ public class SimpleFinService(
                             Currency = simpleFinAccount.Currency,
                             Balance = decimal.Parse(
                                 simpleFinAccount.Balance,
-                                CultureInfo.InvariantCulture.NumberFormat
+                                CultureInfo.InvariantCulture
                             ),
                             BalanceDate = DateTimeOffset
                                 .FromUnixTimeSeconds(simpleFinAccount.BalanceDate)
@@ -781,7 +781,7 @@ public class SimpleFinService(
             var newTransaction = new TransactionCreateRequest
             {
                 SyncID = transactionData.Id,
-                Amount = decimal.Parse(transactionData.Amount),
+                Amount = decimal.Parse(transactionData.Amount, CultureInfo.InvariantCulture),
                 Date = DateOnly.FromDateTime(
                     transactionData.Pending
                         ? DateTime.UnixEpoch.AddSeconds(transactionData.TransactedAt)
@@ -814,10 +814,7 @@ public class SimpleFinService(
                         a.SimpleFinAccount != null && a.SimpleFinAccount.ID == simpleFinAccountId
                     )
                     .ID,
-                Amount = decimal.Parse(
-                    accountData.Balance,
-                    CultureInfo.InvariantCulture.NumberFormat
-                ),
+                Amount = decimal.Parse(accountData.Balance, CultureInfo.InvariantCulture),
                 Date = DateOnly.FromDateTime(
                     DateTime.UnixEpoch.AddSeconds(accountData.BalanceDate)
                 ),

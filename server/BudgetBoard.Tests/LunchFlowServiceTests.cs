@@ -1,3 +1,4 @@
+using System.Globalization;
 using BudgetBoard.Database.Models;
 using BudgetBoard.IntegrationTests.Fakers;
 using BudgetBoard.Service.Helpers;
@@ -1462,8 +1463,14 @@ public class LunchFlowServiceTests
         );
     }
 
-    [Fact]
-    public async Task SyncTransactionHistoryAsync_WhenSyncStartDateIsSet_ShouldSkipTransactionsBeforeStartDate()
+    [Theory]
+    [InlineData("de-DE")]
+    [InlineData("fr-FR")]
+    // The Thai calendar reads the year of an ISO date differently, so this case needs the fix.
+    [InlineData("th-TH")]
+    public async Task SyncTransactionHistoryAsync_WhenSyncStartDateIsSet_ShouldSkipTransactionsBeforeStartDate(
+        string culture
+    )
     {
         // Arrange
         var helper = new TestHelper();
@@ -1556,6 +1563,8 @@ public class LunchFlowServiceTests
             TestHelper.CreateMockLocalizer<LogStrings>()
         );
 
+        CultureInfo.CurrentCulture = new CultureInfo(culture);
+
         // Act
         var errors = await lunchFlowService.SyncTransactionHistoryAsync(helper.demoUser.Id);
 
@@ -1565,7 +1574,9 @@ public class LunchFlowServiceTests
             _ =>
                 _.CreateTransactionAsync(
                     helper.demoUser.Id,
-                    It.Is<ITransactionCreateRequest>(req => req.SyncID == "txn-on-start")
+                    It.Is<ITransactionCreateRequest>(req =>
+                        req.SyncID == "txn-on-start" && req.Date == new DateOnly(2024, 1, 15)
+                    )
                 ),
             Times.Once
         );

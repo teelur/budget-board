@@ -1,3 +1,4 @@
+using System.Globalization;
 ﻿using BudgetBoard.IntegrationTests.Fakers;
 using BudgetBoard.IntegrationTests.Helpers;
 using BudgetBoard.Service;
@@ -669,6 +670,66 @@ public class AutomaticRuleConditionTests
                     It.Is<IEnumerable<ITransactionUpdateRequest>>(r => r.First().ID == second.ID)
                 ),
             expectSecondUpdate ? Times.Once() : Times.Never()
+        );
+    }
+
+    [Theory]
+    [InlineData("de-DE", "equals", "100.50")]
+    [InlineData("fr-FR", "equals", "100.50")]
+    [InlineData("de-DE", "lessThan", "100.75")]
+    public async Task RunOneOffAutomaticRuleAsync_AmountCondition_UsesInvariantValueInAnyLanguage(
+        string culture,
+        string operatorName,
+        string conditionValue
+    )
+    {
+        var helper = new TestHelper();
+        var mock = AutomaticRuleTestHelpers.UpdateMock();
+        var service = AutomaticRuleTestHelpers.BuildService(helper, mock.Object);
+
+        var account = new AccountFaker(helper.demoUser.Id).Generate();
+        var first = new TransactionFaker([account.ID]).Generate();
+        first.Amount = 100.50m;
+        var second = new TransactionFaker([account.ID]).Generate();
+        second.Amount = 200.00m;
+
+        helper.UserDataContext.Accounts.Add(account);
+        helper.UserDataContext.Transactions.AddRange(first, second);
+        helper.UserDataContext.SaveChanges();
+
+        var rule = new AutomaticRuleCreateRequest
+        {
+            Conditions =
+            [
+                new RuleParameterCreateRequest
+                {
+                    Field = AutomaticRuleConstants.TransactionFields.Amount,
+                    Operator = operatorName,
+                    Value = conditionValue,
+                },
+            ],
+            Actions = [AutomaticRuleTestHelpers.MerchantSetAction()],
+        };
+
+        CultureInfo.CurrentCulture = new CultureInfo(culture);
+
+        await service.RunOneOffAutomaticRuleAsync(helper.demoUser.Id, rule);
+
+        mock.Verify(
+            ts =>
+                ts.UpdateTransactionsAsync(
+                    It.IsAny<Guid>(),
+                    It.Is<IEnumerable<ITransactionUpdateRequest>>(r => r.First().ID == first.ID)
+                ),
+            Times.Once()
+        );
+        mock.Verify(
+            ts =>
+                ts.UpdateTransactionsAsync(
+                    It.IsAny<Guid>(),
+                    It.Is<IEnumerable<ITransactionUpdateRequest>>(r => r.First().ID == second.ID)
+                ),
+            Times.Never()
         );
     }
 
