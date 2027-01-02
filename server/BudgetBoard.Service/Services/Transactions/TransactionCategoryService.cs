@@ -102,6 +102,11 @@ public class TransactionCategoryService(
             request.Value,
             userData.AutomaticRules.SelectMany(r => r.Actions)
         );
+        UpdateRuleConditionsUsingCategory(
+            oldValue,
+            request.Value,
+            userData.AutomaticRules.SelectMany(r => r.Conditions)
+        );
         UpdateRecurringRulesUsingCategory(oldValue, request.Value, userData.RecurringRules);
         UpdateIconsUsingCategory(oldValue, request.Value, userData.TransactionCategoryIcons);
 
@@ -495,6 +500,8 @@ public class TransactionCategoryService(
                     .Include(u => u.Budgets)
                     .Include(u => u.AutomaticRules)
                     .ThenInclude(r => r.Actions)
+                    .Include(u => u.AutomaticRules)
+                    .ThenInclude(r => r.Conditions)
                     .Include(u => u.RecurringRules)
                     .Include(u => u.UserSettings)
                     .Include(u => u.Goals)
@@ -718,6 +725,26 @@ public class TransactionCategoryService(
                 ) && action.Value.Equals(oldValue, StringComparison.OrdinalIgnoreCase)
             )
                 action.Value = newValue ?? string.Empty;
+        }
+    }
+
+    // Only renames change conditions. A removed category stays in them, so the rule is skipped until
+    // it is edited, as any rewrite could make it match more transactions.
+    private static void UpdateRuleConditionsUsingCategory(
+        string oldValue,
+        string newValue,
+        IEnumerable<RuleCondition> conditions
+    )
+    {
+        foreach (var condition in conditions)
+        {
+            if (
+                condition.Field.Equals(
+                    AutomaticRuleConstants.TransactionFields.Category,
+                    StringComparison.OrdinalIgnoreCase
+                ) && condition.Value.Equals(oldValue, StringComparison.OrdinalIgnoreCase)
+            )
+                condition.Value = newValue;
         }
     }
 }
