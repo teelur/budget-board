@@ -140,7 +140,7 @@ public class AutomaticRuleService(
         IAutomaticRuleCreateRequest request
     )
     {
-        var userData = await GetCurrentUserAsync(userGuid);
+        var userData = await GetCurrentUserAsync(userGuid, withTransactions: true);
         var allCategories = TransactionCategoriesHelpers.GetAllTransactionCategories(userData);
 
         AutomaticRuleActionValidator.Validate(request.Actions, responseLocalizer);
@@ -157,7 +157,7 @@ public class AutomaticRuleService(
     /// <inheritdoc />
     public async Task RunSavedAutomaticRulesAsync(Guid userGuid)
     {
-        var userData = await GetCurrentUserAsync(userGuid);
+        var userData = await GetCurrentUserAsync(userGuid, withTransactions: true);
         var allCategories = TransactionCategoriesHelpers.GetAllTransactionCategories(userData);
 
         var rules = await ReadAutomaticRulesAsync(userGuid);
@@ -188,7 +188,7 @@ public class AutomaticRuleService(
         }
     }
 
-    private async Task<ApplicationUser> GetCurrentUserAsync(Guid id)
+    private async Task<ApplicationUser> GetCurrentUserAsync(Guid id, bool withTransactions = false)
     {
         return await UserDataServiceHelper.GetCurrentUserAsync(
             userDataContext,
@@ -197,15 +197,19 @@ public class AutomaticRuleService(
             responseLocalizer,
             id,
             users =>
-                users
+            {
+                var query = users
                     .Include(u => u.AutomaticRules)
                     .ThenInclude(r => r.Conditions)
                     .Include(u => u.AutomaticRules)
                     .ThenInclude(r => r.Actions)
                     .Include(u => u.TransactionCategories)
-                    .Include(u => u.Accounts)
-                    .ThenInclude(a => a.Transactions)
-                    .Include(u => u.UserSettings)
+                    .Include(u => u.UserSettings);
+
+                return withTransactions
+                    ? query.Include(u => u.Accounts).ThenInclude(a => a.Transactions)
+                    : query;
+            }
         );
     }
 
@@ -276,9 +280,9 @@ public class AutomaticRuleService(
         IEnumerable<ITransactionCategory> allCategories
     )
     {
-        var matchedTransactions = transactions.Where(t =>
-            t.Deleted == null && !t.Account!.HideTransactions
-        );
+        var matchedTransactions = transactions
+            .NotDeleted()
+            .Where(t => !t.Account!.HideTransactions);
 
         foreach (var condition in conditions)
         {

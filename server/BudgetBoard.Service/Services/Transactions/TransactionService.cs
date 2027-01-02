@@ -183,7 +183,7 @@ public partial class TransactionService(
         var userData = await GetCurrentUserAsync(userGuid, []);
         var sourceAccount = GetAccountByID(userData, request.SourceAccountID);
         var destinationAccount = GetAccountByID(userData, request.DestinationAccountID);
-        if (sourceAccount.Deleted != null || destinationAccount.Deleted != null)
+        if (sourceAccount.IsDeleted() || destinationAccount.IsDeleted())
         {
             throw new BudgetBoardServiceException(responseLocalizer["TransactionLinkDeletedError"]);
         }
@@ -260,7 +260,7 @@ public partial class TransactionService(
 
         if (!includeDeleted)
         {
-            transactions = transactions.Where(t => t.Deleted == null);
+            transactions = transactions.NotDeleted();
         }
 
         if (!includeHiddenAccounts)
@@ -463,7 +463,7 @@ public partial class TransactionService(
         {
             var transaction = GetTransactionByID(userData, transactionId);
             // Deleting twice would take the amount out of the balances twice.
-            if (transaction.Deleted != null)
+            if (transaction.IsDeleted())
             {
                 continue;
             }
@@ -522,7 +522,7 @@ public partial class TransactionService(
         foreach (var transactionId in uniqueTransactionIds)
         {
             var transaction = GetTransactionByID(userData, transactionId);
-            if (transaction.Deleted == null)
+            if (!transaction.IsDeleted())
             {
                 continue;
             }

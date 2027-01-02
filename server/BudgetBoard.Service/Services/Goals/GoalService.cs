@@ -140,7 +140,7 @@ public partial class GoalService(
     /// <inheritdoc />
     public async Task<IReadOnlyList<IGoalResponse>> ReadGoalsAsync(Guid userGuid)
     {
-        var userData = await GetCurrentUserAsync(userGuid);
+        var userData = await GetCurrentUserAsync(userGuid, withTransactions: true);
         var today = nowProvider.Today;
 
         var goalsResponse = new List<IGoalResponse>();
@@ -306,7 +306,7 @@ public partial class GoalService(
         }
 
         // Deleted accounts are not offered for selection, so keep them in case they are restored.
-        return accounts.Union(goal.Accounts.Where(a => a.Deleted.HasValue)).ToList();
+        return accounts.Union(goal.Accounts.Where(a => a.IsDeleted())).ToList();
     }
 
     private static void ApplyGoalUpdate(
@@ -486,7 +486,7 @@ public partial class GoalService(
         return new BudgetBoardServiceException(responseLocalizer[errorKey]);
     }
 
-    private async Task<ApplicationUser> GetCurrentUserAsync(Guid id)
+    private async Task<ApplicationUser> GetCurrentUserAsync(Guid id, bool withTransactions = false)
     {
         return await UserDataServiceHelper.GetCurrentUserAsync(
             userDataContext,
@@ -495,16 +495,24 @@ public partial class GoalService(
             responseLocalizer,
             id,
             users =>
-                users
+            {
+                var query = users
                     .Include(u => u.Goals)
                     .ThenInclude((g) => g.Accounts)
-                    .ThenInclude((a) => a.Transactions)
                     .Include(u => u.Goals)
                     .ThenInclude((g) => g.Category)
                     .Include(u => u.Accounts)
                     .ThenInclude(a => a.Balances)
                     .Include(u => u.TransactionCategories)
-                    .Include(u => u.UserSettings)
+                    .Include(u => u.UserSettings);
+
+                return withTransactions
+                    ? query
+                        .Include(u => u.Goals)
+                        .ThenInclude(g => g.Accounts)
+                        .ThenInclude(a => a.Transactions)
+                    : query;
+            }
         );
     }
 

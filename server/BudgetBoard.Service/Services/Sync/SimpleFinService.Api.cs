@@ -135,7 +135,7 @@ public partial class SimpleFinService
         var linkedAccount = userData.Accounts.SingleOrDefault(ua =>
             ua.ID == simpleFinAccount.LinkedAccountId.GetValueOrDefault()
         );
-        return linkedAccount is null || !linkedAccount.Deleted.HasValue;
+        return linkedAccount is null || !linkedAccount.IsDeleted();
     }
 
     private long GetSyncStartDate(int forceSyncLookbackMonths, long earliestBalanceTimestamp)

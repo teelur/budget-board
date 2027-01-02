@@ -50,9 +50,7 @@ public class RecurringRuleResponse : IRecurringRuleResponse
         AmountMode = rule.AmountMode.ToString();
         Amount = rule.Amount;
         GracePeriodDays = rule.GracePeriodDays;
-        MatchedTransactionCount = rule.Transactions.Count(transaction =>
-            transaction.Deleted is null
-        );
+        MatchedTransactionCount = rule.Transactions.Count(transaction => !transaction.IsDeleted());
         NextOccurrenceDate = nextOccurrenceDate;
         Payments = payments;
 

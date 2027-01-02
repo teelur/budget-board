@@ -210,7 +210,7 @@ internal sealed class RecurringTransactionMatcher(
         var pairs = new Dictionary<DateOnly, Transaction>();
         var pairedTransactions = new HashSet<Transaction>();
         var edges = transactions
-            .Where(transaction => transaction.Deleted is null)
+            .NotDeleted()
             .SelectMany(transaction =>
                 dueDates
                     .Select(dueDate =>
@@ -247,7 +247,7 @@ internal sealed class RecurringTransactionMatcher(
     /// Uncategorized transactions can belong to either.
     /// </summary>
     public static bool CanTrack(RecurringRule rule, Transaction transaction) =>
-        transaction.Deleted is null
+        !transaction.IsDeleted()
         && (
             string.IsNullOrWhiteSpace(transaction.Category)
             || IsOutsideBudgets(transaction.Category) == IsOutsideBudgets(rule.Category)
@@ -480,7 +480,7 @@ internal sealed class RecurringTransactionMatcher(
             .Where(other =>
                 other != transaction
                 && other.ID != transaction.ID
-                && other.Deleted is null
+                && !other.IsDeleted()
                 && other.RecurringRuleID is null
                 && other.Date >= historyStart
                 && other.Date <= historyEnd
@@ -515,7 +515,7 @@ internal sealed class RecurringTransactionMatcher(
         var names = rule
             .Transactions.Where(assigned =>
                 assigned != transaction
-                && assigned.Deleted is null
+                && !assigned.IsDeleted()
                 && assigned.RecurringLinkSource != RecurringLinkSource.Flexible
             )
             .Select(assigned => assigned.MerchantName)
@@ -569,7 +569,7 @@ internal sealed class RecurringTransactionMatcher(
         }
 
         var recentAmounts = rule
-            .Transactions.Where(transaction => transaction.Deleted is null)
+            .Transactions.NotDeleted()
             .OrderByDescending(transaction => transaction.Date)
             .Take(MaximumAmountHistory)
             .Select(transaction => Math.Abs((double)transaction.Amount))

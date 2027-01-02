@@ -110,14 +110,6 @@ public class SyncService(
             users =>
                 users
                     .Include(u => u.Accounts)
-                    .ThenInclude(a => a.Transactions)
-                    .Include(u => u.Accounts)
-                    .ThenInclude(a => a.Balances)
-                    .Include(u => u.Institutions)
-                    .Include(u => u.Goals)
-                    .ThenInclude(g => g.Accounts)
-                    .Include(u => u.UserSettings)
-                    .Include(u => u.Accounts)
                     .ThenInclude(a => a.SimpleFinAccount)
                     .Include(u => u.Accounts)
                     .ThenInclude(a => a.LunchFlowAccount)
