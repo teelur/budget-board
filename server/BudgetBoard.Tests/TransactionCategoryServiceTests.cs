@@ -1,10 +1,14 @@
-﻿using BudgetBoard.Database.Models;
+﻿using BudgetBoard.Database.Data;
+using BudgetBoard.Database.Models;
 using BudgetBoard.IntegrationTests.Fakers;
 using BudgetBoard.Service;
 using BudgetBoard.Service.Interfaces;
 using BudgetBoard.Service.Models;
 using BudgetBoard.Service.Resources;
 using FluentAssertions;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging;
 using Moq;
 
@@ -1816,4 +1820,177 @@ public class TransactionCategoryServiceTests
         helper.UserDataContext.TransactionCategoryIcons.Should().BeEmpty();
     }
     #endregion
+
+    [Fact]
+    public async Task UpdateTransactionCategoryAsync_WhenRenamed_UpdatesRecurringRules()
+    {
+        var helper = new TestHelper();
+        var service = CreateService(helper.UserDataContext);
+        var category = new Category
+        {
+            Value = "Streaming",
+            Parent = string.Empty,
+            CategoryType = TransactionCategoryTypes.Expense,
+            UserID = helper.demoUser.Id,
+        };
+        var rule = new RecurringRule
+        {
+            UserID = helper.demoUser.Id,
+            AccountID = Guid.NewGuid(),
+            Category = "streaming",
+            Subcategory = "Streaming",
+            StartDate = new DateOnly(2026, 1, 1),
+        };
+        helper.UserDataContext.TransactionCategories.Add(category);
+        helper.UserDataContext.RecurringRules.Add(rule);
+        await helper.UserDataContext.SaveChangesAsync();
+
+        await service.UpdateTransactionCategoryAsync(
+            helper.demoUser.Id,
+            new TransactionCategoryUpdateRequest
+            {
+                ID = category.ID,
+                Value = "Video",
+                Parent = string.Empty,
+                CategoryType = TransactionCategoryTypes.Expense,
+            }
+        );
+
+        rule.Category.Should().Be("Video");
+        rule.Subcategory.Should().Be("Video");
+    }
+
+    [Fact]
+    public async Task SetTransactionCategoryIconAsync_WhenAnotherRequestWinsTheInsert_AppliesThisIcon()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var race = new CompetingIconInterceptor(connection);
+        await using var context = new UserDataContext(
+            new DbContextOptionsBuilder<UserDataContext>()
+                .UseSqlite(connection)
+                .AddInterceptors(race)
+                .Options
+        );
+        await context.Database.EnsureCreatedAsync();
+        var user = new ApplicationUserFaker().Generate();
+        context.Users.Add(user);
+        await context.SaveChangesAsync();
+        var service = CreateService(context);
+        race.UserId = user.Id;
+
+        await service.SetTransactionCategoryIconAsync(
+            user.Id,
+            new TransactionCategoryIconUpdateRequest { Category = "Paycheck", Icon = "mine" }
+        );
+
+        var saved = await context.TransactionCategoryIcons.AsNoTracking().SingleAsync();
+        saved.Icon.Should().Be("mine");
+    }
+
+    [Fact]
+    public async Task SetTransactionCategoryIconAsync_WhenAnotherRequestRemovesTheIcon_AddsThisIcon()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var race = new CompetingRemovalInterceptor(connection);
+        await using var context = new UserDataContext(
+            new DbContextOptionsBuilder<UserDataContext>()
+                .UseSqlite(connection)
+                .AddInterceptors(race)
+                .Options
+        );
+        await context.Database.EnsureCreatedAsync();
+        var user = new ApplicationUserFaker().Generate();
+        context.Users.Add(user);
+        context.TransactionCategoryIcons.Add(
+            new CategoryIcon
+            {
+                UserID = user.Id,
+                Category = "Paycheck",
+                Icon = "old",
+            }
+        );
+        await context.SaveChangesAsync();
+        var service = CreateService(context);
+        race.Enabled = true;
+
+        await service.SetTransactionCategoryIconAsync(
+            user.Id,
+            new TransactionCategoryIconUpdateRequest { Category = "Paycheck", Icon = "mine" }
+        );
+
+        var saved = await context.TransactionCategoryIcons.AsNoTracking().SingleAsync();
+        saved.Icon.Should().Be("mine");
+    }
+
+    /// <summary>
+    /// Removes the saved icon just before the first save under test.
+    /// </summary>
+    private sealed class CompetingRemovalInterceptor(SqliteConnection connection)
+        : SaveChangesInterceptor
+    {
+        public bool Enabled { get; set; }
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default
+        )
+        {
+            if (Enabled)
+            {
+                Enabled = false;
+                await using var other = new UserDataContext(
+                    new DbContextOptionsBuilder<UserDataContext>().UseSqlite(connection).Options
+                );
+                await other.TransactionCategoryIcons.ExecuteDeleteAsync(cancellationToken);
+            }
+
+            return await base.SavingChangesAsync(eventData, result, cancellationToken);
+        }
+    }
+
+    private static TransactionCategoryService CreateService(UserDataContext context) =>
+        new(
+            Mock.Of<ILogger<ITransactionCategoryService>>(),
+            context,
+            TestHelper.CreateMockLocalizer<ResponseStrings>(),
+            TestHelper.CreateMockLocalizer<LogStrings>()
+        );
+
+    /// <summary>
+    /// Saves another icon for the same category just before the first save under test.
+    /// </summary>
+    private sealed class CompetingIconInterceptor(SqliteConnection connection)
+        : SaveChangesInterceptor
+    {
+        public Guid? UserId { get; set; }
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default
+        )
+        {
+            if (UserId is Guid userId)
+            {
+                UserId = null;
+                await using var other = new UserDataContext(
+                    new DbContextOptionsBuilder<UserDataContext>().UseSqlite(connection).Options
+                );
+                other.TransactionCategoryIcons.Add(
+                    new CategoryIcon
+                    {
+                        UserID = userId,
+                        Category = "Paycheck",
+                        Icon = "theirs",
+                    }
+                );
+                await other.SaveChangesAsync(cancellationToken);
+            }
+
+            return await base.SavingChangesAsync(eventData, result, cancellationToken);
+        }
+    }
 }

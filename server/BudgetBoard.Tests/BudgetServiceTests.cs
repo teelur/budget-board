@@ -2767,4 +2767,111 @@ public class BudgetServiceTests
             .OnlyContain(b => b.RolloverStartMonth == null);
     }
     #endregion
+
+    #region Remaining export and import paths
+    [Fact]
+    public async Task ExportBudgetAsync_WhenOnlyChildIsBudgetedAndACategoryIsGone_ExportsBoth()
+    {
+        var helper = new TestHelper();
+        var budgetService = CreateBudgetService(helper);
+        var month = new DateOnly(2026, 10, 1);
+        AddBudget(helper, "Paycheck", 200, month);
+        AddBudget(helper, "Deleted category", 75, month);
+        helper.UserDataContext.SaveChanges();
+
+        var export = await budgetService.ExportBudgetAsync(helper.demoUser.Id, month);
+
+        var parent = export.Categories.Single(c => c.Name == AutoUpdateParentCategory);
+        parent.Limit.Should().Be(200);
+        parent.RolloverEnabled.Should().BeFalse();
+        var orphan = export.Categories.Single(c => c.Name == "Deleted category");
+        orphan.Limit.Should().Be(75);
+        orphan.CategoryType.Should().Be(TransactionCategoryTypes.Expense);
+        orphan.Icon.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ImportBudgetAsync_WhenNewCategoriesAreBlankSelfParentedOrHaveLongIcons_Normalizes()
+    {
+        var helper = new TestHelper();
+        var budgetService = CreateBudgetService(helper);
+
+        await budgetService.ImportBudgetAsync(
+            helper.demoUser.Id,
+            new BudgetImportRequest
+            {
+                Month = new DateOnly(2026, 1, 1),
+                NewCategories =
+                [
+                    new BudgetImportCategoryCreateRequest { Name = " " },
+                    new BudgetImportCategoryCreateRequest
+                    {
+                        Name = "Stamp collecting",
+                        Parent = "stamp collecting",
+                        Icon = new string('a', CategoryIcon.MaxIconLength + 1),
+                    },
+                ],
+                Items = [new BudgetImportItemRequest { Category = "Stamp collecting", Limit = 50 }],
+            }
+        );
+
+        var category = helper.UserDataContext.TransactionCategories.Single();
+        category.Value.Should().Be("Stamp collecting");
+        category.Parent.Should().BeEmpty();
+        helper
+            .UserDataContext.TransactionCategoryIcons.Single()
+            .Icon.Should()
+            .HaveLength(CategoryIcon.MaxIconLength);
+    }
+
+    [Fact]
+    public async Task ImportBudgetAsync_WhenCreatingAMonthBeforeExistingBudgets_CarriesRolloverForward()
+    {
+        var helper = new TestHelper();
+        var budgetService = CreateBudgetService(helper);
+        var month = new DateOnly(2026, 1, 1);
+        var later = AddBudget(helper, "Utilities", 100, month.AddMonths(1));
+        helper.UserDataContext.SaveChanges();
+
+        await budgetService.ImportBudgetAsync(
+            helper.demoUser.Id,
+            new BudgetImportRequest
+            {
+                Month = month,
+                Items =
+                [
+                    new BudgetImportItemRequest
+                    {
+                        Category = "Utilities",
+                        Limit = 80,
+                        RolloverEnabled = true,
+                    },
+                ],
+            }
+        );
+
+        later.RolloverStartMonth.Should().Be(month);
+    }
+
+    [Fact]
+    public async Task ImportBudgetAsync_WhenChildrenExceedTheExistingParent_RaisesTheParentLimit()
+    {
+        var helper = new TestHelper();
+        var budgetService = CreateBudgetService(helper);
+        var month = new DateOnly(2026, 1, 1);
+        var parent = AddBudget(helper, AutoUpdateParentCategory, 100, month);
+        helper.UserDataContext.SaveChanges();
+
+        await budgetService.ImportBudgetAsync(
+            helper.demoUser.Id,
+            new BudgetImportRequest
+            {
+                Month = month,
+                Items = [new BudgetImportItemRequest { Category = "Paycheck", Limit = 300 }],
+            }
+        );
+
+        parent.Limit.Should().Be(300);
+    }
+    #endregion
 }

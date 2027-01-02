@@ -204,7 +204,15 @@ public class TransactionCategoryService(
                     .ToList()
             )
             {
-                await entry.ReloadAsync();
+                // An icon that was never saved has nothing to reload, and would be inserted again.
+                if (entry.State == EntityState.Added)
+                {
+                    userDataContext.TransactionCategoryIcons.Remove(entry.Entity);
+                }
+                else
+                {
+                    await entry.ReloadAsync();
+                }
             }
 
             ApplyIcon(

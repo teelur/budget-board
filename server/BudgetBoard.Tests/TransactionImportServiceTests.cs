@@ -706,6 +706,236 @@ public class TransactionImportServiceTests
         result.Should().BeFalse();
     }
 
+    [Fact]
+    public async Task EnqueueAsync_WhenSaveFailsAndNoJobHasTheKey_ShouldRethrow()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var failure = new FailingSaveInterceptor();
+        await using var context = new UserDataContext(
+            new DbContextOptionsBuilder<UserDataContext>()
+                .UseSqlite(connection)
+                .AddInterceptors(failure)
+                .Options
+        );
+        context.Database.EnsureCreated();
+        var service = CreateService(context, Mock.Of<ITransactionService>());
+        failure.Enabled = true;
+
+        var enqueue = () =>
+            service.EnqueueAsync(Guid.NewGuid(), new TransactionImportRequest(), "key");
+
+        await enqueue.Should().ThrowAsync<DbUpdateException>();
+    }
+
+    [Fact]
+    public async Task RequestCancellationAsync_WhenJobIsFinished_ShouldLeaveItUnchanged()
+    {
+        var helper = new TestHelper();
+        var service = CreateService(helper, Mock.Of<INowProvider>());
+        var job = AddJob(helper, []);
+        job.Status = TransactionImportJobStatus.Completed;
+        await helper.UserDataContext.SaveChangesAsync();
+
+        var response = await service.RequestCancellationAsync(helper.demoUser.Id, job.ID);
+
+        response!.CancellationRequested.Should().BeFalse();
+        job.Status.Should().Be(TransactionImportJobStatus.Completed);
+    }
+
+    [Fact]
+    public async Task ProcessNextAsync_WhenPendingJobWasAlreadyCancelled_ShouldCancelIt()
+    {
+        var helper = new TestHelper();
+        var service = CreateService(helper, Mock.Of<INowProvider>());
+        var job = AddJob(helper, []);
+        job.CancellationRequestedAt = DateTime.UtcNow;
+        await helper.UserDataContext.SaveChangesAsync();
+
+        await service.ProcessNextAsync(CancellationToken.None);
+
+        (await helper.UserDataContext.TransactionImportJobs.FindAsync(job.ID))!
+            .Status.Should()
+            .Be(TransactionImportJobStatus.Cancelled);
+    }
+
+    [Fact]
+    public async Task ProcessNextAsync_WhenJobFinishesElsewhereBeforeCancelling_ShouldKeepItsStatus()
+    {
+        var helper = new TestHelper();
+        var job = AddJob(helper, CreateTransactions(1));
+        var transactionService = new Mock<ITransactionService>();
+        transactionService
+            .Setup(s =>
+                s.ImportTransactionsAsync(
+                    It.IsAny<Guid>(),
+                    It.IsAny<ITransactionImportRequest>()
+                )
+            )
+            .Returns(async () =>
+            {
+                var running = (await helper.UserDataContext.TransactionImportJobs.FindAsync(job.ID))!;
+                running.Status = TransactionImportJobStatus.Completed;
+                running.CancellationRequestedAt = DateTime.UtcNow;
+                await helper.UserDataContext.SaveChangesAsync();
+            });
+        var service = CreateService(helper, Mock.Of<INowProvider>(), transactionService.Object);
+
+        await service.ProcessNextAsync(CancellationToken.None);
+
+        (await helper.UserDataContext.TransactionImportJobs.FindAsync(job.ID))!
+            .Status.Should()
+            .Be(TransactionImportJobStatus.Completed);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ProcessNextAsync_WithRelationalProvider_WhenCancelRacesCompletion(
+        bool jobDisappears
+    )
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var context = CreateSqliteContext(connection);
+        var user = new ApplicationUserFaker().Generate();
+        context.Users.Add(user);
+        var job = new TransactionImportJob
+        {
+            UserID = user.Id,
+            Status = TransactionImportJobStatus.Pending,
+            Payload = JsonSerializer.Serialize(new TransactionImportRequest()),
+            CreatedAt = DateTime.UtcNow,
+        };
+        context.TransactionImportJobs.Add(job);
+        await context.SaveChangesAsync();
+
+        // The scope opens after the job is claimed and before it is completed.
+        var notifications = new Mock<INotificationActivityService>();
+        notifications
+            .Setup(n => n.BeginAsync(user.Id))
+            .Returns(async () =>
+            {
+                var jobs = context.TransactionImportJobs.Where(j => j.ID == job.ID);
+                if (jobDisappears)
+                {
+                    await jobs.ExecuteDeleteAsync();
+                }
+                else
+                {
+                    await jobs.ExecuteUpdateAsync(s =>
+                        s.SetProperty(j => j.CancellationRequestedAt, DateTime.UtcNow)
+                    );
+                }
+                return Mock.Of<INotificationActivityScope>();
+            });
+        var service = CreateService(context, Mock.Of<ITransactionService>(), notifications.Object);
+
+        var process = () => service.ProcessNextAsync(CancellationToken.None);
+
+        if (jobDisappears)
+        {
+            await process.Should().ThrowAsync<InvalidOperationException>();
+            return;
+        }
+        await process();
+        (await context.TransactionImportJobs.AsNoTracking().SingleAsync())
+            .Status.Should()
+            .Be(TransactionImportJobStatus.Cancelled);
+    }
+
+    [Fact]
+    public async Task ProcessNextAsync_WhenFailureCheckFails_ShouldStillSucceed()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var context = new UserDataContext(
+            new DbContextOptionsBuilder<UserDataContext>()
+                .UseSqlite(connection)
+                .AddInterceptors(
+                    new SqliteImportClaimInterceptor(),
+                    new FailingFailureCountInterceptor()
+                )
+                .Options
+        );
+        context.Database.EnsureCreated();
+        var user = new ApplicationUserFaker().Generate();
+        context.Users.Add(user);
+        context.TransactionImportJobs.Add(
+            new TransactionImportJob
+            {
+                UserID = user.Id,
+                Status = TransactionImportJobStatus.Pending,
+                Payload = JsonSerializer.Serialize(
+                    new TransactionImportRequest { Transactions = CreateTransactions(1) }
+                ),
+                TotalCount = 1,
+                CreatedAt = DateTime.UtcNow,
+            }
+        );
+        await context.SaveChangesAsync();
+        var transactionService = new Mock<ITransactionService>();
+        transactionService
+            .Setup(s =>
+                s.ImportTransactionsAsync(
+                    It.IsAny<Guid>(),
+                    It.IsAny<ITransactionImportRequest>()
+                )
+            )
+            .ThrowsAsync(new InvalidOperationException("bad row"));
+        var service = CreateService(context, transactionService.Object);
+
+        var processed = await service.ProcessNextAsync(CancellationToken.None);
+
+        processed.Should().BeTrue();
+        (await context.TransactionImportJobs.AsNoTracking().SingleAsync())
+            .Status.Should()
+            .Be(TransactionImportJobStatus.CompletedWithErrors);
+    }
+
+    private static TransactionImportService CreateService(
+        UserDataContext context,
+        ITransactionService transactionService,
+        INotificationActivityService? notificationActivityService = null
+    ) =>
+        new(
+            context,
+            transactionService,
+            Mock.Of<INowProvider>(),
+            TestHelper.CreateMockLocalizer<ResponseStrings>(),
+            TestHelper.CreateMockLocalizer<LogStrings>(),
+            Mock.Of<ILogger<TransactionImportService>>(),
+            Mock.Of<INotificationDispatcher>(),
+            notificationActivityService ?? TestHelper.CreateMockNotificationActivityService()
+        );
+
+    private sealed class FailingSaveInterceptor : SaveChangesInterceptor
+    {
+        public bool Enabled { get; set; }
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default
+        ) =>
+            Enabled
+                ? throw new DbUpdateException("save failed")
+                : base.SavingChangesAsync(eventData, result, cancellationToken);
+    }
+
+    private sealed class FailingFailureCountInterceptor : DbCommandInterceptor
+    {
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default
+        ) =>
+            command.CommandText.StartsWith("SELECT \"t\".\"FailedCount\"", StringComparison.Ordinal)
+                ? throw new InvalidOperationException("query failed")
+                : base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+    }
+
     private static TransactionImportService CreateService(
         TestHelper helper,
         INowProvider nowProvider,
