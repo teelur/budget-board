@@ -1,4 +1,5 @@
-﻿using BudgetBoard.Database.Models;
+﻿using System.Globalization;
+using BudgetBoard.Database.Models;
 using BudgetBoard.Service.Interfaces;
 using BudgetBoard.Service.Models;
 using BudgetBoard.Service.Resources;
@@ -347,7 +348,7 @@ internal static class AutomaticRuleActionHandler
         IStringLocalizer<ResponseStrings> responseLocalizer
     )
     {
-        if (!DateOnly.TryParse(action.Value, out var newDate))
+        if (!DateOnly.TryParse(action.Value, CultureInfo.InvariantCulture, out var newDate))
         {
             throw new BudgetBoardServiceException(
                 responseLocalizer["AutomaticRuleInvalidDateError", action.Value]

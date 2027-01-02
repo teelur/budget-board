@@ -1,8 +1,9 @@
-﻿using BudgetBoard.Database.Models;
+﻿using System.Globalization;
+using System.Text.RegularExpressions;
+using BudgetBoard.Database.Models;
 using BudgetBoard.Service.Interfaces;
 using BudgetBoard.Service.Models;
 using BudgetBoard.Service.Resources;
-using System.Text.RegularExpressions;
 using Microsoft.Extensions.Localization;
 
 namespace BudgetBoard.Service.Helpers;
@@ -333,7 +334,13 @@ internal static class AutomaticRuleConditionHandler
         IStringLocalizer<ResponseStrings> responseLocalizer
     )
     {
-        if (!decimal.TryParse(condition.Value, out var conditionAmount))
+        if (
+            !decimal.TryParse(
+                condition.Value,
+                CultureInfo.InvariantCulture,
+                out var conditionAmount
+            )
+        )
         {
             throw new BudgetBoardServiceException(
                 responseLocalizer["AutomaticRuleInvalidAmountError", condition.Value]
@@ -388,7 +395,9 @@ internal static class AutomaticRuleConditionHandler
         IStringLocalizer<ResponseStrings> responseLocalizer
     )
     {
-        if (!DateOnly.TryParse(condition.Value, out var conditionDate))
+        if (
+            !DateOnly.TryParse(condition.Value, CultureInfo.InvariantCulture, out var conditionDate)
+        )
         {
             throw new BudgetBoardServiceException(
                 responseLocalizer["AutomaticRuleInvalidDateError", condition.Value]
