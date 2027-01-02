@@ -8,6 +8,7 @@ using BudgetBoard.Service.Resources;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Moq;
+using Moq.Protected;
 
 namespace BudgetBoard.IntegrationTests;
 
@@ -1110,4 +1111,86 @@ public class SyncServiceTests
         );
     }
     #endregion
+
+    [Fact]
+    public async Task SyncAsync_WhenLunchFlowIsUnreachable_ShouldKeepErrorsAndFinishSync()
+    {
+        // Arrange
+        var helper = new TestHelper();
+        helper.demoUser.SimpleFinAccessToken = "token";
+        helper.demoUser.LunchFlowApiKey = "valid-api-key";
+        helper.UserDataContext.SaveChanges();
+
+        var simpleFinServiceMock = new Mock<ISimpleFinService>();
+        simpleFinServiceMock
+            .Setup(_ => _.RefreshAccountsAsync(It.IsAny<Guid>()))
+            .ReturnsAsync(["SimpleFin error"]);
+        simpleFinServiceMock
+            .Setup(_ => _.SyncTransactionHistoryAsync(It.IsAny<Guid>()))
+            .ReturnsAsync([]);
+
+        var handlerMock = new Mock<HttpMessageHandler>();
+        handlerMock
+            .Protected()
+            .Setup<Task<HttpResponseMessage>>(
+                "SendAsync",
+                ItExpr.IsAny<HttpRequestMessage>(),
+                ItExpr.IsAny<CancellationToken>()
+            )
+            .ThrowsAsync(new HttpRequestException("Connection failed"));
+        using var httpClient = new HttpClient(handlerMock.Object);
+        var httpClientFactoryMock = new Mock<IHttpClientFactory>();
+        httpClientFactoryMock.Setup(_ => _.CreateClient(string.Empty)).Returns(httpClient);
+
+        var lunchFlowService = new LunchFlowService(
+            httpClientFactoryMock.Object,
+            helper.UserDataContext,
+            Mock.Of<ILogger<ILunchFlowService>>(),
+            Mock.Of<INowProvider>(),
+            Mock.Of<IAccountService>(),
+            Mock.Of<ITransactionService>(),
+            Mock.Of<IBalanceService>(),
+            Mock.Of<ILunchFlowAccountService>(),
+            TestHelper.CreateMockLocalizer<ResponseStrings>(),
+            TestHelper.CreateMockLocalizer<LogStrings>()
+        );
+
+        var goalServiceMock = new Mock<IGoalService>();
+        var applicationUserServiceMock = new Mock<IApplicationUserService>();
+        var automaticRuleServiceMock = new Mock<IAutomaticRuleService>();
+        var syncService = new SyncService(
+            Mock.Of<ILogger<ISyncService>>(),
+            helper.UserDataContext,
+            simpleFinServiceMock.Object,
+            lunchFlowService,
+            goalServiceMock.Object,
+            applicationUserServiceMock.Object,
+            automaticRuleServiceMock.Object,
+            Mock.Of<INowProvider>(),
+            TestHelper.CreateMockLocalizer<ResponseStrings>(),
+            TestHelper.CreateMockLocalizer<LogStrings>()
+        );
+
+        // Act
+        var errors = await syncService.SyncAsync(helper.demoUser.Id);
+
+        // Assert
+        errors
+            .Select(e => e.Message)
+            .Should()
+            .Equal("SimpleFin error", "LunchFlowAccountDataRetrievalError");
+        goalServiceMock.Verify(_ => _.CompleteEligibleGoalsAsync(helper.demoUser.Id), Times.Once);
+        automaticRuleServiceMock.Verify(
+            _ => _.RunSavedAutomaticRulesAsync(helper.demoUser.Id),
+            Times.Once
+        );
+        applicationUserServiceMock.Verify(
+            _ =>
+                _.UpdateApplicationUserAsync(
+                    helper.demoUser.Id,
+                    It.IsAny<IApplicationUserUpdateRequest>()
+                ),
+            Times.Once
+        );
+    }
 }
