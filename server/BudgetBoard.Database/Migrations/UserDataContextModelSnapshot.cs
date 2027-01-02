@@ -16,7 +16,7 @@ partial class UserDataContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101234107_MoveAutoCategorizerModelToTable";
+    public override string LastMigrationId => "20270102001602_AddValueConstraintsToModel";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -87,7 +87,10 @@ partial class UserDataContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("UserID");
 
-                b.ToTable("Account");
+                b.ToTable("Account", t =>
+                    {
+                        t.HasCheckConstraint("CK_Account_Source_Valid", "\"Source\" IN ('Manual', 'SimpleFIN', 'LunchFlow')");
+                    });
             });
 
         modelBuilder.Entity("BudgetBoard.Database.Models.AccountType", b =>
@@ -115,7 +118,10 @@ partial class UserDataContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("UserID");
 
-                b.ToTable("AccountType");
+                b.ToTable("AccountType", t =>
+                    {
+                        t.HasCheckConstraint("CK_AccountType_Classification_Valid", "\"Classification\" IN ('asset', 'liability')");
+                    });
             });
 
         modelBuilder.Entity("BudgetBoard.Database.Models.AppUpdateNotificationState", b =>

@@ -47,6 +47,15 @@ public class TransactionService(
         bool deferSave = false
     )
     {
+        // Checked here, not in the shared method below, so that stored transactions with an
+        // unrecognized source can still be split.
+        if (request.Source is not null && !TransactionSource.IsValid(request.Source))
+        {
+            throw new BudgetBoardServiceException(
+                responseLocalizer["InvalidTransactionSourceError"]
+            );
+        }
+
         await using var notificationScope = deferSave
             ? null
             : await notificationActivityService.BeginAsync(userData.Id);
@@ -718,12 +727,19 @@ public class TransactionService(
             );
         }
 
-        await notificationActivityService.TrackBudgetMonthAsync(userData.Id, sourceTransaction.Date);
-        await notificationActivityService.TrackBudgetMonthAsync(userData.Id, targetTransaction.Date);
+        await notificationActivityService.TrackBudgetMonthAsync(
+            userData.Id,
+            sourceTransaction.Date
+        );
+        await notificationActivityService.TrackBudgetMonthAsync(
+            userData.Id,
+            targetTransaction.Date
+        );
 
-        var categorizedTransaction = !string.IsNullOrWhiteSpace(sourceTransaction.Category)
-            ? sourceTransaction
-            : !string.IsNullOrWhiteSpace(targetTransaction.Category) ? targetTransaction : null;
+        var categorizedTransaction =
+            !string.IsNullOrWhiteSpace(sourceTransaction.Category) ? sourceTransaction
+            : !string.IsNullOrWhiteSpace(targetTransaction.Category) ? targetTransaction
+            : null;
         var category = categorizedTransaction?.Category ?? TransferCategory;
         var subcategory = categorizedTransaction?.Subcategory;
         sourceTransaction.Category = category;
@@ -919,7 +935,10 @@ public class TransactionService(
         await userDataContext.SaveChangesAsync();
         foreach (var transaction in createdTransactions)
         {
-            await notificationActivityService.TrackTransactionCreatedAsync(userData.Id, transaction);
+            await notificationActivityService.TrackTransactionCreatedAsync(
+                userData.Id,
+                transaction
+            );
         }
     }
 

@@ -48,7 +48,7 @@ public class TransactionServiceTests
             MerchantName = "TestMerchant",
             Notes = "Test notes",
             Tags = ["Work", "Important"],
-            Source = "manual",
+            Source = TransactionSource.Manual,
             AccountID = account.ID,
         };
 
@@ -71,6 +71,51 @@ public class TransactionServiceTests
             .ToList()
             .Should()
             .BeEquivalentTo(transaction.Tags);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("manual")]
+    [InlineData("Plaid")]
+    public async Task CreateTransactionAsync_WhenSourceIsInvalid_ShouldThrowInvalidTransactionSourceError(
+        string source
+    )
+    {
+        // Arrange
+        var helper = new TestHelper();
+        var transactionService = new TransactionService(
+            Mock.Of<ILogger<ITransactionService>>(),
+            helper.UserDataContext,
+            Mock.Of<INowProvider>(),
+            Mock.Of<IAutomaticTransactionCategorizerService>(),
+            TestHelper.CreateMockLocalizer<ResponseStrings>(),
+            TestHelper.CreateMockLocalizer<LogStrings>(),
+            CreateTagService(helper),
+            Mock.Of<IRecurringRuleService>(),
+            TestHelper.CreateMockNotificationActivityService()
+        );
+        var account = new AccountFaker(helper.demoUser.Id).Generate();
+        helper.UserDataContext.Accounts.Add(account);
+        helper.UserDataContext.SaveChanges();
+
+        // Act
+        Func<Task> act = async () =>
+            await transactionService.CreateTransactionAsync(
+                helper.demoUser.Id,
+                new TransactionCreateRequest
+                {
+                    Amount = 1,
+                    Date = new DateOnly(2026, 1, 1),
+                    Source = source,
+                    AccountID = account.ID,
+                }
+            );
+
+        // Assert
+        await act.Should()
+            .ThrowAsync<BudgetBoardServiceException>()
+            .WithMessage("InvalidTransactionSourceError");
+        helper.UserDataContext.Transactions.Should().BeEmpty();
     }
 
     [Fact]
@@ -179,8 +224,18 @@ public class TransactionServiceTests
         account.Source = AccountSource.Manual;
         account.Balances =
         [
-            new Balance { AccountID = account.ID, Date = today, Amount = 500 },
-            new Balance { AccountID = account.ID, Date = laterDate, Amount = 700 },
+            new Balance
+            {
+                AccountID = account.ID,
+                Date = today,
+                Amount = 500,
+            },
+            new Balance
+            {
+                AccountID = account.ID,
+                Date = laterDate,
+                Amount = 700,
+            },
         ];
         helper.UserDataContext.Accounts.Add(account);
         helper.UserDataContext.SaveChanges();
@@ -639,9 +694,7 @@ public class TransactionServiceTests
             .Setup(service => service.BeginAsync(helper.demoUser.Id))
             .ReturnsAsync(activityScope.Object);
         activityService
-            .Setup(service =>
-                service.TrackBudgetMonthAsync(It.IsAny<Guid>(), It.IsAny<DateOnly>())
-            )
+            .Setup(service => service.TrackBudgetMonthAsync(It.IsAny<Guid>(), It.IsAny<DateOnly>()))
             .Returns(Task.CompletedTask);
 
         var transactionService = new TransactionService(
@@ -2141,9 +2194,7 @@ public class TransactionServiceTests
         var transactions = helper.UserDataContext.Transactions.ToList();
         transactions.Should().HaveCount(2);
         var sourceTransaction = transactions.Single(t => t.AccountID == sourceAccount.ID);
-        var destinationTransaction = transactions.Single(t =>
-            t.AccountID == destinationAccount.ID
-        );
+        var destinationTransaction = transactions.Single(t => t.AccountID == destinationAccount.ID);
         sourceTransaction.Amount.Should().Be(-100m);
         destinationTransaction.Amount.Should().Be(100m);
         transactions.Should().OnlyContain(t => t.Date == date);
@@ -2153,9 +2204,9 @@ public class TransactionServiceTests
         transactions.Should().OnlyContain(t => t.Source == TransactionSource.Manual);
         sourceTransaction.SourceTransactionLink.Should().NotBeNull();
         destinationTransaction.TargetTransactionLink.Should().NotBeNull();
-        sourceTransaction.SourceTransactionLink.Should().BeSameAs(
-            destinationTransaction.TargetTransactionLink
-        );
+        sourceTransaction
+            .SourceTransactionLink.Should()
+            .BeSameAs(destinationTransaction.TargetTransactionLink);
         helper.UserDataContext.Tags.Should().ContainSingle(t => t.Value == "Savings");
         helper
             .UserDataContext.TransactionTags.Should()
@@ -2166,9 +2217,7 @@ public class TransactionServiceTests
             .Amount.Should()
             .Be(-100m);
         helper
-            .UserDataContext.Balances.Single(balance =>
-                balance.AccountID == destinationAccount.ID
-            )
+            .UserDataContext.Balances.Single(balance => balance.AccountID == destinationAccount.ID)
             .Amount.Should()
             .Be(100m);
         result.Should().HaveCount(2);
@@ -2216,8 +2265,7 @@ public class TransactionServiceTests
         );
 
         recurringRuleService.Verify(
-            service =>
-                service.MatchUpdatedTransactionAsync(helper.demoUser.Id, transaction, false),
+            service => service.MatchUpdatedTransactionAsync(helper.demoUser.Id, transaction, false),
             Times.Once
         );
         recurringRuleService.Verify(
@@ -2263,15 +2311,11 @@ public class TransactionServiceTests
 
         automaticCategorizer.Verify(
             service =>
-                service.AutoCategorizeTransactionAsync(
-                    It.IsAny<Guid>(),
-                    It.IsAny<Transaction>()
-                ),
+                service.AutoCategorizeTransactionAsync(It.IsAny<Guid>(), It.IsAny<Transaction>()),
             Times.Never
         );
         recurringRuleService.Verify(
-            service =>
-                service.MatchTransactionAsync(It.IsAny<Guid>(), It.IsAny<Transaction>()),
+            service => service.MatchTransactionAsync(It.IsAny<Guid>(), It.IsAny<Transaction>()),
             Times.Never
         );
         helper
@@ -2315,9 +2359,7 @@ public class TransactionServiceTests
         var destinationTransaction = helper.UserDataContext.Transactions.Single(t =>
             t.AccountID == destinationAccount.ID
         );
-        sourceTransaction
-            .MerchantName.Should()
-            .Be("TransactionTransferToMerchantName [Savings]");
+        sourceTransaction.MerchantName.Should().Be("TransactionTransferToMerchantName [Savings]");
         destinationTransaction
             .MerchantName.Should()
             .Be("TransactionTransferFromMerchantName [Checking]");
