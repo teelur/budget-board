@@ -901,6 +901,66 @@ public class AccountTypeServiceTests
             .Classification.Should()
             .Be(AccountTypeClassification.Liability);
     }
+
+    [Theory]
+    [InlineData("liability", "")]
+    [InlineData("asset", "Other")]
+    public async Task UpdateAccountTypeAsync_WhenRenamedAlongWithAnotherChange_ShouldApplyItToSubtypes(
+        string classification,
+        string newParent
+    )
+    {
+        // Arrange
+        var helper = new TestHelper();
+        var accountTypeService = new AccountTypeService(
+            Mock.Of<ILogger<IAccountTypeService>>(),
+            helper.UserDataContext,
+            TestHelper.CreateMockLocalizer<ResponseStrings>(),
+            TestHelper.CreateMockLocalizer<LogStrings>()
+        );
+
+        var accountType = CreateAccountType("Old", string.Empty);
+        var subtype = CreateAccountType("Subtype", "Old");
+        helper.UserDataContext.AccountTypes.AddRange(
+            accountType,
+            subtype,
+            CreateAccountType("Other", string.Empty)
+        );
+        await helper.UserDataContext.SaveChangesAsync();
+
+        // Act
+        await accountTypeService.UpdateAccountTypeAsync(
+            helper.demoUser.Id,
+            new AccountTypeUpdateRequest
+            {
+                ID = accountType.ID,
+                Value = "New",
+                Parent = newParent,
+                Classification = classification,
+            }
+        );
+
+        // Assert
+        if (newParent.Length == 0)
+        {
+            subtype.Parent.Should().Be("New");
+            subtype.Classification.Should().Be(AccountTypeClassification.Liability);
+        }
+        else
+        {
+            // Only one level of nesting is allowed, so the subtypes move to the top.
+            subtype.Parent.Should().BeEmpty();
+        }
+
+        AccountType CreateAccountType(string value, string parent) =>
+            new()
+            {
+                Value = value,
+                Parent = parent,
+                Classification = AccountTypeClassification.Asset,
+                UserID = helper.demoUser.Id,
+            };
+    }
     #endregion
 
     [Fact]

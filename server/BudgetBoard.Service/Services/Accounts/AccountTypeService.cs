@@ -89,7 +89,8 @@ public class AccountTypeService(
                 && !request.Parent.Equals(oldParent, StringComparison.OrdinalIgnoreCase)
             )
             {
-                UpdateOrphanedChildren(userData.AccountTypes, oldValue);
+                // A rename above has already moved the subtypes to the new value.
+                UpdateOrphanedChildren(userData.AccountTypes, accountType.Value);
             }
         }
         if (
@@ -109,7 +110,7 @@ public class AccountTypeService(
             );
             UpdateChildrenClassification(
                 userData.AccountTypes,
-                oldValue,
+                accountType.Value,
                 accountType.Classification
             );
         }
