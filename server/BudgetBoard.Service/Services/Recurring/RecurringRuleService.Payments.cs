@@ -174,7 +174,7 @@ public partial class RecurringRuleService
             .. userData
                 .Accounts.First(account => account.ID == rule.AccountID)
                 .Transactions.Where(transaction =>
-                    transaction.Deleted is null
+                    !transaction.IsDeleted()
                     && transaction.RecurringRuleID is null
                     && Math.Sign(transaction.Amount) == Math.Sign(rule.Amount)
                     && matcher
@@ -198,7 +198,7 @@ public partial class RecurringRuleService
         return
         [
             .. GetRecurringRuleById(userData, recurringRuleID)
-                .Transactions.Where(transaction => transaction.Deleted is null)
+                .Transactions.NotDeleted()
                 .OrderByDescending(transaction => transaction.Date)
                 .Select(transaction => new RecurringRuleTransactionResponse(transaction)),
         ];
@@ -229,7 +229,7 @@ public partial class RecurringRuleService
 
     public async Task UndoSkipPaymentAsync(Guid userGuid, Guid recurringRuleID, DateOnly dueDate)
     {
-        var userData = await GetCurrentUserAsync(userGuid);
+        var userData = await GetCurrentUserAsync(userGuid, withHistory: false, transactionIds: []);
         var rule = GetRecurringRuleById(userData, recurringRuleID);
         userDataContext.RecurringRuleSkips.RemoveRange(
             rule.Skips.Where(skip => skip.DueDate == dueDate)
@@ -531,7 +531,7 @@ public partial class RecurringRuleService
     {
         var transactions = rule
             .Transactions.Where(transaction =>
-                transaction.Deleted is null
+                !transaction.IsDeleted()
                 && transaction != additionalTransaction
                 && IsWithinExpandedRange(transaction.Date, requestedRangeStart, requestedRangeEnd)
             )
@@ -642,7 +642,7 @@ public partial class RecurringRuleService
         }
 
         var amounts = rule
-            .Transactions.Where(transaction => transaction.Deleted is null)
+            .Transactions.NotDeleted()
             .Select(transaction => transaction.Amount)
             .OrderBy(amount => amount)
             .ToList();

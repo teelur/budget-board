@@ -118,7 +118,7 @@ public class LunchFlowService(
         return errors;
     }
 
-    private async Task<ApplicationUser> GetCurrentUserAsync(Guid id)
+    private async Task<ApplicationUser> GetCurrentUserAsync(Guid id, bool withTransactions = false)
     {
         return await UserDataServiceHelper.GetCurrentUserAsync(
             userDataContext,
@@ -127,14 +127,18 @@ public class LunchFlowService(
             responseLocalizer,
             id,
             users =>
-                users
-                    .Include(u => u.Accounts)
-                    .ThenInclude(a => a.Transactions)
+            {
+                var query = users
                     .Include(u => u.Accounts)
                     .ThenInclude(a => a.Balances)
                     .Include(u => u.Institutions)
                     .Include(u => u.LunchFlowAccounts)
-                    .ThenInclude(a => a.LinkedAccount)
+                    .ThenInclude(a => a.LinkedAccount);
+
+                return withTransactions
+                    ? query.Include(u => u.Accounts).ThenInclude(a => a.Transactions)
+                    : query;
+            }
         );
     }
 
@@ -316,7 +320,7 @@ public class LunchFlowService(
     private async Task<IList<string>> SyncTransactionsAsync(Guid userGuid)
     {
         var errors = new List<string>();
-        var userData = await GetCurrentUserAsync(userGuid);
+        var userData = await GetCurrentUserAsync(userGuid, withTransactions: true);
 
         if (string.IsNullOrEmpty(userData.LunchFlowApiKey))
         {

@@ -21,7 +21,7 @@ public partial class TransactionService
         var userData = await GetCurrentUserAsync(userGuid);
         var transaction = GetTransactionByID(userData, transactionID);
 
-        if (transaction.Deleted != null || transaction.Account?.Deleted != null)
+        if (transaction.IsDeleted() || transaction.Account.IsDeleted())
         {
             throw new BudgetBoardServiceException(responseLocalizer["TransactionLinkDeletedError"]);
         }
@@ -43,8 +43,8 @@ public partial class TransactionService
             .Accounts.SelectMany(account => account.Transactions)
             .Where(candidate =>
                 candidate.ID != transaction.ID
-                && candidate.Deleted == null
-                && candidate.Account?.Deleted == null
+                && !candidate.IsDeleted()
+                && !candidate.Account.IsDeleted()
                 && AreOppositeAmounts(transaction.Amount, candidate.Amount)
                 && Math.Abs(candidate.Date.DayNumber - transaction.Date.DayNumber)
                     <= boundedDateWindow
@@ -163,10 +163,10 @@ public partial class TransactionService
         }
 
         if (
-            sourceTransaction.Deleted != null
-            || targetTransaction.Deleted != null
-            || sourceTransaction.Account?.Deleted != null
-            || targetTransaction.Account?.Deleted != null
+            sourceTransaction.IsDeleted()
+            || targetTransaction.IsDeleted()
+            || sourceTransaction.Account.IsDeleted()
+            || targetTransaction.Account.IsDeleted()
         )
         {
             throw new BudgetBoardServiceException(responseLocalizer["TransactionLinkDeletedError"]);

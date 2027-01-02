@@ -250,10 +250,10 @@ public sealed class NotificationActivityService(
             );
         var transactions = await userDataContext.Transactions
             .AsNoTracking()
+            .NotDeleted()
             .Where(transaction =>
                 transaction.Account!.UserID == userId
                 && transaction.Account.HideTransactions == false
-                && transaction.Deleted == null
                 && transaction.Category != TransactionCategoriesConstants.HideFromBudgetsCategory
                 && transaction.Date >= month
                 && transaction.Date <= monthEnd
@@ -371,7 +371,7 @@ public sealed class NotificationActivityService(
     {
         var eligibleTransactions = transactions
             .Where(transaction =>
-                transaction.Deleted == null
+                !transaction.IsDeleted()
                 && transaction.Account?.HideTransactions == false
                 && !string.Equals(
                     transaction.Category,

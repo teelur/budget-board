@@ -117,7 +117,7 @@ public class AccountService(
         bool deleteTransactions
     )
     {
-        var userData = await GetCurrentUserAsync(userGuid);
+        var userData = await GetCurrentUserAsync(userGuid, withTransactions: deleteTransactions);
         var account = GetAccountById(userData, accountGuid);
 
         var utcNow = nowProvider.UtcNow;
@@ -133,7 +133,7 @@ public class AccountService(
             );
         }
 
-        if (account.Institution?.Accounts.All(a => a.Deleted != null) ?? false)
+        if (account.Institution?.Accounts.All(a => a.IsDeleted()) ?? false)
         {
             await institutionService.DeleteInstitutionAsync(userGuid, account.Institution.ID, true);
         }
@@ -183,7 +183,7 @@ public class AccountService(
         bool restoreTransactions
     )
     {
-        var userData = await GetCurrentUserAsync(userGuid);
+        var userData = await GetCurrentUserAsync(userGuid, withTransactions: restoreTransactions);
         var account = GetAccountById(userData, accountGuid);
 
         account.Deleted = null;
@@ -193,7 +193,7 @@ public class AccountService(
         {
             await transactionService.RestoreTransactionsAsync(
                 userGuid,
-                account.Transactions.Where(t => t.Deleted != null).Select(t => t.ID),
+                account.Transactions.Where(t => t.IsDeleted()).Select(t => t.ID),
                 true
             );
         }
@@ -249,9 +249,9 @@ public class AccountService(
 
     private async Task PermanentlyDeleteAccountCoreAsync(Guid userGuid, Guid accountGuid)
     {
-        var userData = await GetCurrentUserAsync(userGuid);
+        var userData = await GetCurrentUserAsync(userGuid, withTransactions: true);
         var account = GetAccountById(userData, accountGuid);
-        if (account.Deleted == null)
+        if (!account.IsDeleted())
         {
             logger.LogError("{LogMessage}", logLocalizer["AccountPermanentDeleteNotDeletedLog"]);
             throw new BudgetBoardServiceException(
@@ -276,7 +276,7 @@ public class AccountService(
         await userDataContext.SaveChangesAsync();
     }
 
-    private async Task<ApplicationUser> GetCurrentUserAsync(Guid id)
+    private async Task<ApplicationUser> GetCurrentUserAsync(Guid id, bool withTransactions = false)
     {
         return await UserDataServiceHelper.GetCurrentUserAsync(
             userDataContext,
@@ -285,16 +285,20 @@ public class AccountService(
             responseLocalizer,
             id,
             users =>
-                users
-                    .Include(u => u.Accounts)
-                    .ThenInclude(a => a.Transactions)
+            {
+                var query = users
                     .Include(u => u.Accounts)
                     .ThenInclude(a => a.Balances)
                     .Include(u => u.Accounts)
                     .ThenInclude(a => a.Institution)
                     .Include(u => u.Institutions)
                     .Include(u => u.LunchFlowAccounts)
-                    .Include(u => u.SimpleFinAccounts)
+                    .Include(u => u.SimpleFinAccounts);
+
+                return withTransactions
+                    ? query.Include(u => u.Accounts).ThenInclude(a => a.Transactions)
+                    : query;
+            }
         );
     }
 

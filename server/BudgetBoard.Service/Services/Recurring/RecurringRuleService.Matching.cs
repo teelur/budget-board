@@ -51,7 +51,7 @@ public partial class RecurringRuleService
             (
                 transaction.RecurringRuleID.HasValue
                 && transaction.RecurringLinkSource != RecurringLinkSource.Flexible
-            ) || transaction.Deleted is not null
+            ) || transaction.IsDeleted()
         )
         {
             return;
@@ -139,11 +139,10 @@ public partial class RecurringRuleService
         IEnumerable<Guid> transactionIDs
     )
     {
-        var userData = await GetCurrentUserAsync(userGuid);
+        var ids = transactionIDs.Distinct().ToList();
+        var userData = await GetCurrentUserAsync(userGuid, transactionIds: ids);
         var rule = GetRecurringRuleById(userData, recurringRuleID);
-        var transactions = transactionIDs
-            .Distinct()
-            .Select(transactionID => GetTransactionById(userData, transactionID))
+        var transactions = ids.Select(transactionID => GetTransactionById(userData, transactionID))
             .ToList();
         if (transactions.Any(transaction => transaction.AccountID != rule.AccountID))
         {
@@ -172,16 +171,15 @@ public partial class RecurringRuleService
         IEnumerable<Guid> transactionIDs
     )
     {
-        var userData = await GetCurrentUserAsync(userGuid);
+        var ids = transactionIDs.Distinct().ToList();
+        var userData = await GetCurrentUserAsync(userGuid, transactionIds: ids);
         var rule =
             userData.RecurringRules.FirstOrDefault(r => r.ID == recurringRuleID)
             ?? throw new BudgetBoardServiceException(
                 responseLocalizer["RecurringRuleNotFoundError"]
             );
 
-        var transactions = transactionIDs
-            .Distinct()
-            .Select(transactionID => GetTransactionById(userData, transactionID))
+        var transactions = ids.Select(transactionID => GetTransactionById(userData, transactionID))
             .ToList();
 
         foreach (var transaction in transactions)
@@ -220,7 +218,7 @@ public partial class RecurringRuleService
 
     public async Task UnassignTransactionAsync(Guid userGuid, Guid transactionID)
     {
-        var userData = await GetCurrentUserAsync(userGuid);
+        var userData = await GetCurrentUserAsync(userGuid, transactionIds: [transactionID]);
         var transaction = GetTransactionById(userData, transactionID);
 
         if (
@@ -251,11 +249,9 @@ public partial class RecurringRuleService
             Math.Min(DateOnly.MaxValue.DayNumber, transaction.Date.DayNumber + 100)
         );
         await userDataContext
-            .Transactions.Where(other =>
-                other.AccountID == transaction.AccountID
-                && other.Deleted == null
-                && other.Date >= start
-                && other.Date <= end
+            .Transactions.NotDeleted()
+            .Where(other =>
+                other.AccountID == transaction.AccountID && other.Date >= start && other.Date <= end
             )
             .LoadAsync();
 

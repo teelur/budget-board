@@ -183,7 +183,7 @@ public partial class SimpleFinService
             }
 
             // Deleted accounts do not get updated during sync.
-            if (linkedAccount.Deleted.HasValue)
+            if (linkedAccount.IsDeleted())
             {
                 logger.LogInformation(
                     "{LogMessage}",
