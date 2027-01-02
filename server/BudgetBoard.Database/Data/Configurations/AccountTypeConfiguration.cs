@@ -10,6 +10,13 @@ internal sealed class AccountTypeConfiguration : IEntityTypeConfiguration<Accoun
     {
         builder.HasOne(e => e.User).WithMany(u => u.AccountTypes).HasForeignKey(e => e.UserID);
 
-        builder.ToTable("AccountType");
+        builder.ToTable(
+            "AccountType",
+            table =>
+                table.HasCheckConstraint(
+                    "CK_AccountType_Classification_Valid",
+                    $"\"Classification\" IN ('{AccountTypeClassification.Asset}', '{AccountTypeClassification.Liability}')"
+                )
+        );
     }
 }
