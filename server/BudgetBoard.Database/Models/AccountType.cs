@@ -14,7 +14,7 @@ public class AccountType
     /// <summary>
     /// One of the AccountTypeClassification values.
     /// </summary>
-    public string Classification { get; set; } = AccountTypeClassification.Asset;
+    public AccountTypeClassification Classification { get; set; } = AccountTypeClassification.Asset;
 
     public required Guid UserID { get; set; }
 

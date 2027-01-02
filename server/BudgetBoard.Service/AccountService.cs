@@ -54,10 +54,7 @@ public class AccountService(
         var userData = await GetCurrentUserAsync(userGuid);
         var accounts = userData.Accounts.ToList();
         var today = nowProvider.Today;
-        return accounts
-            .OrderBy(a => a.Index)
-            .Select(a => new AccountResponse(a, today))
-            .ToList();
+        return accounts.OrderBy(a => a.Index).Select(a => new AccountResponse(a, today)).ToList();
     }
 
     /// <inheritdoc />
@@ -88,16 +85,13 @@ public class AccountService(
         }
         if (request.Source.IsSpecified)
         {
-            if (
-                string.IsNullOrEmpty(request.Source.Value)
-                || !AccountSource.IsValid(request.Source.Value)
-            )
+            if (!EnumText<AccountSource>.TryParse(request.Source.Value, out var source))
             {
                 throw new BudgetBoardServiceException(
                     responseLocalizer["InvalidAccountSourceError"]
                 );
             }
-            account.Source = request.Source.Value!;
+            account.Source = source;
         }
 
         await userDataContext.SaveChangesAsync();

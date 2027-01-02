@@ -280,7 +280,8 @@ public class LunchFlowServiceTests
                 _.UpdateAccountAsync(
                     helper.demoUser.Id,
                     It.Is<IAccountUpdateRequest>(req =>
-                        req.ID == account.ID && req.Source.Value == AccountSource.Manual
+                        req.ID == account.ID
+                        && req.Source.Value == EnumText<AccountSource>.From(AccountSource.Manual)
                     )
                 ),
             Times.Once
@@ -378,7 +379,8 @@ public class LunchFlowServiceTests
                 _.UpdateAccountAsync(
                     helper.demoUser.Id,
                     It.Is<IAccountUpdateRequest>(req =>
-                        req.ID == account.ID && req.Source.Value == AccountSource.Manual
+                        req.ID == account.ID
+                        && req.Source.Value == EnumText<AccountSource>.From(AccountSource.Manual)
                     )
                 ),
             Times.Once

@@ -10,7 +10,8 @@ public class NotificationDestination
 
     public required string Name { get; set; }
 
-    public string Provider { get; set; } = NotificationDestinationProviders.Webhook;
+    public NotificationDestinationProvider Provider { get; set; } =
+        NotificationDestinationProvider.Webhook;
 
     /// <summary>
     /// JSON-serialized provider configuration, including any destination credentials.

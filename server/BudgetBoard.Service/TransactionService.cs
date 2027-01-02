@@ -47,15 +47,6 @@ public class TransactionService(
         bool deferSave = false
     )
     {
-        // Checked here, not in the shared method below, so that stored transactions with an
-        // unrecognized source can still be split.
-        if (request.Source is not null && !TransactionSource.IsValid(request.Source))
-        {
-            throw new BudgetBoardServiceException(
-                responseLocalizer["InvalidTransactionSourceError"]
-            );
-        }
-
         await using var notificationScope = deferSave
             ? null
             : await notificationActivityService.BeginAsync(userData.Id);
@@ -70,6 +61,17 @@ public class TransactionService(
         bool applyAutomaticAssociations = true
     )
     {
+        var source = TransactionSource.Manual;
+        if (
+            request.Source is not null
+            && !EnumText<TransactionSource>.TryParse(request.Source, out source)
+        )
+        {
+            throw new BudgetBoardServiceException(
+                responseLocalizer["InvalidTransactionSourceError"]
+            );
+        }
+
         var account = GetAccountByID(userData, request.AccountID);
 
         var newTransaction = new Transaction
@@ -82,7 +84,7 @@ public class TransactionService(
             Subcategory = request.Subcategory,
             MerchantName = request.MerchantName,
             Notes = request.Notes,
-            Source = request.Source ?? TransactionSource.Manual,
+            Source = source,
             AccountID = request.AccountID,
             Account = account,
         };
@@ -183,7 +185,7 @@ public class TransactionService(
                 MerchantName = sourceMerchantName,
                 Notes = request.Notes,
                 Tags = request.Tags,
-                Source = TransactionSource.Manual,
+                Source = EnumText<TransactionSource>.From(TransactionSource.Manual),
                 AccountID = sourceAccount.ID,
             },
             true,
@@ -200,7 +202,7 @@ public class TransactionService(
                 MerchantName = destinationMerchantName,
                 Notes = request.Notes,
                 Tags = request.Tags,
-                Source = TransactionSource.Manual,
+                Source = EnumText<TransactionSource>.From(TransactionSource.Manual),
                 AccountID = destinationAccount.ID,
             },
             true,
@@ -602,7 +604,7 @@ public class TransactionService(
                 Category = transactionSplitRequest.Category,
                 Subcategory = transactionSplitRequest.Subcategory,
                 MerchantName = transaction.MerchantName,
-                Source = transaction.Source,
+                Source = EnumText<TransactionSource>.From(transaction.Source),
                 AccountID = transaction.AccountID,
             },
             true,
@@ -915,7 +917,7 @@ public class TransactionService(
                 Date = transaction.Date ?? nowProvider.Today,
                 MerchantName = transaction.MerchantName,
                 Notes = transaction.Notes ?? string.Empty,
-                Source = TransactionSource.Manual,
+                Source = EnumText<TransactionSource>.From(TransactionSource.Manual),
                 AccountID = account.ID,
             };
 

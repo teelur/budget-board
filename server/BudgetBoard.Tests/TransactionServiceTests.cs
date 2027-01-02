@@ -48,7 +48,7 @@ public class TransactionServiceTests
             MerchantName = "TestMerchant",
             Notes = "Test notes",
             Tags = ["Work", "Important"],
-            Source = TransactionSource.Manual,
+            Source = EnumText<TransactionSource>.From(TransactionSource.Manual),
             AccountID = account.ID,
         };
 
@@ -62,7 +62,11 @@ public class TransactionServiceTests
         createdTransaction.Should().NotBeNull();
         createdTransaction
             .Should()
-            .BeEquivalentTo(transaction, options => options.ExcludingMissingMembers());
+            .BeEquivalentTo(
+                transaction,
+                options => options.ExcludingMissingMembers().Excluding(t => t.Source)
+            );
+        createdTransaction!.Source.Should().Be(TransactionSource.Manual);
         helper
             .UserDataContext.TransactionTags.Where(link =>
                 link.TransactionID == createdTransaction!.ID
@@ -375,8 +379,8 @@ public class TransactionServiceTests
 
         var transactionFaker = new TransactionFaker([account.ID]);
         var transactions = transactionFaker.Generate(5);
-        transactions[0].Source = TransactionSource.Manual.ToString();
-        transactions[1].Source = TransactionSource.Manual.ToString();
+        transactions[0].Source = TransactionSource.Manual;
+        transactions[1].Source = TransactionSource.Manual;
 
         account.Transactions = transactions;
 
@@ -3450,7 +3454,7 @@ public class TransactionServiceTests
                 Amount = 10,
                 Date = new DateOnly(2026, 1, 1),
                 MerchantName = "Merchant",
-                Source = "test",
+                Source = TransactionSource.Manual,
                 Category = category,
                 Deleted = deleted,
             };

@@ -21,7 +21,7 @@ public class AccountTypeBase : IAccountType
     {
         Value = string.Empty;
         Parent = string.Empty;
-        Classification = AccountTypeClassification.Asset;
+        Classification = EnumText<AccountTypeClassification>.From(AccountTypeClassification.Asset);
     }
 }
 
@@ -38,7 +38,7 @@ public class AccountTypeCreateRequest : IAccountTypeCreateRequest
     {
         Value = string.Empty;
         Parent = string.Empty;
-        Classification = AccountTypeClassification.Asset;
+        Classification = EnumText<AccountTypeClassification>.From(AccountTypeClassification.Asset);
     }
 }
 
@@ -78,7 +78,7 @@ public class AccountTypeResponse : IAccountTypeResponse
         ID = accountType.ID;
         Value = accountType.Value;
         Parent = accountType.Parent;
-        Classification = accountType.Classification;
+        Classification = EnumText<AccountTypeClassification>.From(accountType.Classification);
     }
 
     public AccountTypeResponse(IAccountType accountType)

@@ -215,7 +215,7 @@ public class TransactionResponse : ITransactionResponse
         Deleted = transaction.Deleted;
         Notes = transaction.Notes;
         AccountName = transaction.Account?.Name ?? string.Empty;
-        Source = transaction.Source;
+        Source = EnumText<TransactionSource>.From(transaction.Source);
         AccountID = transaction.AccountID;
         RecurringRuleID = transaction.RecurringRuleID;
         Tags =

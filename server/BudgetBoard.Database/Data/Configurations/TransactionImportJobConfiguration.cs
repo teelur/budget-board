@@ -10,7 +10,11 @@ internal sealed class TransactionImportJobConfiguration
     public void Configure(EntityTypeBuilder<TransactionImportJob> builder)
     {
         builder.Property(e => e.Payload).HasColumnType("jsonb");
-        builder.Property(e => e.Status).HasMaxLength(32).IsRequired();
+        builder
+            .Property(e => e.Status)
+            .HasConversion(new EnumTextConverter<TransactionImportJobStatus>())
+            .HasMaxLength(32)
+            .IsRequired();
         builder
             .Property(e => e.IdempotencyKey)
             .HasMaxLength(TransactionImportJob.MaxIdempotencyKeyLength);

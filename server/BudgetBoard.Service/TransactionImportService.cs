@@ -82,7 +82,7 @@ public class TransactionImportService(
         var job = new TransactionImportJob
         {
             UserID = userGuid,
-            Status = TransactionImportJobStatuses.Pending,
+            Status = TransactionImportJobStatus.Pending,
             Payload = JsonSerializer.Serialize(
                 new TransactionImportRequest
                 {
@@ -150,9 +150,9 @@ public class TransactionImportService(
         }
 
         job.CancellationRequestedAt ??= nowProvider.UtcNow;
-        if (job.Status == TransactionImportJobStatuses.Pending)
+        if (job.Status == TransactionImportJobStatus.Pending)
         {
-            job.Status = TransactionImportJobStatuses.Cancelled;
+            job.Status = TransactionImportJobStatus.Cancelled;
             job.CompletedAt = nowProvider.UtcNow;
             job.LastHeartbeatAt = null;
             job.LeaseExpiresAt = null;
@@ -170,7 +170,9 @@ public class TransactionImportService(
             return false;
         }
 
-        await using var notificationScope = await notificationActivityService.BeginAsync(job.UserID);
+        await using var notificationScope = await notificationActivityService.BeginAsync(
+            job.UserID
+        );
 
         try
         {
@@ -272,11 +274,7 @@ public class TransactionImportService(
             await notificationScope.CompleteAsync();
             if (errors.Count > 0)
             {
-                await NotifyImportFailureIfCompletedAsync(
-                    job.ID,
-                    job.UserID,
-                    notificationErrors
-                );
+                await NotifyImportFailureIfCompletedAsync(job.ID, job.UserID, notificationErrors);
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -296,7 +294,7 @@ public class TransactionImportService(
                 ExceptionDispatchInfo.Capture(exception).Throw();
             }
 
-            job.Status = TransactionImportJobStatuses.Failed;
+            job.Status = TransactionImportJobStatus.Failed;
             job.ErrorMessage = exception.Message;
             job.CompletedAt = nowProvider.UtcNow;
             job.LastHeartbeatAt = null;
@@ -327,10 +325,10 @@ public class TransactionImportService(
     {
         try
         {
-            var failedCount = await userDataContext.TransactionImportJobs
-                .AsNoTracking()
+            var failedCount = await userDataContext
+                .TransactionImportJobs.AsNoTracking()
                 .Where(job =>
-                    job.ID == jobId && job.Status == TransactionImportJobStatuses.CompletedWithErrors
+                    job.ID == jobId && job.Status == TransactionImportJobStatus.CompletedWithErrors
                 )
                 .Select(job => (int?)job.FailedCount)
                 .SingleOrDefaultAsync();
@@ -355,11 +353,7 @@ public class TransactionImportService(
         }
     }
 
-    private async Task NotifyImportFailureAsync(
-        Guid userId,
-        int failedCount,
-        string? errorDetails
-    )
+    private async Task NotifyImportFailureAsync(Guid userId, int failedCount, string? errorDetails)
     {
         try
         {
@@ -442,8 +436,8 @@ public class TransactionImportService(
         var completedAt = nowProvider.UtcNow;
         var completedStatus =
             errors.Count == 0
-                ? TransactionImportJobStatuses.Completed
-                : TransactionImportJobStatuses.CompletedWithErrors;
+                ? TransactionImportJobStatus.Completed
+                : TransactionImportJobStatus.CompletedWithErrors;
 
         if (!userDataContext.Database.IsRelational())
         {
@@ -459,13 +453,13 @@ public class TransactionImportService(
             }
 
             if (
-                nonRelationalJob.Status == TransactionImportJobStatuses.Running
+                nonRelationalJob.Status == TransactionImportJobStatus.Running
                 && nonRelationalJob.CancellationRequestedAt != null
             )
             {
                 await CancelJobAsync(jobId, cancellationToken);
             }
-            else if (nonRelationalJob.Status == TransactionImportJobStatuses.Running)
+            else if (nonRelationalJob.Status == TransactionImportJobStatus.Running)
             {
                 nonRelationalJob.Status = completedStatus;
                 nonRelationalJob.CompletedAt = completedAt;
@@ -480,7 +474,7 @@ public class TransactionImportService(
         var updatedCount = await userDataContext
             .TransactionImportJobs.Where(job =>
                 job.ID == jobId
-                && job.Status == TransactionImportJobStatuses.Running
+                && job.Status == TransactionImportJobStatus.Running
                 && job.CancellationRequestedAt == null
             )
             .ExecuteUpdateAsync(
@@ -505,10 +499,7 @@ public class TransactionImportService(
             throw new InvalidOperationException($"Transaction import job {jobId} was not found.");
         }
 
-        if (
-            job.Status == TransactionImportJobStatuses.Running
-            && job.CancellationRequestedAt != null
-        )
+        if (job.Status == TransactionImportJobStatus.Running && job.CancellationRequestedAt != null)
         {
             await CancelJobAsync(jobId, cancellationToken);
         }
@@ -541,7 +532,7 @@ public class TransactionImportService(
             return;
         }
 
-        job.Status = TransactionImportJobStatuses.Cancelled;
+        job.Status = TransactionImportJobStatus.Cancelled;
         job.CompletedAt ??= nowProvider.UtcNow;
         job.LastHeartbeatAt = null;
         job.LeaseExpiresAt = null;
@@ -552,7 +543,7 @@ public class TransactionImportService(
     {
         var now = nowProvider.UtcNow;
         var expiredJobs = userDataContext.TransactionImportJobs.Where(job =>
-            job.Status == TransactionImportJobStatuses.Running
+            job.Status == TransactionImportJobStatus.Running
             && job.LeaseExpiresAt != null
             && job.LeaseExpiresAt < now
         );
@@ -563,7 +554,7 @@ public class TransactionImportService(
                 .ExecuteUpdateAsync(
                     setters =>
                         setters
-                            .SetProperty(job => job.Status, TransactionImportJobStatuses.Cancelled)
+                            .SetProperty(job => job.Status, TransactionImportJobStatus.Cancelled)
                             .SetProperty(job => job.CompletedAt, now)
                             .SetProperty(job => job.LeaseExpiresAt, (DateTime?)null)
                             .SetProperty(job => job.LastHeartbeatAt, (DateTime?)null),
@@ -574,7 +565,7 @@ public class TransactionImportService(
                 .ExecuteUpdateAsync(
                     setters =>
                         setters
-                            .SetProperty(job => job.Status, TransactionImportJobStatuses.Pending)
+                            .SetProperty(job => job.Status, TransactionImportJobStatus.Pending)
                             .SetProperty(job => job.LeaseExpiresAt, (DateTime?)null)
                             .SetProperty(job => job.LastHeartbeatAt, (DateTime?)null),
                     cancellationToken
@@ -587,8 +578,8 @@ public class TransactionImportService(
             {
                 expiredJob.Status =
                     expiredJob.CancellationRequestedAt != null
-                        ? TransactionImportJobStatuses.Cancelled
-                        : TransactionImportJobStatuses.Pending;
+                        ? TransactionImportJobStatus.Cancelled
+                        : TransactionImportJobStatus.Pending;
                 expiredJob.CompletedAt =
                     expiredJob.CancellationRequestedAt != null ? now : expiredJob.CompletedAt;
                 expiredJob.LeaseExpiresAt = null;
@@ -624,7 +615,7 @@ public class TransactionImportService(
                     return null;
                 }
 
-                job.Status = TransactionImportJobStatuses.Running;
+                job.Status = TransactionImportJobStatus.Running;
                 job.AttemptCount++;
                 job.StartedAt ??= now;
                 job.LastHeartbeatAt = now;
@@ -637,7 +628,7 @@ public class TransactionImportService(
 
         var inMemoryJob = await userDataContext
             .TransactionImportJobs.Where(importJob =>
-                importJob.Status == TransactionImportJobStatuses.Pending
+                importJob.Status == TransactionImportJobStatus.Pending
             )
             .OrderBy(importJob => importJob.CreatedAt)
             .FirstOrDefaultAsync(cancellationToken);
@@ -647,7 +638,7 @@ public class TransactionImportService(
             return null;
         }
 
-        inMemoryJob.Status = TransactionImportJobStatuses.Running;
+        inMemoryJob.Status = TransactionImportJobStatus.Running;
         inMemoryJob.AttemptCount++;
         inMemoryJob.StartedAt ??= now;
         inMemoryJob.LastHeartbeatAt = now;
@@ -660,7 +651,7 @@ public class TransactionImportService(
         new()
         {
             ID = job.ID,
-            Status = job.Status,
+            Status = EnumText<TransactionImportJobStatus>.From(job.Status),
             TotalCount = job.TotalCount,
             ProcessedCount = job.ProcessedCount,
             SucceededCount = job.SucceededCount,
@@ -672,10 +663,10 @@ public class TransactionImportService(
             CancellationRequested = job.CancellationRequestedAt != null,
         };
 
-    private static bool IsTerminalStatus(string status) =>
+    private static bool IsTerminalStatus(TransactionImportJobStatus status) =>
         status
-            is TransactionImportJobStatuses.Completed
-                or TransactionImportJobStatuses.CompletedWithErrors
-                or TransactionImportJobStatuses.Failed
-                or TransactionImportJobStatuses.Cancelled;
+            is TransactionImportJobStatus.Completed
+                or TransactionImportJobStatus.CompletedWithErrors
+                or TransactionImportJobStatus.Failed
+                or TransactionImportJobStatus.Cancelled;
 }

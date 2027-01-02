@@ -197,7 +197,7 @@ public class AutomaticTransactionCategorizerServiceTests
                 {
                     Amount = 1,
                     Date = new DateOnly(2025, 1, 1),
-                    Source = "test",
+                    Source = TransactionSource.Manual,
                     AccountID = Guid.NewGuid(),
                     MerchantName = "Merchant",
                 }
@@ -373,7 +373,7 @@ public class AutomaticTransactionCategorizerServiceTests
             MerchantName = "abc def ghi",
             Category = "Original",
             Subcategory = "Existing",
-            Source = "test",
+            Source = TransactionSource.Manual,
             AccountID = Guid.NewGuid(),
         };
 
@@ -546,7 +546,7 @@ public class AutomaticTransactionCategorizerServiceTests
             Subcategory = subcategory,
             MerchantName = merchantName,
             Deleted = deleted,
-            Source = "test",
+            Source = TransactionSource.Manual,
             AccountID = account.ID,
             Account = account,
         };

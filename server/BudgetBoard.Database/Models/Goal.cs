@@ -28,7 +28,7 @@ public class Goal
     /// <summary>
     /// How a pay off goal orders its debts; null if the goal does not use a strategy.
     /// </summary>
-    public string? PayoffStrategy { get; set; } = null;
+    public GoalPayoffStrategy? PayoffStrategy { get; set; } = null;
 
     public ICollection<Account> Accounts { get; set; } = [];
 

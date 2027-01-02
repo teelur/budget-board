@@ -5,8 +5,8 @@ using BudgetBoard.Database.Models;
 using BudgetBoard.Service.Models;
 using BudgetBoard.Service.Resources;
 using BudgetBoard.WebAPI.Models;
-using BudgetBoard.WebAPI.Services;
 using BudgetBoard.WebAPI.Resources;
+using BudgetBoard.WebAPI.Services;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -37,20 +37,33 @@ public class NotificationDestinationServiceTests
         var stored = await helper.UserDataContext.NotificationDestinations.SingleAsync();
 
         var storedConfiguration = JsonDocument.Parse(stored.Configuration);
-        storedConfiguration.RootElement.GetProperty("Url").GetString()
-            .Should().Be("https://example.test/secret");
-        storedConfiguration.RootElement.GetProperty("Headers")
-            .GetProperty("Authorization").GetString().Should().Be("Bearer secret");
+        storedConfiguration
+            .RootElement.GetProperty("Url")
+            .GetString()
+            .Should()
+            .Be("https://example.test/secret");
+        storedConfiguration
+            .RootElement.GetProperty("Headers")
+            .GetProperty("Authorization")
+            .GetString()
+            .Should()
+            .Be("Bearer secret");
         JsonSerializer.Serialize(created).Should().NotContain("secret");
         var details = await service.ReadAsync(userId, created.Id, CancellationToken.None);
         JsonSerializer.Serialize(details).Should().NotContain("secret");
-        details!.Headers!.Values.Should().OnlyContain(value =>
-            value == NotificationSecretMask.Masked
-        );
+        details!
+            .Headers!.Values.Should()
+            .OnlyContain(value => value == NotificationSecretMask.Masked);
         (await service.ReadAsync(otherUserId, CancellationToken.None)).Should().BeEmpty();
-        (await service.ReadAsync(otherUserId, created.Id, CancellationToken.None)).Should().BeNull();
-        (await service.UpdateAsync(otherUserId, created.Id, request, CancellationToken.None)).Should().BeNull();
-        (await service.DeleteAsync(otherUserId, created.Id, CancellationToken.None)).Should().BeFalse();
+        (await service.ReadAsync(otherUserId, created.Id, CancellationToken.None))
+            .Should()
+            .BeNull();
+        (await service.UpdateAsync(otherUserId, created.Id, request, CancellationToken.None))
+            .Should()
+            .BeNull();
+        (await service.DeleteAsync(otherUserId, created.Id, CancellationToken.None))
+            .Should()
+            .BeFalse();
     }
 
     [Fact]
@@ -80,7 +93,8 @@ public class NotificationDestinationServiceTests
         updated!.Name.Should().Be("Updated");
         updated.EventTypes.Should().BeEmpty();
         (await helper.UserDataContext.NotificationDestinations.SingleAsync())
-            .Configuration.Should().Contain("https://example.test/secret");
+            .Configuration.Should()
+            .Contain("https://example.test/secret");
     }
 
     [Fact]
@@ -158,7 +172,9 @@ public class NotificationDestinationServiceTests
         var request = new NotificationDestinationRequest
         {
             Name = "Discord",
-            Provider = NotificationDestinationProviders.Discord,
+            Provider = EnumText<NotificationDestinationProvider>.From(
+                NotificationDestinationProvider.Discord
+            ),
             DiscordWebhookUrl = webhookUrl,
             EventTypes = [NotificationEventTypes.SyncFailed],
         };
@@ -167,12 +183,18 @@ public class NotificationDestinationServiceTests
         await service.UpdateAsync(
             userId,
             created.Id,
-            request with { DiscordWebhookUrl = NotificationSecretMask.Masked },
+            request with
+            {
+                DiscordWebhookUrl = NotificationSecretMask.Masked,
+            },
             CancellationToken.None
         );
 
         (await ReadStoredConfigurationAsync(helper))
-            .GetProperty("WebhookUrl").GetString().Should().Be(webhookUrl);
+            .GetProperty("WebhookUrl")
+            .GetString()
+            .Should()
+            .Be(webhookUrl);
     }
 
     [Fact]
@@ -184,7 +206,9 @@ public class NotificationDestinationServiceTests
         var request = new NotificationDestinationRequest
         {
             Name = "ntfy",
-            Provider = NotificationDestinationProviders.Ntfy,
+            Provider = EnumText<NotificationDestinationProvider>.From(
+                NotificationDestinationProvider.Ntfy
+            ),
             NtfyTopic = "budget-board",
             NtfyAccessToken = "secret",
             EventTypes = [NotificationEventTypes.SyncFailed],
@@ -194,14 +218,20 @@ public class NotificationDestinationServiceTests
         await service.UpdateAsync(
             userId,
             created.Id,
-            request with { NtfyAccessToken = string.Empty },
+            request with
+            {
+                NtfyAccessToken = string.Empty,
+            },
             CancellationToken.None
         );
 
         (await ReadStoredConfigurationAsync(helper))
-            .GetProperty("AccessToken").ValueKind.Should().Be(JsonValueKind.Null);
+            .GetProperty("AccessToken")
+            .ValueKind.Should()
+            .Be(JsonValueKind.Null);
         (await service.ReadAsync(userId, created.Id, CancellationToken.None))!
-            .NtfyAccessToken.Should().BeNull();
+            .NtfyAccessToken.Should()
+            .BeNull();
     }
 
     [Fact]
@@ -215,7 +245,9 @@ public class NotificationDestinationServiceTests
             new NotificationDestinationRequest
             {
                 Name = "ntfy",
-                Provider = NotificationDestinationProviders.Ntfy,
+                Provider = EnumText<NotificationDestinationProvider>.From(
+                    NotificationDestinationProvider.Ntfy
+                ),
                 NtfyServerUrl = "https://ntfy.example/",
                 NtfyTopic = "budget-board",
                 NtfyAccessToken = "secret",
@@ -224,7 +256,11 @@ public class NotificationDestinationServiceTests
             CancellationToken.None
         );
 
-        created.Provider.Should().Be(NotificationDestinationProviders.Ntfy);
+        created
+            .Provider.Should()
+            .Be(
+                EnumText<NotificationDestinationProvider>.From(NotificationDestinationProvider.Ntfy)
+            );
         var details = await service.ReadAsync(userId, created.Id, CancellationToken.None);
         details!.NtfyServerUrl.Should().Be("https://ntfy.example");
         details.NtfyTopic.Should().Be("budget-board");
@@ -237,23 +273,27 @@ public class NotificationDestinationServiceTests
                 new NotificationDestinationRequest
                 {
                     Name = "ntfy",
-                    Provider = NotificationDestinationProviders.Discord,
-                    DiscordWebhookUrl =
-                        "https://discord.com/api/webhooks/123456789012345678/token",
+                    Provider = EnumText<NotificationDestinationProvider>.From(
+                        NotificationDestinationProvider.Discord
+                    ),
+                    DiscordWebhookUrl = "https://discord.com/api/webhooks/123456789012345678/token",
                     EventTypes = [],
                 },
                 CancellationToken.None
             );
         await update.Should().ThrowAsync<ArgumentException>();
         (await helper.UserDataContext.NotificationDestinations.SingleAsync())
-            .Provider.Should().Be(NotificationDestinationProviders.Ntfy);
+            .Provider.Should()
+            .Be(NotificationDestinationProvider.Ntfy);
         await service.UpdateAsync(
             userId,
             created.Id,
             new NotificationDestinationRequest
             {
                 Name = "ntfy",
-                Provider = NotificationDestinationProviders.Ntfy,
+                Provider = EnumText<NotificationDestinationProvider>.From(
+                    NotificationDestinationProvider.Ntfy
+                ),
                 NtfyServerUrl = "https://ntfy.example",
                 NtfyTopic = "budget-board",
                 NtfyAccessToken = NotificationSecretMask.Masked,
@@ -262,7 +302,8 @@ public class NotificationDestinationServiceTests
             CancellationToken.None
         );
         (await helper.UserDataContext.NotificationDestinations.SingleAsync())
-            .Configuration.Should().Contain("\"secret\"");
+            .Configuration.Should()
+            .Contain("\"secret\"");
     }
 
     [Fact]
@@ -271,7 +312,8 @@ public class NotificationDestinationServiceTests
         var helper = new TestHelper();
         var handler = new NotificationResponseHandler();
         var factory = new Mock<IHttpClientFactory>();
-        factory.Setup(clientFactory => clientFactory.CreateClient(NotificationNtfySender.ClientName))
+        factory
+            .Setup(clientFactory => clientFactory.CreateClient(NotificationNtfySender.ClientName))
             .Returns(new HttpClient(handler));
         var service = CreateService(helper.UserDataContext, factory.Object);
         var userId = helper.demoUser.Id;
@@ -280,14 +322,17 @@ public class NotificationDestinationServiceTests
             new NotificationDestinationRequest
             {
                 Name = "ntfy",
-                Provider = NotificationDestinationProviders.Ntfy,
+                Provider = EnumText<NotificationDestinationProvider>.From(
+                    NotificationDestinationProvider.Ntfy
+                ),
                 NtfyTopic = "budget-board",
                 EventTypes = [],
             },
             CancellationToken.None
         );
         (await service.SetEnabledAsync(userId, destination.Id, false, CancellationToken.None))!
-            .Enabled.Should().BeFalse();
+            .Enabled.Should()
+            .BeFalse();
 
         var sent = await service.TestAsync(userId, destination.Id, CancellationToken.None);
 
@@ -322,7 +367,8 @@ public class NotificationDestinationServiceTests
 
         disabled!.Enabled.Should().BeFalse();
         (await helper.UserDataContext.NotificationDestinations.SingleAsync())
-            .Enabled.Should().BeFalse();
+            .Enabled.Should()
+            .BeFalse();
         (
             await service.SetEnabledAsync(
                 Guid.NewGuid(),
@@ -330,7 +376,9 @@ public class NotificationDestinationServiceTests
                 true,
                 CancellationToken.None
             )
-        ).Should().BeNull();
+        )
+            .Should()
+            .BeNull();
     }
 
     [Fact]
@@ -382,10 +430,7 @@ public class NotificationDestinationServiceTests
             {
                 Name = "Example",
                 Url = "https://example.test/secret",
-                Headers = new Dictionary<string, string>
-                {
-                    ["Authorization"] = "Bearer secret",
-                },
+                Headers = new Dictionary<string, string> { ["Authorization"] = "Bearer secret" },
                 ContentType = "text/plain",
                 BodyTemplate = "{{message}}",
                 EventTypes = [NotificationEventTypes.SyncFailed],
@@ -398,11 +443,17 @@ public class NotificationDestinationServiceTests
 
         details.Should().NotBeNull();
         details!.Url.Should().Be(NotificationSecretMask.Masked);
-        details.Headers.Should().ContainKey("Authorization").WhoseValue.Should().Be(NotificationSecretMask.Masked);
+        details
+            .Headers.Should()
+            .ContainKey("Authorization")
+            .WhoseValue.Should()
+            .Be(NotificationSecretMask.Masked);
         details.ContentType.Should().Be("text/plain");
         details.BodyTemplate.Should().Be("{{message}}");
         JsonSerializer.Serialize(summaries).Should().NotContain("secret");
-        (await service.ReadAsync(Guid.NewGuid(), created.Id, CancellationToken.None)).Should().BeNull();
+        (await service.ReadAsync(Guid.NewGuid(), created.Id, CancellationToken.None))
+            .Should()
+            .BeNull();
     }
 
     [Theory]
@@ -416,7 +467,12 @@ public class NotificationDestinationServiceTests
     {
         var helper = new TestHelper();
         var service = CreateService(helper);
-        var request = new NotificationDestinationRequest { Name = "Example", Url = url, EventTypes = [] };
+        var request = new NotificationDestinationRequest
+        {
+            Name = "Example",
+            Url = url,
+            EventTypes = [],
+        };
 
         var action = () => service.CreateAsync(helper.demoUser.Id, request, CancellationToken.None);
 
@@ -488,7 +544,10 @@ public class NotificationDestinationServiceTests
             }.ConnectionString;
             var lockInterceptor = new DestinationLimitLockInterceptor();
             var options = new DbContextOptionsBuilder<UserDataContext>()
-                .UseNpgsql(scopedConnectionString, npgsqlOptions => npgsqlOptions.EnableRetryOnFailure())
+                .UseNpgsql(
+                    scopedConnectionString,
+                    npgsqlOptions => npgsqlOptions.EnableRetryOnFailure()
+                )
                 .AddInterceptors(lockInterceptor)
                 .Options;
             var userId = Guid.NewGuid();
@@ -496,35 +555,34 @@ public class NotificationDestinationServiceTests
             await using (var setup = new UserDataContext(options))
             {
                 await setup.Database.ExecuteSqlRawAsync(setup.Database.GenerateCreateScript());
-                setup.Users.Add(new ApplicationUser { Id = userId, UserName = "notification-test" });
+                setup.Users.Add(
+                    new ApplicationUser { Id = userId, UserName = "notification-test" }
+                );
                 setup.NotificationDestinations.AddRange(
-                    Enumerable.Range(0, 9).Select(index => new NotificationDestination
-                    {
-                        UserID = userId,
-                        Name = $"destination-{index}",
-                        Configuration = """{"Url":"https://example.test/","Headers":{},"ContentType":"application/json","BodyTemplate":"{{message}}"}""",
-                        EventTypes = "[]",
-                    })
+                    Enumerable
+                        .Range(0, 9)
+                        .Select(index => new NotificationDestination
+                        {
+                            UserID = userId,
+                            Name = $"destination-{index}",
+                            Configuration =
+                                """{"Url":"https://example.test/","Headers":{},"ContentType":"application/json","BodyTemplate":"{{message}}"}""",
+                            EventTypes = "[]",
+                        })
                 );
                 await setup.SaveChangesAsync();
             }
 
             await using var firstContext = new UserDataContext(options);
             await using var secondContext = new UserDataContext(options);
-            var firstCreate = CreateService(firstContext).CreateAsync(
-                userId,
-                CreateRequest("first"),
-                CancellationToken.None
-            );
+            var firstCreate = CreateService(firstContext)
+                .CreateAsync(userId, CreateRequest("first"), CancellationToken.None);
             Task<NotificationDestinationResponse>? secondCreate = null;
             try
             {
                 await lockInterceptor.FirstLockAcquired.WaitAsync(TimeSpan.FromSeconds(10));
-                secondCreate = CreateService(secondContext).CreateAsync(
-                    userId,
-                    CreateRequest("second"),
-                    CancellationToken.None
-                );
+                secondCreate = CreateService(secondContext)
+                    .CreateAsync(userId, CreateRequest("second"), CancellationToken.None);
                 await lockInterceptor.SecondLockAttempted.WaitAsync(TimeSpan.FromSeconds(10));
                 secondCreate.IsCompleted.Should().BeFalse();
             }
@@ -675,12 +733,7 @@ public class NotificationDestinationServiceTests
                 _firstLockAcquired.TrySetResult();
                 await _releaseFirst.Task.WaitAsync(cancellationToken);
             }
-            return await base.NonQueryExecutedAsync(
-                command,
-                eventData,
-                result,
-                cancellationToken
-            );
+            return await base.NonQueryExecutedAsync(command, eventData, result, cancellationToken);
         }
     }
 }

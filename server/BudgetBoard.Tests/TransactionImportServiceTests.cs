@@ -51,7 +51,7 @@ public class TransactionImportServiceTests
 
         var job = await helper.UserDataContext.TransactionImportJobs.FindAsync(response.ID);
         job.Should().NotBeNull();
-        job!.Status.Should().Be(TransactionImportJobStatuses.Pending);
+        job!.Status.Should().Be(TransactionImportJobStatus.Pending);
         job.TotalCount.Should().Be(2);
         job.Payload.Should().NotBeNullOrWhiteSpace();
 
@@ -93,11 +93,13 @@ public class TransactionImportServiceTests
         var response = await service.RequestCancellationAsync(helper.demoUser.Id, job.ID);
 
         response.Should().NotBeNull();
-        response!.Status.Should().Be(TransactionImportJobStatuses.Cancelled);
+        response!
+            .Status.Should()
+            .Be(EnumText<TransactionImportJobStatus>.From(TransactionImportJobStatus.Cancelled));
         response.CancellationRequested.Should().BeTrue();
         response.CompletedAt.Should().Be(now);
         var cancelledJob = await helper.UserDataContext.TransactionImportJobs.FindAsync(job.ID);
-        cancelledJob!.Status.Should().Be(TransactionImportJobStatuses.Cancelled);
+        cancelledJob!.Status.Should().Be(TransactionImportJobStatus.Cancelled);
     }
 
     [Fact]
@@ -110,7 +112,7 @@ public class TransactionImportServiceTests
         var response = await service.RequestCancellationAsync(Guid.NewGuid(), job.ID);
 
         response.Should().BeNull();
-        job.Status.Should().Be(TransactionImportJobStatuses.Pending);
+        job.Status.Should().Be(TransactionImportJobStatus.Pending);
     }
 
     [Fact]
@@ -144,7 +146,7 @@ public class TransactionImportServiceTests
         var competingJob = new TransactionImportJob
         {
             UserID = Guid.NewGuid(),
-            Status = TransactionImportJobStatuses.Pending,
+            Status = TransactionImportJobStatus.Pending,
             Payload = JsonSerializer.Serialize(new TransactionImportRequest()),
             IdempotencyKey = idempotencyKey,
             CreatedAt = DateTime.UtcNow,
@@ -244,7 +246,7 @@ public class TransactionImportServiceTests
 
         var completedJob = await helper.UserDataContext.TransactionImportJobs.FindAsync(job.ID);
         completedJob.Should().NotBeNull();
-        completedJob!.Status.Should().Be(TransactionImportJobStatuses.Completed);
+        completedJob!.Status.Should().Be(TransactionImportJobStatus.Completed);
         completedJob.ProcessedCount.Should().Be(101);
         completedJob.SucceededCount.Should().Be(101);
         completedJob.FailedCount.Should().Be(0);
@@ -261,7 +263,12 @@ public class TransactionImportServiceTests
         var nowProvider = CreateNowProvider(now);
         var importServiceMock = new Mock<ITransactionService>();
         var notifications = new Mock<INotificationDispatcher>();
-        var service = CreateService(helper, nowProvider.Object, importServiceMock.Object, notifications.Object);
+        var service = CreateService(
+            helper,
+            nowProvider.Object,
+            importServiceMock.Object,
+            notifications.Object
+        );
         var job = AddJob(helper, CreateTransactions(101));
         importServiceMock
             .Setup(transactionService =>
@@ -285,7 +292,7 @@ public class TransactionImportServiceTests
         result.Should().BeTrue();
         var cancelledJob = await helper.UserDataContext.TransactionImportJobs.FindAsync(job.ID);
         cancelledJob.Should().NotBeNull();
-        cancelledJob!.Status.Should().Be(TransactionImportJobStatuses.Cancelled);
+        cancelledJob!.Status.Should().Be(TransactionImportJobStatus.Cancelled);
         cancelledJob.ProcessedCount.Should().Be(100);
         cancelledJob.CompletedAt.Should().Be(now);
         cancelledJob.LeaseExpiresAt.Should().BeNull();
@@ -326,7 +333,12 @@ public class TransactionImportServiceTests
                 }
             );
         var notifications = new Mock<INotificationDispatcher>();
-        var service = CreateService(helper, nowProvider.Object, importServiceMock.Object, notifications.Object);
+        var service = CreateService(
+            helper,
+            nowProvider.Object,
+            importServiceMock.Object,
+            notifications.Object
+        );
         var job = AddJob(
             helper,
             [
@@ -340,14 +352,21 @@ public class TransactionImportServiceTests
         result.Should().BeTrue();
         var completedJob = await helper.UserDataContext.TransactionImportJobs.FindAsync(job.ID);
         completedJob.Should().NotBeNull();
-        completedJob!.Status.Should().Be(TransactionImportJobStatuses.CompletedWithErrors);
+        completedJob!.Status.Should().Be(TransactionImportJobStatus.CompletedWithErrors);
         completedJob.ProcessedCount.Should().Be(2);
         completedJob.SucceededCount.Should().Be(1);
         completedJob.FailedCount.Should().Be(1);
         completedJob.ErrorMessage.Should().Contain("Row 2");
-        notifications.Verify(n => n.DispatchAsync(It.Is<NotificationEvent>(e =>
-            e.UserId == helper.demoUser.Id && e.Type == NotificationEventTypes.ImportFailed
-        )), Times.Once);
+        notifications.Verify(
+            n =>
+                n.DispatchAsync(
+                    It.Is<NotificationEvent>(e =>
+                        e.UserId == helper.demoUser.Id
+                        && e.Type == NotificationEventTypes.ImportFailed
+                    )
+                ),
+            Times.Once
+        );
     }
 
     [Fact]
@@ -371,7 +390,7 @@ public class TransactionImportServiceTests
         result.Should().BeTrue();
         var completedJob = await helper.UserDataContext.TransactionImportJobs.FindAsync(job.ID);
         completedJob.Should().NotBeNull();
-        completedJob!.Status.Should().Be(TransactionImportJobStatuses.CompletedWithErrors);
+        completedJob!.Status.Should().Be(TransactionImportJobStatus.CompletedWithErrors);
         completedJob.ProcessedCount.Should().Be(11);
         completedJob.SucceededCount.Should().Be(0);
         completedJob.FailedCount.Should().Be(11);
@@ -387,9 +406,14 @@ public class TransactionImportServiceTests
         var now = new DateTime(2026, 8, 16, 12, 0, 0, DateTimeKind.Utc);
         var nowProvider = CreateNowProvider(now);
         var notifications = new Mock<INotificationDispatcher>();
-        notifications.Setup(n => n.DispatchAsync(It.IsAny<NotificationEvent>()))
+        notifications
+            .Setup(n => n.DispatchAsync(It.IsAny<NotificationEvent>()))
             .ThrowsAsync(new InvalidOperationException("delivery failed"));
-        var service = CreateService(helper, nowProvider.Object, notificationDispatcher: notifications.Object);
+        var service = CreateService(
+            helper,
+            nowProvider.Object,
+            notificationDispatcher: notifications.Object
+        );
         var job = AddJob(helper, [], "null");
 
         var result = await service.ProcessNextAsync(CancellationToken.None);
@@ -397,14 +421,21 @@ public class TransactionImportServiceTests
         result.Should().BeTrue();
         var failedJob = await helper.UserDataContext.TransactionImportJobs.FindAsync(job.ID);
         failedJob.Should().NotBeNull();
-        failedJob!.Status.Should().Be(TransactionImportJobStatuses.Failed);
+        failedJob!.Status.Should().Be(TransactionImportJobStatus.Failed);
         failedJob.ErrorMessage.Should().Be("The import payload could not be read.");
         failedJob.CompletedAt.Should().Be(now);
         failedJob.LeaseExpiresAt.Should().BeNull();
         failedJob.LastHeartbeatAt.Should().BeNull();
-        notifications.Verify(n => n.DispatchAsync(It.Is<NotificationEvent>(e =>
-            e.UserId == helper.demoUser.Id && e.Type == NotificationEventTypes.ImportFailed
-        )), Times.Once);
+        notifications.Verify(
+            n =>
+                n.DispatchAsync(
+                    It.Is<NotificationEvent>(e =>
+                        e.UserId == helper.demoUser.Id
+                        && e.Type == NotificationEventTypes.ImportFailed
+                    )
+                ),
+            Times.Once
+        );
     }
 
     [Fact]
@@ -432,15 +463,12 @@ public class TransactionImportServiceTests
             transactionService: importService.Object,
             notificationDispatcher: notifications.Object
         );
-        var job = AddJob(
-            helper,
-            [new TransactionImport { Account = "Checking", Amount = 1 }]
-        );
+        var job = AddJob(helper, [new TransactionImport { Account = "Checking", Amount = 1 }]);
 
         await service.ProcessNextAsync(CancellationToken.None);
 
         var failedJob = await helper.UserDataContext.TransactionImportJobs.FindAsync(job.ID);
-        failedJob!.Status.Should().Be(TransactionImportJobStatuses.CompletedWithErrors);
+        failedJob!.Status.Should().Be(TransactionImportJobStatus.CompletedWithErrors);
         failedJob.ErrorMessage.Should().Be("Row 1: Invalid imported row");
         notification.Should().NotBeNull();
         notification!.Message.Should().Be("NotificationImportFailureWithErrorCount [1]");
@@ -490,7 +518,7 @@ public class TransactionImportServiceTests
         var expiredJob = new TransactionImportJob
         {
             UserID = helper.demoUser.Id,
-            Status = TransactionImportJobStatuses.Running,
+            Status = TransactionImportJobStatus.Running,
             Payload = JsonSerializer.Serialize(new TransactionImportRequest()),
             TotalCount = 0,
             CreatedAt = now.AddMinutes(-20),
@@ -506,7 +534,7 @@ public class TransactionImportServiceTests
         var completedJob = await helper.UserDataContext.TransactionImportJobs.FindAsync(
             expiredJob.ID
         );
-        completedJob!.Status.Should().Be(TransactionImportJobStatuses.Completed);
+        completedJob!.Status.Should().Be(TransactionImportJobStatus.Completed);
         completedJob.AttemptCount.Should().Be(1);
     }
 
@@ -518,7 +546,7 @@ public class TransactionImportServiceTests
         var job = new TransactionImportJob
         {
             UserID = helper.demoUser.Id,
-            Status = TransactionImportJobStatuses.Running,
+            Status = TransactionImportJobStatus.Running,
             Payload = JsonSerializer.Serialize(new TransactionImportRequest()),
             TotalCount = 0,
             CreatedAt = now.AddMinutes(-20),
@@ -534,7 +562,7 @@ public class TransactionImportServiceTests
 
         result.Should().BeFalse();
         var cancelledJob = await helper.UserDataContext.TransactionImportJobs.FindAsync(job.ID);
-        cancelledJob!.Status.Should().Be(TransactionImportJobStatuses.Cancelled);
+        cancelledJob!.Status.Should().Be(TransactionImportJobStatus.Cancelled);
         cancelledJob.CompletedAt.Should().Be(now);
         cancelledJob.LeaseExpiresAt.Should().BeNull();
     }
@@ -641,7 +669,7 @@ public class TransactionImportServiceTests
         var job = new TransactionImportJob
         {
             UserID = user.Id,
-            Status = TransactionImportJobStatuses.Pending,
+            Status = TransactionImportJobStatus.Pending,
             Payload = JsonSerializer.Serialize(new TransactionImportRequest()),
             CreatedAt = now,
         };
@@ -652,7 +680,7 @@ public class TransactionImportServiceTests
 
         result.Should().BeTrue();
         var completedJob = await context.TransactionImportJobs.FindAsync(job.ID);
-        completedJob!.Status.Should().Be(TransactionImportJobStatuses.Completed);
+        completedJob!.Status.Should().Be(TransactionImportJobStatus.Completed);
         completedJob.AttemptCount.Should().Be(1);
     }
 
@@ -714,7 +742,7 @@ public class TransactionImportServiceTests
         var job = new TransactionImportJob
         {
             UserID = helper.demoUser.Id,
-            Status = TransactionImportJobStatuses.Pending,
+            Status = TransactionImportJobStatus.Pending,
             Payload =
                 payload
                 ?? JsonSerializer.Serialize(

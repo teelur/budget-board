@@ -27,7 +27,7 @@ public class StringSanitizationInterceptorTests
             Category = "Gro\0ceries",
             Subcategory = "Food\0Store",
             MerchantName = "Mer\0chant\0Name",
-            Source = "Man\0ual",
+            Source = TransactionSource.Manual,
             AccountID = account.ID,
         };
 
@@ -45,7 +45,6 @@ public class StringSanitizationInterceptorTests
         savedTransaction.Category.Should().Be("Groceries");
         savedTransaction.Subcategory.Should().Be("FoodStore");
         savedTransaction.MerchantName.Should().Be("MerchantName");
-        savedTransaction.Source.Should().Be("Manual");
     }
 
     [Fact]
@@ -58,7 +57,7 @@ public class StringSanitizationInterceptorTests
         {
             Name = "Test\0Account",
             Type = "Check\0ing",
-            Source = "Man\0ual",
+            Source = AccountSource.Manual,
             InstitutionID = Guid.NewGuid(),
             UserID = helper.demoUser.Id,
         };
@@ -75,7 +74,6 @@ public class StringSanitizationInterceptorTests
         savedAccount.Should().NotBeNull();
         savedAccount!.Name.Should().Be("TestAccount");
         savedAccount.Type.Should().Be("Checking");
-        savedAccount.Source.Should().Be("Manual");
     }
 
     [Fact]
@@ -120,7 +118,7 @@ public class StringSanitizationInterceptorTests
             Amount = 100.00M,
             Date = DateOnly.FromDateTime(DateTime.Today),
             MerchantName = "Mer\0\0\0chant",
-            Source = "Manual",
+            Source = TransactionSource.Manual,
             AccountID = account.ID,
         };
 
@@ -157,7 +155,7 @@ public class StringSanitizationInterceptorTests
             Category = null,
             Subcategory = null,
             MerchantName = null,
-            Source = "Manual",
+            Source = TransactionSource.Manual,
             AccountID = account.ID,
         };
 
@@ -194,7 +192,7 @@ public class StringSanitizationInterceptorTests
             Amount = 100.00M,
             Date = DateOnly.FromDateTime(DateTime.Today),
             MerchantName = "Clean Merchant",
-            Source = "Manual",
+            Source = TransactionSource.Manual,
             AccountID = account.ID,
         };
 
@@ -233,7 +231,7 @@ public class StringSanitizationInterceptorTests
             Amount = 100.00M,
             Date = DateOnly.FromDateTime(DateTime.Today),
             MerchantName = string.Empty,
-            Source = "Manual",
+            Source = TransactionSource.Manual,
             AccountID = account.ID,
         };
 

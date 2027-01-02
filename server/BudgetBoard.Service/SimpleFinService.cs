@@ -447,7 +447,8 @@ public class SimpleFinService(
 
             using var request = new HttpRequestMessage(HttpMethod.Get, requestUrl);
             var redirectCount = 0;
-            var syncAttemptId = Activity.Current?.TraceId.ToString()
+            var syncAttemptId =
+                Activity.Current?.TraceId.ToString()
                 ?? logLocalizer["SyncAttemptIdNotAvailableLog"].Value;
             if (operation != null)
             {
@@ -787,7 +788,7 @@ public class SimpleFinService(
                         : DateTime.UnixEpoch.AddSeconds(transactionData.Posted)
                 ),
                 MerchantName = transactionData.Description,
-                Source = TransactionSource.SimpleFIN,
+                Source = EnumText<TransactionSource>.From(TransactionSource.SimpleFIN),
                 AccountID = userAccount.ID,
             };
 
@@ -848,7 +849,7 @@ public class SimpleFinService(
                     new AccountUpdateRequest
                     {
                         ID = linkedAccount.ID,
-                        Source = AccountSource.Manual,
+                        Source = EnumText<AccountSource>.From(AccountSource.Manual),
                     }
                 );
             }

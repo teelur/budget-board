@@ -21,8 +21,10 @@ public sealed class NotificationDispatcher(
 {
     private const int MaxConcurrentSends = 4;
     private const int BatchTimeoutSeconds = 3;
-    private readonly IReadOnlyDictionary<string, INotificationDestinationProvider> providerMap =
-        providers.ToDictionary(provider => provider.Provider, StringComparer.Ordinal);
+    private readonly IReadOnlyDictionary<
+        NotificationDestinationProvider,
+        INotificationDestinationProvider
+    > providerMap = providers.ToDictionary(provider => provider.Provider);
 
     public async Task<bool> HasEnabledDeliveryAsync(Guid userId, string eventType) =>
         (await GetEnabledEventTypesAsync(userId, [eventType])).Contains(eventType);
@@ -38,14 +40,17 @@ public sealed class NotificationDispatcher(
             return new HashSet<string>(StringComparer.Ordinal);
         }
 
-        var destinations = await context.NotificationDestinations.AsNoTracking()
+        var destinations = await context
+            .NotificationDestinations.AsNoTracking()
             .Where(destination => destination.UserID == userId && destination.Enabled)
             .ToListAsync();
-        var enabledEventTypes = (await InboxNotificationEligibility.GetEnabledEventTypesAsync(
-            context,
-            userId,
-            requestedEventTypes
-        )).ToHashSet(StringComparer.Ordinal);
+        var enabledEventTypes = (
+            await InboxNotificationEligibility.GetEnabledEventTypesAsync(
+                context,
+                userId,
+                requestedEventTypes
+            )
+        ).ToHashSet(StringComparer.Ordinal);
         foreach (var destination in destinations)
         {
             foreach (var subscribedEventType in GetSubscribedEventTypes(destination))
@@ -93,33 +98,35 @@ public sealed class NotificationDispatcher(
                 using var timeout = new CancellationTokenSource(
                     TimeSpan.FromSeconds(BatchTimeoutSeconds)
                 );
-                await Task.WhenAll(batch.Select(async destination =>
-                {
-                    var startedAt = Stopwatch.GetTimestamp();
-                    try
+                await Task.WhenAll(
+                    batch.Select(async destination =>
                     {
-                        if (
-                            !await GetProvider(destination.Provider)
-                                .SendAsync(destination, notification, timeout.Token)
-                        )
+                        var startedAt = Stopwatch.GetTimestamp();
+                        try
+                        {
+                            if (
+                                !await GetProvider(destination.Provider)
+                                    .SendAsync(destination, notification, timeout.Token)
+                            )
+                            {
+                                Interlocked.Exchange(ref failed, 1);
+                            }
+                        }
+                        catch (Exception exception)
                         {
                             Interlocked.Exchange(ref failed, 1);
+                            logger.LogWarning(
+                                "{LogMessage}",
+                                logLocalizer[
+                                    "NotificationDestinationDispatchFailedWithElapsedLog",
+                                    destination.Name,
+                                    exception.GetType().Name,
+                                    (long)Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds
+                                ]
+                            );
                         }
-                    }
-                    catch (Exception exception)
-                    {
-                        Interlocked.Exchange(ref failed, 1);
-                        logger.LogWarning(
-                            "{LogMessage}",
-                            logLocalizer[
-                                "NotificationDestinationDispatchFailedWithElapsedLog",
-                                destination.Name,
-                                exception.GetType().Name,
-                                (long)Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds
-                            ]
-                        );
-                    }
-                }));
+                    })
+                );
             }
         }
         catch (Exception exception)
@@ -139,18 +146,18 @@ public sealed class NotificationDispatcher(
         string eventType
     )
     {
-        var destinations = await context.NotificationDestinations.AsNoTracking()
+        var destinations = await context
+            .NotificationDestinations.AsNoTracking()
             .Where(destination => destination.UserID == userId && destination.Enabled)
             .ToListAsync();
 
-        return destinations.Where(destination => IsSubscribedToEvent(destination, eventType))
+        return destinations
+            .Where(destination => IsSubscribedToEvent(destination, eventType))
             .ToList();
     }
 
-    private bool IsSubscribedToEvent(
-        NotificationDestination destination,
-        string eventType
-    ) => GetSubscribedEventTypes(destination).Contains(eventType);
+    private bool IsSubscribedToEvent(NotificationDestination destination, string eventType) =>
+        GetSubscribedEventTypes(destination).Contains(eventType);
 
     private string[] GetSubscribedEventTypes(NotificationDestination destination)
     {
@@ -175,15 +182,13 @@ public sealed class NotificationDispatcher(
         }
     }
 
-    private INotificationDestinationProvider GetProvider(string provider)
+    private INotificationDestinationProvider GetProvider(NotificationDestinationProvider provider)
     {
         if (providerMap.TryGetValue(provider, out var destinationProvider))
         {
             return destinationProvider;
         }
 
-        throw new InvalidOperationException(
-            responseLocalizer["NotificationProviderInvalid"].Value
-        );
+        throw new InvalidOperationException(responseLocalizer["NotificationProviderInvalid"].Value);
     }
 }

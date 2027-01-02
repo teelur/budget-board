@@ -27,7 +27,7 @@ public class AccountServiceTests()
             .RuleFor(a => a.HideTransactions, f => true)
             .RuleFor(a => a.HideAccount, f => true)
             .RuleFor(a => a.InterestRate, f => f.Finance.Amount(0, 0.25M))
-            .RuleFor(a => a.Source, f => f.PickRandom<string>(AccountSource.AllowedValues));
+            .RuleFor(a => a.Source, f => f.PickRandom<string>(EnumText<AccountSource>.All));
 
     #region CreateAccountAsync
     [Fact]
@@ -195,9 +195,24 @@ public class AccountServiceTests()
         var account = new AccountFaker(helper.demoUser.Id).Generate();
         account.Balances =
         [
-            new Balance { AccountID = account.ID, Date = today.AddDays(-1), Amount = 100 },
-            new Balance { AccountID = account.ID, Date = today, Amount = 150 },
-            new Balance { AccountID = account.ID, Date = today.AddDays(1), Amount = 500 },
+            new Balance
+            {
+                AccountID = account.ID,
+                Date = today.AddDays(-1),
+                Amount = 100,
+            },
+            new Balance
+            {
+                AccountID = account.ID,
+                Date = today,
+                Amount = 150,
+            },
+            new Balance
+            {
+                AccountID = account.ID,
+                Date = today.AddDays(1),
+                Amount = 500,
+            },
         ];
 
         var futureOnlyAccount = new AccountFaker(helper.demoUser.Id).Generate();
@@ -269,7 +284,7 @@ public class AccountServiceTests()
         updatedAccount.HideTransactions.Should().Be(editedAccount.HideTransactions.Value);
         updatedAccount.HideAccount.Should().Be(editedAccount.HideAccount.Value);
         updatedAccount.InterestRate.Should().Be(editedAccount.InterestRate.Value);
-        updatedAccount.Source.Should().Be(editedAccount.Source.Value);
+        EnumText<AccountSource>.From(updatedAccount.Source).Should().Be(editedAccount.Source.Value);
     }
 
     [Fact]
@@ -802,8 +817,12 @@ public class AccountServiceTests()
         await accountService.DeleteAccountAsync(helper.demoUser.Id, accounts[1].ID);
 
         // Assert
-        helper.UserDataContext.Institutions.Single(i => i.ID == institution.ID).Deleted.Should().NotBeNull();
-        helper.UserDataContext.Accounts.Where(a => a.InstitutionID == institution.ID)
+        helper
+            .UserDataContext.Institutions.Single(i => i.ID == institution.ID)
+            .Deleted.Should()
+            .NotBeNull();
+        helper
+            .UserDataContext.Accounts.Where(a => a.InstitutionID == institution.ID)
             .Should()
             .OnlyContain(a => a.Deleted != null);
     }

@@ -225,6 +225,96 @@ public class DatabaseMigrationRunnerTests
     }
 
     [SuperuserServiceTests.PostgreSqlFact]
+    public async Task MigrateAsync_NormalizeFixedValueText_RewritesUnrecognizedValues()
+    {
+        const string previousMigration = "20270102001602_AddValueConstraintsToModel";
+        var connectionString = Environment.GetEnvironmentVariable(
+            "BUDGET_BOARD_TEST_POSTGRES_CONNECTION_STRING"
+        )!;
+        var databaseName = $"value_upgrade_{Guid.NewGuid():N}";
+        await using var adminConnection = new NpgsqlConnection(connectionString);
+        await adminConnection.OpenAsync();
+        await ExecuteAsync(adminConnection, $"CREATE DATABASE {databaseName}");
+
+        try
+        {
+            var testConnectionString = new NpgsqlConnectionStringBuilder(connectionString)
+            {
+                Database = databaseName,
+                Pooling = false,
+            }.ConnectionString;
+            await using var context = new UserDataContext(
+                new DbContextOptionsBuilder<UserDataContext>()
+                    .UseNpgsql(testConnectionString)
+                    .Options
+            );
+            await context.Database.MigrateAsync(previousMigration);
+
+            var user = new ApplicationUser { UserName = "user" };
+            context.Users.Add(user);
+            var institution = new Institution { Name = "Bank", UserID = user.Id };
+            context.Institutions.Add(institution);
+            var account = new Account
+            {
+                Name = "Checking",
+                UserID = user.Id,
+                InstitutionID = institution.ID,
+            };
+            context.Accounts.Add(account);
+            string[] sources = ["simplefin", "LUNCHFLOW", "Plaid", "Manual"];
+            var transactions = sources
+                .Select(source => new Transaction
+                {
+                    SyncID = source,
+                    Amount = 1,
+                    Date = new DateOnly(2026, 1, 1),
+                    Source = TransactionSource.Manual,
+                    AccountID = account.ID,
+                })
+                .ToList();
+            context.Transactions.AddRange(transactions);
+            string[] strategies = ["Snowball", "other"];
+            var goals = strategies
+                .Select(strategy => new Goal
+                {
+                    Name = strategy,
+                    Amount = 0,
+                    InitialAmount = -1,
+                    UserID = user.Id,
+                })
+                .ToList();
+            context.Goals.AddRange(goals);
+            await context.SaveChangesAsync();
+
+            await context.Database.ExecuteSqlRawAsync(
+                """
+                UPDATE "Transaction" SET "Source" = "SyncID";
+                UPDATE "Goal" SET "PayoffStrategy" = "Name";
+                """
+            );
+
+            await context.Database.MigrateAsync();
+
+            var migrated = await context
+                .Transactions.AsNoTracking()
+                .ToDictionaryAsync(t => t.SyncID!, t => t.Source);
+            migrated["simplefin"].Should().Be(TransactionSource.SimpleFIN);
+            migrated["LUNCHFLOW"].Should().Be(TransactionSource.LunchFlow);
+            migrated["Plaid"].Should().Be(TransactionSource.Manual);
+            migrated["Manual"].Should().Be(TransactionSource.Manual);
+            var migratedGoals = await context
+                .Goals.AsNoTracking()
+                .ToDictionaryAsync(g => g.Name, g => g.PayoffStrategy);
+            migratedGoals["Snowball"].Should().Be(GoalPayoffStrategy.Snowball);
+            migratedGoals["other"].Should().BeNull();
+        }
+        finally
+        {
+            await ExecuteAsync(adminConnection, $"DROP DATABASE {databaseName} WITH (FORCE)");
+        }
+    }
+
+    [SuperuserServiceTests.PostgreSqlFact]
     public async Task MigrateAsync_MoveAutoCategorizerModelToTable_KeepsModelsAndDropsLargeObjects()
     {
         const string previousMigration = "20270101073522_AddGoalCategory";

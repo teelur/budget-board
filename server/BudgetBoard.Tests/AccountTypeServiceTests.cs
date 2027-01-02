@@ -257,9 +257,14 @@ public class AccountTypeServiceTests
 
         var accountTypeCreateRequest = _accountTypeCreateRequestFaker.Generate();
         accountTypeCreateRequest.Parent = AccountTypeConstants
-            .DefaultAccountTypes.First(at => at.Classification == AccountTypeClassification.Asset)
+            .DefaultAccountTypes.First(at =>
+                at.Classification
+                == EnumText<AccountTypeClassification>.From(AccountTypeClassification.Asset)
+            )
             .Value;
-        accountTypeCreateRequest.Classification = AccountTypeClassification.Liability;
+        accountTypeCreateRequest.Classification = EnumText<AccountTypeClassification>.From(
+            AccountTypeClassification.Liability
+        );
 
         // Act
         await accountTypeService.CreateAccountTypeAsync(
@@ -305,7 +310,9 @@ public class AccountTypeServiceTests
         var exampleResult = result.First(r => r.ID == accountTypes.First().ID);
         exampleResult.Value.Should().Be(accountTypes.First().Value);
         exampleResult.Parent.Should().Be(accountTypes.First().Parent);
-        exampleResult.Classification.Should().Be(accountTypes.First().Classification);
+        exampleResult
+            .Classification.Should()
+            .Be(EnumText<AccountTypeClassification>.From(accountTypes.First().Classification));
     }
 
     [Fact]
@@ -368,7 +375,9 @@ public class AccountTypeServiceTests
             ID = accountTypes.First().ID,
             Parent = string.Empty,
             Value = "UpdatedValue",
-            Classification = AccountTypeClassification.Liability,
+            Classification = EnumText<AccountTypeClassification>.From(
+                AccountTypeClassification.Liability
+            ),
         };
 
         // Act
@@ -381,7 +390,10 @@ public class AccountTypeServiceTests
         var updatedAccountType = helper.UserDataContext.AccountTypes.First();
         updatedAccountType.Parent.Should().Be(accountTypeUpdateRequest.Parent);
         updatedAccountType.Value.Should().Be(accountTypeUpdateRequest.Value);
-        updatedAccountType.Classification.Should().Be(accountTypeUpdateRequest.Classification);
+        EnumText<AccountTypeClassification>
+            .From(updatedAccountType.Classification)
+            .Should()
+            .Be(accountTypeUpdateRequest.Classification);
     }
 
     [Fact]
@@ -819,7 +831,9 @@ public class AccountTypeServiceTests
         var accountTypeUpdateRequest = new AccountTypeUpdateRequest()
         {
             ID = accountType.ID,
-            Classification = AccountTypeClassification.Liability,
+            Classification = EnumText<AccountTypeClassification>.From(
+                AccountTypeClassification.Liability
+            ),
         };
 
         // Act
@@ -865,7 +879,9 @@ public class AccountTypeServiceTests
             ID = parentAccountType.ID,
             Parent = parentAccountType.Parent,
             Value = parentAccountType.Value,
-            Classification = AccountTypeClassification.Liability,
+            Classification = EnumText<AccountTypeClassification>.From(
+                AccountTypeClassification.Liability
+            ),
         };
 
         // Act

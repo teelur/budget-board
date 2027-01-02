@@ -25,7 +25,7 @@ public class Account
     /// <summary>
     /// One of the AccountSource values.
     /// </summary>
-    public string Source { get; set; } = AccountSource.Manual;
+    public AccountSource Source { get; set; } = AccountSource.Manual;
 
     public ICollection<Transaction> Transactions { get; set; } = [];
 
