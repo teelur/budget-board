@@ -469,6 +469,9 @@
     <data name="TransactionLinkDeletedError" xml:space="preserve">
         <value>Deleted transactions cannot be linked.</value>
     </data>
+    <data name="TransactionChangedError" xml:space="preserve">
+        <value>This transaction was changed by another request. Refresh and try again.</value>
+    </data>
     <data name="TransactionAlreadyLinkedError" xml:space="preserve">
         <value>One of these transactions is already linked.</value>
     </data>

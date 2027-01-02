@@ -122,12 +122,7 @@ public class AccountService(
 
         if (account.Institution?.Accounts.All(a => a.Deleted != null) ?? false)
         {
-            await institutionService.DeleteInstitutionAsync(
-                userGuid,
-                account.Institution.ID,
-                deleteTransactions,
-                true
-            );
+            await institutionService.DeleteInstitutionAsync(userGuid, account.Institution.ID, true);
         }
 
         var lunchFlowAccount = await userDataContext.LunchFlowAccounts.FirstOrDefaultAsync(a =>

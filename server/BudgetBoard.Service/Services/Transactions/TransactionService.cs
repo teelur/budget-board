@@ -33,7 +33,7 @@ public partial class TransactionService(
         await using var notificationScope = deferSave
             ? null
             : await notificationActivityService.BeginAsync(userGuid);
-        var userData = await GetCurrentUserAsync(userGuid);
+        var userData = await GetCurrentUserAsync(userGuid, []);
         await CreateTransactionAsync(userData, request, deferSave);
     }
 
@@ -154,7 +154,7 @@ public partial class TransactionService(
             );
         }
 
-        var userData = await GetCurrentUserAsync(userGuid);
+        var userData = await GetCurrentUserAsync(userGuid, []);
         var sourceAccount = GetAccountByID(userData, request.SourceAccountID);
         var destinationAccount = GetAccountByID(userData, request.DestinationAccountID);
         if (sourceAccount.Deleted != null || destinationAccount.Deleted != null)
@@ -282,9 +282,10 @@ public partial class TransactionService(
         await using var notificationScope = deferSave
             ? null
             : await notificationActivityService.BeginAsync(userGuid);
-        var userData = await GetCurrentUserAsync(userGuid);
+        var updates = requests.ToList();
+        var userData = await GetCurrentUserAsync(userGuid, updates.Select(r => r.ID).ToList());
         var removedTagIds = new HashSet<Guid>();
-        foreach (var request in requests)
+        foreach (var request in updates)
         {
             removedTagIds.UnionWith(await ApplyTransactionUpdateAsync(userData, request));
         }
@@ -408,14 +409,19 @@ public partial class TransactionService(
         await using var notificationScope = deferSave
             ? null
             : await notificationActivityService.BeginAsync(userGuid);
-        var userData = await GetCurrentUserAsync(userGuid);
-        var removedTagIds = new HashSet<Guid>();
-
         var uniqueTransactionIds = transactionIds.Distinct().ToList();
+        var userData = await GetCurrentUserAsync(userGuid, uniqueTransactionIds);
+        var removedTagIds = new HashSet<Guid>();
         var linksToRemove = new HashSet<TransactionLink>();
         foreach (var transactionId in uniqueTransactionIds)
         {
             var transaction = GetTransactionByID(userData, transactionId);
+            // Deleting twice would take the amount out of the balances twice.
+            if (transaction.Deleted != null)
+            {
+                continue;
+            }
+
             await notificationActivityService.TrackBudgetMonthAsync(userGuid, transaction.Date);
 
             var linkedTransactionLink = GetTransactionLink(transaction);
@@ -441,7 +447,7 @@ public partial class TransactionService(
 
         if (!deferSave)
         {
-            await userDataContext.SaveChangesAsync();
+            await SaveDeletedStateAsync();
         }
     }
 
@@ -455,12 +461,16 @@ public partial class TransactionService(
         await using var notificationScope = deferSave
             ? null
             : await notificationActivityService.BeginAsync(userGuid);
-        var userData = await GetCurrentUserAsync(userGuid);
-
         var uniqueTransactionIds = transactionIds.Distinct().ToList();
+        var userData = await GetCurrentUserAsync(userGuid, uniqueTransactionIds);
         foreach (var transactionId in uniqueTransactionIds)
         {
             var transaction = GetTransactionByID(userData, transactionId);
+            if (transaction.Deleted == null)
+            {
+                continue;
+            }
+
             await notificationActivityService.TrackBudgetMonthAsync(userGuid, transaction.Date);
 
             transaction.Deleted = null;
@@ -474,7 +484,7 @@ public partial class TransactionService(
 
         if (!deferSave)
         {
-            await userDataContext.SaveChangesAsync();
+            await SaveDeletedStateAsync();
         }
     }
 
@@ -485,7 +495,7 @@ public partial class TransactionService(
     )
     {
         await using var notificationScope = await notificationActivityService.BeginAsync(userGuid);
-        var userData = await GetCurrentUserAsync(userGuid);
+        var userData = await GetCurrentUserAsync(userGuid, [transactionSplitRequest.ID]);
         var transaction = GetTransactionByID(userData, transactionSplitRequest.ID);
 
         if (GetTransactionLink(transaction) != null)
@@ -535,8 +545,37 @@ public partial class TransactionService(
         await notificationActivityService.TrackTransactionCreatedAsync(userGuid, splitTransaction);
     }
 
-    private async Task<ApplicationUser> GetCurrentUserAsync(Guid id)
+    private async Task SaveDeletedStateAsync()
     {
+        try
+        {
+            await userDataContext.SaveChangesAsync();
+        }
+        catch (DbUpdateConcurrencyException exception)
+        {
+            throw new BudgetBoardServiceException(
+                responseLocalizer["TransactionChangedError"],
+                exception
+            );
+        }
+    }
+
+    /// <summary>
+    /// Loads the user with their accounts, balances, settings and categories, plus transactions.
+    /// </summary>
+    /// <param name="id">The user to load.</param>
+    /// <param name="transactionIds">
+    /// The transactions the operation works on, which are loaded along with any transaction linked
+    /// to them. When null, every transaction is loaded.
+    /// </param>
+    private async Task<ApplicationUser> GetCurrentUserAsync(
+        Guid id,
+        IReadOnlyCollection<Guid>? transactionIds = null
+    )
+    {
+        var loadAll = transactionIds is null;
+        var ids = transactionIds ?? [];
+
         return await UserDataServiceHelper.GetCurrentUserAsync(
             userDataContext,
             logger,
@@ -546,7 +585,20 @@ public partial class TransactionService(
             users =>
                 users
                     .Include(u => u.Accounts)
-                    .ThenInclude(a => a.Transactions)
+                    .ThenInclude(a =>
+                        a.Transactions.Where(t =>
+                            loadAll
+                            || ids.Contains(t.ID)
+                            || (
+                                t.SourceTransactionLink != null
+                                && ids.Contains(t.SourceTransactionLink.TargetTransactionID)
+                            )
+                            || (
+                                t.TargetTransactionLink != null
+                                && ids.Contains(t.TargetTransactionLink.SourceTransactionID)
+                            )
+                        )
+                    )
                     .ThenInclude(t => t.TransactionTags)
                     .ThenInclude(transactionTag => transactionTag.Tag)
                     .Include(u => u.Accounts)

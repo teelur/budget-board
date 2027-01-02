@@ -1,4 +1,5 @@
 using BudgetBoard.Database.Models;
+using BudgetBoard.IntegrationTests.Fakers;
 using BudgetBoard.Service;
 using BudgetBoard.Service.Helpers;
 using BudgetBoard.Service.Interfaces;
@@ -206,6 +207,26 @@ public class AutomaticTransactionCategorizerServiceTests
         await act.Should()
             .ThrowAsync<BudgetBoardServiceException>()
             .WithMessage("InvalidUserError");
+    }
+
+    [Fact]
+    public async Task AutoCategorizeTransactionAsync_LoadsNoPastTransactions()
+    {
+        var helper = new TestHelper();
+        var account = new AccountFaker(helper.demoUser.Id).Generate();
+        var past = new TransactionFaker([account.ID]).Generate(3);
+        helper.UserDataContext.Accounts.Add(account);
+        helper.UserDataContext.Transactions.AddRange(past);
+        await helper.UserDataContext.SaveChangesAsync();
+        helper.UserDataContext.ChangeTracker.Clear();
+
+        await CreateService(helper)
+            .AutoCategorizeTransactionAsync(
+                helper.demoUser.Id,
+                CreateTransaction(CreateAccountForPrediction(), "Merchant", "")
+            );
+
+        helper.UserDataContext.ChangeTracker.Entries<Transaction>().Should().BeEmpty();
     }
 
     [Fact]

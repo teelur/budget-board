@@ -29,18 +29,12 @@ public interface IInstitutionService
     Task UpdateInstitutionAsync(Guid userGuid, IInstitutionUpdateRequest request);
 
     /// <summary>
-    /// Deletes (soft deletes) a financial institution.
+    /// Deletes (soft deletes) a financial institution and its accounts. Their transactions are kept.
     /// </summary>
     /// <param name="userGuid">The unique identifier of the user.</param>
     /// <param name="id">The unique identifier of the institution to delete.</param>
-    /// <param name="deleteTransactions">If true, also deletes associated transactions.</param>
     /// <param name="deferSave">If true, defers saving changes to the database.</param>
-    Task DeleteInstitutionAsync(
-        Guid userGuid,
-        Guid id,
-        bool deleteTransactions,
-        bool deferSave = false
-    );
+    Task DeleteInstitutionAsync(Guid userGuid, Guid id, bool deferSave = false);
 
     /// <summary>
     /// Updates the order of institutions for the specified user.
