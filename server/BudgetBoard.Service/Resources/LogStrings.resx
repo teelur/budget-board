@@ -496,6 +496,9 @@
     <data name="TransactionImportBatchFailedLog" xml:space="preserve">
         <value>Transaction import job {0} batch {1} failed; retrying rows individually.</value>
     </data>
+    <data name="TransactionImportRowFailedLog" xml:space="preserve">
+        <value>Transaction import job {0} row {1} failed.</value>
+    </data>
     <data name="TransactionImportJobFailedLog" xml:space="preserve">
         <value>Transaction import job {0} failed.</value>
     </data>
