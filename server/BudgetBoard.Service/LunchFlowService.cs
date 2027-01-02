@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using BudgetBoard.Database.Data;
 using BudgetBoard.Database.Models;
@@ -380,7 +381,8 @@ public class LunchFlowService(
                 // If it is unset, all transactions will be synced.
                 var transactionsToSync = lunchFlowTransactionsData.Transactions.Where(t =>
                     !lunchFlowAccount.SyncStartDate.HasValue
-                    || DateOnly.Parse(t.Date) >= lunchFlowAccount.SyncStartDate.Value
+                    || DateOnly.Parse(t.Date, CultureInfo.InvariantCulture)
+                        >= lunchFlowAccount.SyncStartDate.Value
                 );
 
                 foreach (var transaction in transactionsToSync)
@@ -397,7 +399,7 @@ public class LunchFlowService(
                             AccountID = userAccount.ID,
                             SyncID = transaction.ID,
                             Amount = transaction.Amount,
-                            Date = DateOnly.Parse(transaction.Date),
+                            Date = DateOnly.Parse(transaction.Date, CultureInfo.InvariantCulture),
                             MerchantName = transaction.Merchant,
                             Source = EnumText<TransactionSource>.From(TransactionSource.LunchFlow),
                         }
