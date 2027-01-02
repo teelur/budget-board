@@ -257,11 +257,11 @@ public class AutomaticRuleService(
             if (
                 condition.Field.Equals(
                     AutomaticRuleConstants.TransactionFields.Merchant,
-                    StringComparison.CurrentCultureIgnoreCase
+                    StringComparison.OrdinalIgnoreCase
                 )
                 && condition.Operator.Equals(
                     AutomaticRuleConstants.ConditionalOperators.MatchesRegex,
-                    StringComparison.CurrentCultureIgnoreCase
+                    StringComparison.OrdinalIgnoreCase
                 )
             )
             {

@@ -56,10 +56,7 @@ public class BudgetService(
                 var parentBudgetAlreadyExists = userData.Budgets.Any(b =>
                     b.Month.Month == request.Month.Month
                     && b.Month.Year == request.Month.Year
-                    && b.Category.Equals(
-                        parentCategory,
-                        StringComparison.InvariantCultureIgnoreCase
-                    )
+                    && b.Category.Equals(parentCategory, StringComparison.OrdinalIgnoreCase)
                 );
 
                 if (parentBudgetAlreadyExists)
@@ -184,7 +181,7 @@ public class BudgetService(
                     .Where(child =>
                         TransactionCategoriesHelpers
                             .GetParentCategory(child.Category, allCategories)
-                            .Equals(b.Category, StringComparison.InvariantCultureIgnoreCase)
+                            .Equals(b.Category, StringComparison.OrdinalIgnoreCase)
                     )
                     .Sum(child => rollovers[child.ID]);
 
@@ -225,7 +222,7 @@ public class BudgetService(
             var budgetMonth = NormalizeToMonth(budget.Month);
             foreach (
                 var categoryBudget in userData.Budgets.Where(b =>
-                    b.Category.Equals(budget.Category, StringComparison.InvariantCultureIgnoreCase)
+                    b.Category.Equals(budget.Category, StringComparison.OrdinalIgnoreCase)
                     && NormalizeToMonth(b.Month) >= budgetMonth
                 )
             )
@@ -272,7 +269,7 @@ public class BudgetService(
             }
 
             var parentBudget = userData.Budgets.SingleOrDefault(b =>
-                b.Category.Equals(parentCategory, StringComparison.CurrentCultureIgnoreCase)
+                b.Category.Equals(parentCategory, StringComparison.OrdinalIgnoreCase)
                 && b.Month.Month == budget.Month.Month
                 && b.Month.Year == budget.Month.Year
             );
@@ -396,7 +393,7 @@ public class BudgetService(
                     !TransactionCategoriesHelpers.GetIsParentCategory(c.Value, allCategories)
                     && TransactionCategoriesHelpers
                         .GetParentCategory(c.Value, allCategories)
-                        .Equals(parent.Value, StringComparison.InvariantCultureIgnoreCase)
+                        .Equals(parent.Value, StringComparison.OrdinalIgnoreCase)
                 )
                 .ToList();
 
@@ -450,7 +447,7 @@ public class BudgetService(
             if (!processedCategoryKeys.Contains(key))
             {
                 var cat = allCategories.FirstOrDefault(c =>
-                    c.Value.Equals(budget.Category, StringComparison.InvariantCultureIgnoreCase)
+                    c.Value.Equals(budget.Category, StringComparison.OrdinalIgnoreCase)
                 );
                 export.Categories.Add(
                     new BudgetTemplateCategoryItem
@@ -509,7 +506,7 @@ public class BudgetService(
                     .NewCategories?.Where(c => !string.IsNullOrWhiteSpace(c.Name))
                     .Select(c => c.Name.Trim()) ?? []
             )
-            .ToHashSet(StringComparer.InvariantCultureIgnoreCase);
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         foreach (var item in request.Items)
         {
@@ -578,12 +575,12 @@ public class BudgetService(
 
                 var trimmedName = newCat.Name.Trim();
                 var exists = allCategories.Any(c =>
-                    c.Value.Equals(trimmedName, StringComparison.InvariantCultureIgnoreCase)
+                    c.Value.Equals(trimmedName, StringComparison.OrdinalIgnoreCase)
                 );
                 if (!exists)
                 {
                     var parentName = newCat.Parent?.Trim() ?? string.Empty;
-                    if (parentName.Equals(trimmedName, StringComparison.InvariantCultureIgnoreCase))
+                    if (parentName.Equals(trimmedName, StringComparison.OrdinalIgnoreCase))
                     {
                         parentName = string.Empty;
                     }
@@ -627,7 +624,7 @@ public class BudgetService(
                         resolvedType = string.Equals(
                             newCat.CategoryType,
                             TransactionCategoryTypes.Income,
-                            StringComparison.InvariantCultureIgnoreCase
+                            StringComparison.OrdinalIgnoreCase
                         )
                             ? TransactionCategoryTypes.Income
                             : TransactionCategoryTypes.Expense;
@@ -691,10 +688,7 @@ public class BudgetService(
                     existingBudget.Limit = limit;
                     foreach (
                         var categoryBudget in userData.Budgets.Where(b =>
-                            b.Category.Equals(
-                                categoryName,
-                                StringComparison.InvariantCultureIgnoreCase
-                            )
+                            b.Category.Equals(categoryName, StringComparison.OrdinalIgnoreCase)
                             && NormalizeToMonth(b.Month) >= targetMonth
                         )
                     )
@@ -725,10 +719,7 @@ public class BudgetService(
                     foreach (
                         var categoryBudget in userData.Budgets.Where(b =>
                             !ReferenceEquals(b, newBudget)
-                            && b.Category.Equals(
-                                categoryName,
-                                StringComparison.InvariantCultureIgnoreCase
-                            )
+                            && b.Category.Equals(categoryName, StringComparison.OrdinalIgnoreCase)
                             && NormalizeToMonth(b.Month) >= targetMonth
                         )
                     )
@@ -747,7 +738,7 @@ public class BudgetService(
         )
         {
             var parentBudget = userData.Budgets.FirstOrDefault(b =>
-                b.Category.Equals(parent.Value, StringComparison.InvariantCultureIgnoreCase)
+                b.Category.Equals(parent.Value, StringComparison.OrdinalIgnoreCase)
                 && b.Month.Month == targetMonth.Month
                 && b.Month.Year == targetMonth.Year
             );
@@ -822,7 +813,7 @@ public class BudgetService(
         newBudget = null;
         if (
             allCategories.All(c =>
-                !c.Value.Equals(request.Category, StringComparison.InvariantCultureIgnoreCase)
+                !c.Value.Equals(request.Category, StringComparison.OrdinalIgnoreCase)
             )
         )
         {
@@ -836,7 +827,7 @@ public class BudgetService(
         var budgetForCategoryAlreadyExists = userData.Budgets.Any(b =>
             b.Month.Month == request.Month.Month
             && b.Month.Year == request.Month.Year
-            && b.Category.Equals(request.Category, StringComparison.InvariantCultureIgnoreCase)
+            && b.Category.Equals(request.Category, StringComparison.OrdinalIgnoreCase)
         );
 
         if (budgetForCategoryAlreadyExists)
@@ -894,7 +885,7 @@ public class BudgetService(
             !TransactionCategoriesHelpers.GetIsParentCategory(b.Category, allCategories)
             && TransactionCategoriesHelpers
                 .GetParentCategory(b.Category, allCategories)
-                .Equals(parentCategory, StringComparison.CurrentCultureIgnoreCase)
+                .Equals(parentCategory, StringComparison.OrdinalIgnoreCase)
         );
 
         List<Budget> childBudgetsForMonth =
@@ -953,8 +944,8 @@ public class BudgetService(
                     ? !TransactionCategoriesHelpers.GetIsParentCategory(b.Category, allCategories)
                         && TransactionCategoriesHelpers
                             .GetParentCategory(b.Category, allCategories)
-                            .Equals(category, StringComparison.InvariantCultureIgnoreCase)
-                    : b.Category.Equals(parentCategory, StringComparison.InvariantCultureIgnoreCase)
+                            .Equals(category, StringComparison.OrdinalIgnoreCase)
+                    : b.Category.Equals(parentCategory, StringComparison.OrdinalIgnoreCase)
             )
         );
     }
@@ -995,7 +986,7 @@ public class BudgetService(
     ) =>
         userData
             .Budgets.Where(b =>
-                b.Category.Equals(category, StringComparison.InvariantCultureIgnoreCase)
+                b.Category.Equals(category, StringComparison.OrdinalIgnoreCase)
                 && NormalizeToMonth(b.Month) < NormalizeToMonth(month)
             )
             .OrderByDescending(b => b.Month)
@@ -1042,7 +1033,7 @@ public class BudgetService(
             var subcategory = transaction.Subcategory;
             if (
                 !string.IsNullOrEmpty(subcategory)
-                && !subcategory.Equals(category, StringComparison.InvariantCultureIgnoreCase)
+                && !subcategory.Equals(category, StringComparison.OrdinalIgnoreCase)
             )
             {
                 AddSpend(spendMap, subcategory, transaction.Date, transaction.Amount);
@@ -1107,12 +1098,10 @@ public class BudgetService(
         IEnumerable<ITransactionCategoryResponse> allCategories
     ) =>
         allCategories
-            .FirstOrDefault(c =>
-                c.Value.Equals(category, StringComparison.InvariantCultureIgnoreCase)
-            )
+            .FirstOrDefault(c => c.Value.Equals(category, StringComparison.OrdinalIgnoreCase))
             ?.CategoryType.Equals(
                 TransactionCategoryTypes.Income,
-                StringComparison.InvariantCultureIgnoreCase
+                StringComparison.OrdinalIgnoreCase
             ) ?? false;
 
     private static void UpdateParentBudgetLimit(
@@ -1122,7 +1111,7 @@ public class BudgetService(
     )
     {
         var parentBudget = userData.Budgets.Single(b =>
-            b.Category.Equals(parentCategory, StringComparison.CurrentCultureIgnoreCase)
+            b.Category.Equals(parentCategory, StringComparison.OrdinalIgnoreCase)
             && b.Month.Month == childBudget.Month.Month
             && b.Month.Year == childBudget.Month.Year
         );

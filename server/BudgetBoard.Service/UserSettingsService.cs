@@ -73,7 +73,7 @@ public class UserSettingsService(
                 string.IsNullOrEmpty(request.Currency)
                 || request.Currency.Equals(
                     userSettings.Currency,
-                    StringComparison.CurrentCultureIgnoreCase
+                    StringComparison.OrdinalIgnoreCase
                 )
             )
             {
@@ -98,7 +98,7 @@ public class UserSettingsService(
                 string.IsNullOrEmpty(request.Language)
                 || request.Language.Equals(
                     userSettings.Language,
-                    StringComparison.CurrentCultureIgnoreCase
+                    StringComparison.OrdinalIgnoreCase
                 )
             )
             {
@@ -146,7 +146,7 @@ public class UserSettingsService(
                 string.IsNullOrEmpty(request.DateFormat)
                 || request.DateFormat.Equals(
                     userSettings.DateFormat,
-                    StringComparison.CurrentCultureIgnoreCase
+                    StringComparison.OrdinalIgnoreCase
                 )
             )
             {

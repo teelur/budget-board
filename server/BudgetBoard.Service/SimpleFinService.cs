@@ -767,10 +767,7 @@ public class SimpleFinService(
         {
             if (
                 userTransactions.Any(t =>
-                    (t.SyncID ?? string.Empty).Equals(
-                        transactionData.Id,
-                        StringComparison.InvariantCulture
-                    )
+                    (t.SyncID ?? string.Empty).Equals(transactionData.Id, StringComparison.Ordinal)
                 )
             )
             {

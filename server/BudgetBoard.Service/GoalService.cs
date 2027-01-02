@@ -668,7 +668,7 @@ public class GoalService(
                 )
                 .ToListAsync()
         ).FirstOrDefault(b =>
-            b.Category.Equals(goal.Category.Value, StringComparison.InvariantCultureIgnoreCase)
+            b.Category.Equals(goal.Category.Value, StringComparison.OrdinalIgnoreCase)
         );
 
         var isNew = budget == null;
