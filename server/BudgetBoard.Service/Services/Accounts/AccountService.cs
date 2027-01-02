@@ -104,6 +104,19 @@ public class AccountService(
         bool deleteTransactions = false
     )
     {
+        await BalanceLock.RunAsync(
+            userDataContext,
+            userGuid,
+            () => DeleteWithTransactionsAsync(userGuid, accountGuid, deleteTransactions)
+        );
+    }
+
+    private async Task DeleteWithTransactionsAsync(
+        Guid userGuid,
+        Guid accountGuid,
+        bool deleteTransactions
+    )
+    {
         var userData = await GetCurrentUserAsync(userGuid);
         var account = GetAccountById(userData, accountGuid);
 
@@ -155,6 +168,19 @@ public class AccountService(
         Guid userGuid,
         Guid accountGuid,
         bool restoreTransactions = false
+    )
+    {
+        await BalanceLock.RunAsync(
+            userDataContext,
+            userGuid,
+            () => RestoreWithTransactionsAsync(userGuid, accountGuid, restoreTransactions)
+        );
+    }
+
+    private async Task RestoreWithTransactionsAsync(
+        Guid userGuid,
+        Guid accountGuid,
+        bool restoreTransactions
     )
     {
         var userData = await GetCurrentUserAsync(userGuid);
