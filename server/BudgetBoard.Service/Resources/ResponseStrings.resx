@@ -505,6 +505,9 @@
     <data name="TransactionImportIdempotencyKeyTooLongError" xml:space="preserve">
         <value>The Idempotency-Key header cannot exceed {0} characters.</value>
     </data>
+    <data name="TransactionImportRowError" xml:space="preserve">
+        <value>Row {0}: {1}</value>
+    </data>
     <data name="TagAddRemoveOverlapError" xml:space="preserve">
         <value>A tag cannot be added and removed in the same request.</value>
     </data>
