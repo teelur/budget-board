@@ -12,11 +12,11 @@ internal static class AutomaticRuleActionValidator
     {
         return actionOperator.Equals(
                 AutomaticRuleConstants.ActionOperators.Add,
-                StringComparison.CurrentCultureIgnoreCase
+                StringComparison.OrdinalIgnoreCase
             )
             || actionOperator.Equals(
                 AutomaticRuleConstants.ActionOperators.Remove,
-                StringComparison.CurrentCultureIgnoreCase
+                StringComparison.OrdinalIgnoreCase
             );
     }
 
@@ -30,7 +30,7 @@ internal static class AutomaticRuleActionValidator
             if (
                 action.Operator.Equals(
                     AutomaticRuleConstants.ActionOperators.Delete,
-                    StringComparison.CurrentCultureIgnoreCase
+                    StringComparison.OrdinalIgnoreCase
                 )
             )
             {
@@ -40,14 +40,14 @@ internal static class AutomaticRuleActionValidator
             if (
                 action.Field.Equals(
                     AutomaticRuleConstants.TransactionFields.Note,
-                    StringComparison.CurrentCultureIgnoreCase
+                    StringComparison.OrdinalIgnoreCase
                 )
             )
             {
                 if (
                     !action.Operator.Equals(
                         AutomaticRuleConstants.ActionOperators.Set,
-                        StringComparison.CurrentCultureIgnoreCase
+                        StringComparison.OrdinalIgnoreCase
                     )
                 )
                 {
@@ -60,7 +60,7 @@ internal static class AutomaticRuleActionValidator
             if (
                 action.Field.Equals(
                     AutomaticRuleConstants.TransactionFields.Tags,
-                    StringComparison.CurrentCultureIgnoreCase
+                    StringComparison.OrdinalIgnoreCase
                 )
             )
             {
@@ -76,14 +76,14 @@ internal static class AutomaticRuleActionValidator
             if (
                 action.Field.Equals(
                     AutomaticRuleConstants.TransactionFields.Amount,
-                    StringComparison.CurrentCultureIgnoreCase
+                    StringComparison.OrdinalIgnoreCase
                 )
             )
             {
                 if (
                     !action.Operator.Equals(
                         AutomaticRuleConstants.ActionOperators.Set,
-                        StringComparison.CurrentCultureIgnoreCase
+                        StringComparison.OrdinalIgnoreCase
                     )
                 )
                 {

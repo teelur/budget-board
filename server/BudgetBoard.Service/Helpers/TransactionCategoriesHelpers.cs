@@ -23,7 +23,7 @@ internal static class TransactionCategoriesHelpers
     )
     {
         var foundCategory = categories.FirstOrDefault(c =>
-            c.Value.Equals(category, StringComparison.CurrentCultureIgnoreCase)
+            c.Value.Equals(category, StringComparison.OrdinalIgnoreCase)
         );
 
         if (foundCategory != null)
@@ -57,7 +57,7 @@ internal static class TransactionCategoriesHelpers
         }
 
         var foundCategory = categories.FirstOrDefault(c =>
-            c.Value.Equals(category, StringComparison.CurrentCultureIgnoreCase)
+            c.Value.Equals(category, StringComparison.OrdinalIgnoreCase)
         );
         if (foundCategory != null)
         {
@@ -121,8 +121,7 @@ internal static class TransactionCategoriesHelpers
         allTransactionCategories.AddRange(
             TransactionCategoriesConstants
                 .SpecialTransactionCategories.Where(tc =>
-                    !hasOwnGoalsCategory
-                    || tc.Value != TransactionCategoriesConstants.GoalsCategory
+                    !hasOwnGoalsCategory || tc.Value != TransactionCategoriesConstants.GoalsCategory
                 )
                 .Select(tc => new CategoryResponse(tc))
                 .ToList()

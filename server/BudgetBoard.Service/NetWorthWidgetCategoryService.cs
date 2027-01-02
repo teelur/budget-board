@@ -105,7 +105,7 @@ public class NetWorthWidgetCategoryService(
             var targetLine = configuration
                 .Groups.SelectMany(g => g.Lines)
                 .FirstOrDefault(l =>
-                    l.Name.Equals(request.Value, StringComparison.CurrentCultureIgnoreCase)
+                    l.Name.Equals(request.Value, StringComparison.OrdinalIgnoreCase)
                 );
             if (targetLine == null)
             {
@@ -119,7 +119,7 @@ public class NetWorthWidgetCategoryService(
                 targetLine.Categories.Any(c =>
                     c.Type == "Line"
                     && c.Subtype == "Name"
-                    && c.Value.Equals(line.Name, StringComparison.CurrentCultureIgnoreCase)
+                    && c.Value.Equals(line.Name, StringComparison.OrdinalIgnoreCase)
                 )
             )
             {

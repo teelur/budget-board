@@ -35,9 +35,7 @@ public class InstitutionService(
     {
         var userData = await GetCurrentUserAsync(userGuid);
         var today = nowProvider.Today;
-        return userData.Institutions
-            .Select(i => new InstitutionResponse(i, today))
-            .ToList();
+        return userData.Institutions.Select(i => new InstitutionResponse(i, today)).ToList();
     }
 
     /// <inheritdoc />
@@ -126,7 +124,7 @@ public class InstitutionService(
             logger.LogError("{LogMessage}", logLocalizer["InstitutionEmptyNameLog"]);
             throw new BudgetBoardServiceException(responseLocalizer["InstitutionEmptyNameError"]);
         }
-        if (institutions.Any(i => i.Name.Equals(name, StringComparison.InvariantCultureIgnoreCase)))
+        if (institutions.Any(i => i.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
         {
             logger.LogError("{LogMessage}", logLocalizer["InstitutionDuplicateNameLog"]);
             throw new BudgetBoardServiceException(

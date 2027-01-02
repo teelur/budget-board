@@ -25,7 +25,7 @@ internal static class BudgetHelpers
                     && !TransactionCategoriesHelpers.GetIsParentCategory(b.Category, allCategories)
                     && TransactionCategoriesHelpers
                         .GetParentCategory(b.Category, allCategories)
-                        .Equals(parentBudget.Category, StringComparison.CurrentCultureIgnoreCase)
+                        .Equals(parentBudget.Category, StringComparison.OrdinalIgnoreCase)
                 )
                 .DistinctBy(b => b.Category.ToLowerInvariant())
                 .ToList();
