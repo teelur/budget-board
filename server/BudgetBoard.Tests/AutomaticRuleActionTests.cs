@@ -873,8 +873,14 @@ public class AutomaticRuleActionTests
         );
     }
 
-    [Fact]
-    public async Task RunOneOffAutomaticRuleAsync_SetOperator_Date_SetsCorrectDate()
+    [Theory]
+    [InlineData("de-DE")]
+    [InlineData("fr-FR")]
+    // The Thai calendar reads the year of an ISO date differently, so this case needs the fix.
+    [InlineData("th-TH")]
+    public async Task RunOneOffAutomaticRuleAsync_SetOperator_Date_SetsCorrectDateInAnyLanguage(
+        string culture
+    )
     {
         var helper = new TestHelper();
         var mock = AutomaticRuleTestHelpers.UpdateMock();
@@ -909,6 +915,8 @@ public class AutomaticRuleActionTests
                 },
             ],
         };
+
+        CultureInfo.CurrentCulture = new CultureInfo(culture);
 
         await service.RunOneOffAutomaticRuleAsync(helper.demoUser.Id, rule);
 
