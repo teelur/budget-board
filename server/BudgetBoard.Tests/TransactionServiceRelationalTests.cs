@@ -59,6 +59,42 @@ public class TransactionServiceRelationalTests
             .WithMessage("TransactionAlreadyLinkedError");
     }
 
+    [Fact]
+    public async Task TransactionChanges_LoadOnlyTheTransactionsTheyWorkOn()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var context = CreateContext(o => o.UseSqlite(connection));
+        var (userId, source, target) = await SeedPairAsync(context);
+        var service = CreateService(context);
+        await service.LinkTransactionsAsync(userId, LinkRequest(source, target));
+        var unrelated = new TransactionFaker([source.AccountID]).Generate();
+        context.Transactions.Add(unrelated);
+        await context.SaveChangesAsync();
+
+        // Start each operation from nothing, as a new request would.
+        async Task ActAsync(Func<Task> act)
+        {
+            context.ChangeTracker.Clear();
+            await act();
+            context
+                .ChangeTracker.Entries<Transaction>()
+                .Select(e => e.Entity.ID)
+                .Should()
+                .BeSubsetOf([source.ID, target.ID]);
+        }
+
+        // Deleting one side of a link needs the other side loaded too.
+        await ActAsync(() => service.DeleteTransactionsAsync(userId, [source.ID]));
+        await ActAsync(() => service.RestoreTransactionsAsync(userId, [source.ID]));
+        await ActAsync(() =>
+            service.LinkTransactionsAsync(userId, LinkRequest(source, target))
+        );
+        await ActAsync(async () =>
+            (await service.UnlinkTransactionAsync(userId, source.ID)).Should().HaveCount(2)
+        );
+    }
+
     [PostgreSqlFact]
     public async Task AutoCategorizeTransactionsAsync_OnPostgres_SavesInsideATransaction()
     {

@@ -54,24 +54,10 @@ public class InstitutionService(
     }
 
     /// <inheritdoc />
-    public async Task DeleteInstitutionAsync(
-        Guid userGuid,
-        Guid id,
-        bool deleteTransactions,
-        bool deferSave = false
-    )
+    public async Task DeleteInstitutionAsync(Guid userGuid, Guid id, bool deferSave = false)
     {
         var userData = await GetCurrentUserAsync(userGuid);
         var institution = GetInstitutionById(userData.Institutions, id);
-
-        if (deleteTransactions)
-        {
-            var transactionsToDelete = institution
-                .Accounts.SelectMany(a => a.Transactions)
-                .Where(t => t.Deleted == null)
-                .ToList();
-            transactionsToDelete.ForEach(t => t.Deleted = nowProvider.UtcNow);
-        }
 
         var accountsToDelete = institution.Accounts.Where(a => a.Deleted == null).ToList();
         accountsToDelete.ForEach(a => a.Deleted = nowProvider.UtcNow);

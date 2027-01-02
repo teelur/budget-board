@@ -483,6 +483,36 @@ public class WidgetSettingsServiceTests
 
     #region UpdateWidgetSettingsAsync
     [Fact]
+    public async Task UpdateWidgetSettingsAsync_WhileTheConfigurationIsBeingEdited_Waits()
+    {
+        var helper = new TestHelper();
+        var service = CreateService(helper);
+        var widget = new WidgetSettings
+        {
+            WidgetType = WidgetTypes.NetWorth,
+            UserID = helper.demoUser.Id,
+        };
+        helper.UserDataContext.WidgetSettings.Add(widget);
+        await helper.UserDataContext.SaveChangesAsync();
+
+        var otherEdit = await NetWorthWidgetConfigurationLock.AcquireLockAsync(widget.ID);
+        var update = service.UpdateWidgetSettingsAsync(
+            helper.demoUser.Id,
+            [
+                new WidgetSettingsUpdateRequest
+                {
+                    ID = widget.ID,
+                    Configuration = new OptionalField<JsonElement?>(null),
+                },
+            ]
+        );
+
+        update.IsCompleted.Should().BeFalse();
+        otherEdit.Dispose();
+        await update.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
     public async Task UpdateWidgetSettingsAsync_WhenValidData_ShouldUpdateWidgetSettings()
     {
         // Arrange

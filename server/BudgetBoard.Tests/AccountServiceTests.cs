@@ -738,7 +738,7 @@ public class AccountServiceTests()
 
         // Assert
         institutionServiceMock.Verify(
-            isvc => isvc.DeleteInstitutionAsync(helper.demoUser.Id, institution.ID, false, true),
+            isvc => isvc.DeleteInstitutionAsync(helper.demoUser.Id, institution.ID, true),
             Times.Once
         );
     }
