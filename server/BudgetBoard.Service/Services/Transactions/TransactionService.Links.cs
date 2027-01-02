@@ -1,5 +1,6 @@
 ﻿using System.Data;
 using BudgetBoard.Database.Models;
+using BudgetBoard.Service.Helpers;
 using BudgetBoard.Service.Models;
 using Microsoft.EntityFrameworkCore;
 
@@ -63,7 +64,14 @@ public partial class TransactionService
         ITransactionLinkRequest request
     )
     {
-        await using var notificationScope = await notificationActivityService.BeginAsync(userGuid);
+        return await RunBalanceChangeAsync(userGuid, true, () => LinkByIdAsync(userGuid, request));
+    }
+
+    private async Task<IReadOnlyList<ITransactionResponse>> LinkByIdAsync(
+        Guid userGuid,
+        ITransactionLinkRequest request
+    )
+    {
         var userData = await GetCurrentUserAsync(
             userGuid,
             [request.TransactionID, request.LinkedTransactionID]

@@ -20,6 +20,15 @@ public class BalanceService(
     /// <inheritdoc />
     public async Task CreateBalancesAsync(Guid userGuid, IBalanceCreateRequest request)
     {
+        await BalanceLock.RunAsync(
+            userDataContext,
+            userGuid,
+            () => SaveNewBalanceAsync(userGuid, request)
+        );
+    }
+
+    private async Task SaveNewBalanceAsync(Guid userGuid, IBalanceCreateRequest request)
+    {
         var userData = await GetCurrentUserAsync(userGuid);
         var account = GetAccountById(userData, request.AccountID);
 
@@ -59,6 +68,15 @@ public class BalanceService(
     /// <inheritdoc />
     public async Task UpdateBalanceAsync(Guid userGuid, IBalanceUpdateRequest request)
     {
+        await BalanceLock.RunAsync(
+            userDataContext,
+            userGuid,
+            () => ApplyBalanceUpdateAsync(userGuid, request)
+        );
+    }
+
+    private async Task ApplyBalanceUpdateAsync(Guid userGuid, IBalanceUpdateRequest request)
+    {
         var userData = await GetCurrentUserAsync(userGuid);
         var balance = GetBalanceById(userData, request.ID);
         var account = GetAccountById(userData, balance.AccountID);
@@ -86,6 +104,15 @@ public class BalanceService(
 
     /// <inheritdoc />
     public async Task DeleteBalanceAsync(Guid userGuid, Guid guid)
+    {
+        await BalanceLock.RunAsync(
+            userDataContext,
+            userGuid,
+            () => RemoveBalanceAsync(userGuid, guid)
+        );
+    }
+
+    private async Task RemoveBalanceAsync(Guid userGuid, Guid guid)
     {
         var userData = await GetCurrentUserAsync(userGuid);
         var balance = GetBalanceById(userData, guid);

@@ -748,6 +748,25 @@ public class NotificationActivityServiceTests
         added.FinancialDetails.Should().Contain("NotificationMoreTransactions [1]");
     }
 
+    [Fact]
+    public async Task CompleteAsync_AfterTheOutcomeIsCaptured_DoesNotReadTheBudgetsAgain()
+    {
+        var fixture = new ActivityFixture(NotificationEventTypes.BudgetWarning);
+        fixture
+            .Budgets.Setup(b => b.ReadBudgetsAsync(fixture.UserId, It.IsAny<DateOnly>()))
+            .ReturnsAsync((IReadOnlyList<IBudgetResponse>)[]);
+        var scope = await fixture.Service.BeginAsync(fixture.UserId);
+
+        await scope.CaptureOutcomeAsync();
+        await scope.DisposeAsync();
+
+        // Once before the change and once after it.
+        fixture.Budgets.Verify(
+            b => b.ReadBudgetsAsync(fixture.UserId, It.IsAny<DateOnly>()),
+            Times.Exactly(2)
+        );
+    }
+
     private sealed class ActivityFixture
     {
         public TestHelper Helper { get; } = new();
