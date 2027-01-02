@@ -10,12 +10,7 @@ public partial class TransactionService
     /// <inheritdoc />
     public async Task ImportTransactionsAsync(Guid userGuid, ITransactionImportRequest request)
     {
-        await using var notificationScope = await notificationActivityService.BeginAsync(userGuid);
-        await BalanceLock.RunAsync(
-            userDataContext,
-            userGuid,
-            () => ImportRowsAsync(userGuid, request)
-        );
+        await RunBalanceChangeAsync(userGuid, true, () => ImportRowsAsync(userGuid, request));
     }
 
     private async Task ImportRowsAsync(Guid userGuid, ITransactionImportRequest request)

@@ -64,12 +64,7 @@ public partial class TransactionService
         ITransactionLinkRequest request
     )
     {
-        await using var notificationScope = await notificationActivityService.BeginAsync(userGuid);
-        return await BalanceLock.RunAsync(
-            userDataContext,
-            userGuid,
-            () => LinkByIdAsync(userGuid, request)
-        );
+        return await RunBalanceChangeAsync(userGuid, true, () => LinkByIdAsync(userGuid, request));
     }
 
     private async Task<IReadOnlyList<ITransactionResponse>> LinkByIdAsync(

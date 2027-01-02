@@ -68,6 +68,8 @@ internal class TestHelper
 
     private sealed class NoopNotificationActivityScope : INotificationActivityScope
     {
+        public Task CaptureOutcomeAsync() => Task.CompletedTask;
+
         public Task CompleteAsync() => Task.CompletedTask;
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;

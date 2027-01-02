@@ -129,6 +129,24 @@ public sealed class NotificationActivityService(
         }
     }
 
+    private async Task CaptureOutcomeAsync(ActivityBatch batch)
+    {
+        foreach (var month in batch.BudgetSnapshots.Keys)
+        {
+            try
+            {
+                batch.Outcomes[month] = await CaptureBudgetSnapshotAsync(batch.UserId, month);
+            }
+            catch (Exception exception)
+            {
+                logger.LogWarning(
+                    "{LogMessage}",
+                    logLocalizer["NotificationActivityCaptureFailedLog", exception.GetType().Name]
+                );
+            }
+        }
+    }
+
     private async Task CompleteAsync(ActivityBatch batch)
     {
         if (batch.IsCompleted)
@@ -145,7 +163,9 @@ public sealed class NotificationActivityService(
             {
                 try
                 {
-                    var currentSnapshot = await CaptureBudgetSnapshotAsync(batch.UserId, month);
+                    var currentSnapshot =
+                        batch.Outcomes.GetValueOrDefault(month)
+                        ?? await CaptureBudgetSnapshotAsync(batch.UserId, month);
                     await DispatchBudgetWarningsAsync(
                         batch.UserId,
                         previousSnapshot,
@@ -603,6 +623,7 @@ public sealed class NotificationActivityService(
         public ActivityBatch? Previous { get; } = previous;
         public bool HasBudgetWarningDestination { get; } = hasBudgetWarningDestination;
         public bool HasTransactionActivityDelivery { get; } = hasTransactionActivityDelivery;
+        public Dictionary<DateOnly, BudgetSnapshot> Outcomes { get; } = [];
         public Dictionary<Guid, Transaction> Transactions { get; } = [];
         public bool IsCompleted { get; set; }
     }
@@ -613,6 +634,9 @@ public sealed class NotificationActivityService(
         bool isOwner
     ) : INotificationActivityScope
     {
+        public Task CaptureOutcomeAsync() =>
+            isOwner ? service.CaptureOutcomeAsync(batch) : Task.CompletedTask;
+
         public Task CompleteAsync() => isOwner ? service.CompleteAsync(batch) : Task.CompletedTask;
 
         public async ValueTask DisposeAsync()

@@ -30,12 +30,9 @@ public partial class TransactionService(
         bool deferSave = false
     )
     {
-        await using var notificationScope = deferSave
-            ? null
-            : await notificationActivityService.BeginAsync(userGuid);
-        await BalanceLock.RunAsync(
-            userDataContext,
+        await RunBalanceChangeAsync(
             userGuid,
+            !deferSave,
             () => CreateForUserAsync(userGuid, request, deferSave)
         );
     }
@@ -47,7 +44,7 @@ public partial class TransactionService(
     )
     {
         var userData = await GetCurrentUserAsync(userGuid, []);
-        await CreateTransactionAsync(userData, request, deferSave);
+        await CreateTransactionAsync(userData, request, deferSave, null);
     }
 
     /// <inheritdoc />
@@ -57,10 +54,15 @@ public partial class TransactionService(
         bool deferSave = false
     )
     {
-        await using var notificationScope = deferSave
-            ? null
-            : await notificationActivityService.BeginAsync(userData.Id);
-        await CreateTransactionAsync(userData, request, deferSave, null);
+        await RunBalanceChangeAsync(
+            userData.Id,
+            !deferSave,
+            async () =>
+            {
+                await RefreshManualBalancesAsync(userData, request.AccountID);
+                return await CreateTransactionAsync(userData, request, deferSave, null);
+            }
+        );
     }
 
     private async Task<Transaction> CreateTransactionAsync(
@@ -153,7 +155,6 @@ public partial class TransactionService(
         ITransactionTransferCreateRequest request
     )
     {
-        await using var notificationScope = await notificationActivityService.BeginAsync(userGuid);
         if (request.Amount <= 0)
         {
             throw new BudgetBoardServiceException(
@@ -167,9 +168,9 @@ public partial class TransactionService(
             );
         }
 
-        return await BalanceLock.RunAsync(
-            userDataContext,
+        return await RunBalanceChangeAsync(
             userGuid,
+            true,
             () => CreateTransferSidesAsync(userGuid, request)
         );
     }
@@ -304,12 +305,9 @@ public partial class TransactionService(
         bool deferSave = false
     )
     {
-        await using var notificationScope = deferSave
-            ? null
-            : await notificationActivityService.BeginAsync(userGuid);
-        await BalanceLock.RunAsync(
-            userDataContext,
+        await RunBalanceChangeAsync(
             userGuid,
+            !deferSave,
             () => ApplyTransactionUpdatesAsync(userGuid, requests, deferSave)
         );
     }
@@ -444,12 +442,9 @@ public partial class TransactionService(
         bool deferSave = false
     )
     {
-        await using var notificationScope = deferSave
-            ? null
-            : await notificationActivityService.BeginAsync(userGuid);
-        await BalanceLock.RunAsync(
-            userDataContext,
+        await RunBalanceChangeAsync(
             userGuid,
+            !deferSave,
             () => SoftDeleteAsync(userGuid, transactionIds, deferSave)
         );
     }
@@ -509,12 +504,9 @@ public partial class TransactionService(
         bool deferSave = false
     )
     {
-        await using var notificationScope = deferSave
-            ? null
-            : await notificationActivityService.BeginAsync(userGuid);
-        await BalanceLock.RunAsync(
-            userDataContext,
+        await RunBalanceChangeAsync(
             userGuid,
+            !deferSave,
             () => UndoSoftDeleteAsync(userGuid, transactionIds, deferSave)
         );
     }
@@ -558,10 +550,9 @@ public partial class TransactionService(
         ITransactionSplitRequest transactionSplitRequest
     )
     {
-        await using var notificationScope = await notificationActivityService.BeginAsync(userGuid);
-        await BalanceLock.RunAsync(
-            userDataContext,
+        await RunBalanceChangeAsync(
             userGuid,
+            true,
             () => SplitAsync(userGuid, transactionSplitRequest)
         );
     }
@@ -616,6 +607,82 @@ public partial class TransactionService(
 
         await userDataContext.SaveChangesAsync();
         await notificationActivityService.TrackTransactionCreatedAsync(userGuid, splitTransaction);
+    }
+
+    /// <summary>
+    /// Runs a change under the user's balance lock. Budgets are compared from just before the
+    /// change to just after it, both while holding the lock, and notifications are sent once the
+    /// change is committed.
+    /// </summary>
+    private async Task<T> RunBalanceChangeAsync<T>(Guid userId, bool notify, Func<Task<T>> change)
+    {
+        INotificationActivityScope? notificationScope = null;
+        try
+        {
+            return await BalanceLock.RunAsync(
+                userDataContext,
+                userId,
+                async () =>
+                {
+                    notificationScope = notify
+                        ? await notificationActivityService.BeginAsync(userId)
+                        : null;
+                    var result = await change();
+                    if (notificationScope is not null)
+                    {
+                        await notificationScope.CaptureOutcomeAsync();
+                    }
+                    return result;
+                }
+            );
+        }
+        finally
+        {
+            if (notificationScope is not null)
+            {
+                await notificationScope.DisposeAsync();
+            }
+        }
+    }
+
+    private Task RunBalanceChangeAsync(Guid userId, bool notify, Func<Task> change) =>
+        RunBalanceChangeAsync(
+            userId,
+            notify,
+            async () =>
+            {
+                await change();
+                return true;
+            }
+        );
+
+    /// <summary>
+    /// A caller's data may have been loaded long before the lock was taken, for example at the
+    /// start of a sync, so reload the balances that are about to be added to.
+    /// </summary>
+    private async Task RefreshManualBalancesAsync(ApplicationUser userData, Guid accountId)
+    {
+        var account = userData.Accounts.FirstOrDefault(a => a.ID == accountId);
+        if (account?.Source != AccountSource.Manual)
+        {
+            return;
+        }
+
+        var loadedBalances = account
+            .Balances.Where(b => userDataContext.Entry(b).State == EntityState.Unchanged)
+            .ToList();
+        foreach (var balance in loadedBalances)
+        {
+            var entry = userDataContext.Entry(balance);
+            await entry.ReloadAsync();
+            if (entry.State == EntityState.Detached)
+            {
+                account.Balances.Remove(balance);
+            }
+        }
+
+        // Adds any balances created since the caller loaded the account.
+        await userDataContext.Balances.Where(b => b.AccountID == accountId).LoadAsync();
     }
 
     private async Task SaveDeletedStateAsync()
