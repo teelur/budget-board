@@ -17,7 +17,6 @@ public interface IUserSettingsResponse
     bool DisableBuiltInAccountTypes { get; }
     bool DisableBuiltInAssetTypes { get; }
     bool EnableAutoCategorizer { get; set; }
-    long? AutoCategorizerModelOID { get; set; }
     DateOnly? AutoCategorizerLastTrained { get; set; }
     DateOnly? AutoCategorizerModelStartDate { get; set; }
     DateOnly? AutoCategorizerModelEndDate { get; set; }
@@ -38,7 +37,6 @@ public class UserSettingsResponse : IUserSettingsResponse
     public bool DisableBuiltInAccountTypes { get; set; }
     public bool DisableBuiltInAssetTypes { get; set; }
     public bool EnableAutoCategorizer { get; set; }
-    public long? AutoCategorizerModelOID { get; set; }
     public DateOnly? AutoCategorizerLastTrained { get; set; }
     public DateOnly? AutoCategorizerModelStartDate { get; set; }
     public DateOnly? AutoCategorizerModelEndDate { get; set; }
@@ -76,7 +74,6 @@ public class UserSettingsResponse : IUserSettingsResponse
         DisableBuiltInAccountTypes = userSettings.DisableBuiltInAccountTypes;
         DisableBuiltInAssetTypes = userSettings.DisableBuiltInAssetTypes;
         EnableAutoCategorizer = userSettings.EnableAutoCategorizer;
-        AutoCategorizerModelOID = userSettings.AutoCategorizerModelOID;
         AutoCategorizerLastTrained = userSettings.AutoCategorizerLastTrained;
         AutoCategorizerModelStartDate = userSettings.AutoCategorizerModelStartDate;
         AutoCategorizerModelEndDate = userSettings.AutoCategorizerModelEndDate;

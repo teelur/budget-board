@@ -7,7 +7,7 @@ import { useUserSettings } from "~/providers/UserSettingsProvider/UserSettingsPr
 
 const RunAutoCategorizer = (): React.ReactNode => {
   const { t } = useTranslation();
-  const { autoCategorizerModelOID } = useUserSettings();
+  const { autoCategorizerLastTrained } = useUserSettings();
   const runAutomaticTransactionCategorizerMutation =
     useRunAutomaticTransactionCategorizerMutation();
 
@@ -21,7 +21,7 @@ const RunAutoCategorizer = (): React.ReactNode => {
         color="primary"
         size="compact-sm"
         w="100%"
-        disabled={autoCategorizerModelOID == null}
+        disabled={autoCategorizerLastTrained == null}
         loading={runAutomaticTransactionCategorizerMutation.isPending}
         onClick={() => runAutomaticTransactionCategorizerMutation.mutate()}
       >

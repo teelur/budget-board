@@ -1,5 +1,4 @@
 ﻿using BudgetBoard.Database.Data;
-using BudgetBoard.Database.Interfaces;
 using BudgetBoard.Database.Models;
 using BudgetBoard.Service.Helpers;
 using BudgetBoard.Service.Interfaces;
@@ -14,7 +13,6 @@ namespace BudgetBoard.Service;
 public class AutomaticTransactionCategorizerService(
     ILogger<IAutomaticTransactionCategorizerService> logger,
     UserDataContext userDataContext,
-    ILargeObjectStore largeObjectStore,
     INowProvider nowProvider,
     IStringLocalizer<ResponseStrings> responseLocalizer,
     IStringLocalizer<LogStrings> logLocalizer
@@ -61,11 +59,19 @@ public class AutomaticTransactionCategorizerService(
 
         var mlModel = AutomaticTransactionCategorizerHelper.Train(trainingTransactions);
 
-        // The ML model is serialized and stored as a large object in the database. If the user already has a model, it will be overwritten.
-        long objectId = userSettings.AutoCategorizerModelOID ?? 0;
-        objectId = await largeObjectStore.WriteLargeObjectAsync(objectId, mlModel);
+        // Saved together with the settings below, so the two cannot get out of step.
+        var storedModel = await userDataContext.AutoCategorizerModels.FindAsync(userGuid);
+        if (storedModel is null)
+        {
+            userDataContext.AutoCategorizerModels.Add(
+                new AutoCategorizerModel { UserID = userGuid, Data = mlModel }
+            );
+        }
+        else
+        {
+            storedModel.Data = mlModel;
+        }
 
-        userSettings.AutoCategorizerModelOID = objectId;
         userSettings.AutoCategorizerLastTrained = DateOnly.FromDateTime(nowProvider.Now);
         userSettings.AutoCategorizerModelStartDate = trainingTransactions.Min(t => t.Date);
         userSettings.AutoCategorizerModelEndDate = trainingTransactions.Max(t => t.Date);
@@ -78,7 +84,7 @@ public class AutomaticTransactionCategorizerService(
         var userData = await GetCurrentUserAsync(userGuid);
         var autoCategorizer =
             await AutomaticTransactionCategorizerHelper.CreateAutoCategorizerAsync(
-                largeObjectStore,
+                userDataContext,
                 userData
             );
         var allCategories = TransactionCategoriesHelpers.GetAllTransactionCategories(userData);
@@ -105,7 +111,7 @@ public class AutomaticTransactionCategorizerService(
         // Running manually only needs a trained model, even if new transactions are not
         // being categorized automatically.
         var autoCategorizer = await AutomaticTransactionCategorizerHelper.LoadAutoCategorizerAsync(
-            largeObjectStore,
+            userDataContext,
             userData
         );
         if (autoCategorizer is null)

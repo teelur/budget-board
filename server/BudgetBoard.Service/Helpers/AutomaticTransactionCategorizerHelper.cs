@@ -1,6 +1,7 @@
-// Based on output by ML.NET Model Builder.
-using BudgetBoard.Database.Interfaces;
+﻿// Based on output by ML.NET Model Builder.
+using BudgetBoard.Database.Data;
 using BudgetBoard.Database.Models;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.ML;
 using Microsoft.ML.Data;
 using Microsoft.ML.Transforms;
@@ -93,38 +94,28 @@ public class AutomaticTransactionCategorizerHelper(byte[] mlNetModel)
     }
 
     internal static async Task<AutomaticTransactionCategorizerHelper?> CreateAutoCategorizerAsync(
-        ILargeObjectStore largeObjectStore,
+        UserDataContext userDataContext,
         ApplicationUser userData
     )
     {
         // Only categorize automatically if the user has the autoCategorizer on.
         return userData.UserSettings?.EnableAutoCategorizer == true
-            ? await LoadAutoCategorizerAsync(largeObjectStore, userData)
+            ? await LoadAutoCategorizerAsync(userDataContext, userData)
             : null;
     }
 
     internal static async Task<AutomaticTransactionCategorizerHelper?> LoadAutoCategorizerAsync(
-        ILargeObjectStore largeObjectStore,
+        UserDataContext userDataContext,
         ApplicationUser userData
     )
     {
-        AutomaticTransactionCategorizerHelper? autoCategorizer = null;
+        var model = await userDataContext
+            .AutoCategorizerModels.AsNoTracking()
+            .FirstOrDefaultAsync(m => m.UserID == userData.Id);
 
-        if (userData.UserSettings?.AutoCategorizerModelOID is not null)
-        {
-            // Load the Large Object from the database
-            var autoCategorizerTrainingModel = await largeObjectStore.ReadLargeObjectAsync(
-                userData.UserSettings.AutoCategorizerModelOID.Value
-            );
-            if (autoCategorizerTrainingModel is not null && autoCategorizerTrainingModel.Length > 0)
-            {
-                autoCategorizer = new AutomaticTransactionCategorizerHelper(
-                    autoCategorizerTrainingModel
-                );
-            }
-        }
-
-        return autoCategorizer;
+        return model is { Data.Length: > 0 }
+            ? new AutomaticTransactionCategorizerHelper(model.Data)
+            : null;
     }
 
     private static PredictionEngine<ModelInput, ModelOutput> CreatePredictEngine(byte[] mlNetModel)

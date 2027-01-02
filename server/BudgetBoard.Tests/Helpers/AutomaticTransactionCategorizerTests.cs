@@ -1,4 +1,4 @@
-using BudgetBoard.Database.Interfaces;
+using BudgetBoard.Database.Data;
 using BudgetBoard.Database.Models;
 using BudgetBoard.Service.Helpers;
 using BudgetBoard.Service.Models;
@@ -206,138 +206,84 @@ public class AutomaticTransactionCategorizerTests
     public async Task CreateAutoCategorizerAsync_WhenUserSettingsAreMissing_ReturnsNull()
     {
         var user = new ApplicationUser { Id = account.UserID };
-        var store = new Mock<ILargeObjectStore>();
+        var context = CreateContextWithModel(user, [1]);
 
         var result = await AutomaticTransactionCategorizerHelper.CreateAutoCategorizerAsync(
-            store.Object,
+            context,
             user
         );
 
         result.Should().BeNull();
-        store.Verify(
-            largeObjectStore => largeObjectStore.ReadLargeObjectAsync(It.IsAny<long>()),
-            Times.Never
-        );
     }
 
     [Fact]
     public async Task CreateAutoCategorizerAsync_WhenAutoCategorizerIsDisabled_ReturnsNull()
     {
         var user = CreateUser(enabled: false);
-        var store = new Mock<ILargeObjectStore>();
+        var context = CreateContextWithModel(user, [1]);
 
         var result = await AutomaticTransactionCategorizerHelper.CreateAutoCategorizerAsync(
-            store.Object,
+            context,
             user
         );
 
         result.Should().BeNull();
-        store.Verify(
-            largeObjectStore => largeObjectStore.ReadLargeObjectAsync(It.IsAny<long>()),
-            Times.Never
-        );
     }
 
     [Fact]
-    public async Task CreateAutoCategorizerAsync_WhenModelOidIsMissing_ReturnsNull()
+    public async Task CreateAutoCategorizerAsync_WhenModelIsMissing_ReturnsNull()
     {
-        var user = CreateUser(modelObjectId: null);
-        var store = new Mock<ILargeObjectStore>();
-
         var result = await AutomaticTransactionCategorizerHelper.CreateAutoCategorizerAsync(
-            store.Object,
-            user
+            new TestHelper().UserDataContext,
+            CreateUser()
         );
 
         result.Should().BeNull();
-        store.Verify(
-            largeObjectStore => largeObjectStore.ReadLargeObjectAsync(It.IsAny<long>()),
-            Times.Never
-        );
-    }
-
-    [Fact]
-    public async Task CreateAutoCategorizerAsync_WhenModelBytesAreNull_ReturnsNull()
-    {
-        var user = CreateUser();
-        var store = new Mock<ILargeObjectStore>();
-        store
-            .Setup(largeObjectStore => largeObjectStore.ReadLargeObjectAsync(123))
-            .ReturnsAsync((byte[]?)null);
-
-        var result = await AutomaticTransactionCategorizerHelper.CreateAutoCategorizerAsync(
-            store.Object,
-            user
-        );
-
-        result.Should().BeNull();
-        store.Verify(largeObjectStore => largeObjectStore.ReadLargeObjectAsync(123), Times.Once);
-    }
-
-    [Fact]
-    public async Task CreateAutoCategorizerAsync_PassesFullModelObjectIdToStore()
-    {
-        const long modelObjectId = (long)uint.MaxValue + 1;
-        var user = CreateUser(modelObjectId: modelObjectId);
-        var store = new Mock<ILargeObjectStore>();
-        store
-            .Setup(largeObjectStore => largeObjectStore.ReadLargeObjectAsync(modelObjectId))
-            .ReturnsAsync((byte[]?)null);
-
-        await AutomaticTransactionCategorizerHelper.CreateAutoCategorizerAsync(store.Object, user);
-
-        store.Verify(
-            largeObjectStore => largeObjectStore.ReadLargeObjectAsync(modelObjectId),
-            Times.Once
-        );
     }
 
     [Fact]
     public async Task CreateAutoCategorizerAsync_WhenModelBytesAreEmpty_ReturnsNull()
     {
         var user = CreateUser();
-        var store = new Mock<ILargeObjectStore>();
-        store
-            .Setup(largeObjectStore => largeObjectStore.ReadLargeObjectAsync(123))
-            .ReturnsAsync([]);
+        var context = CreateContextWithModel(user, []);
 
         var result = await AutomaticTransactionCategorizerHelper.CreateAutoCategorizerAsync(
-            store.Object,
+            context,
             user
         );
 
         result.Should().BeNull();
-        store.Verify(largeObjectStore => largeObjectStore.ReadLargeObjectAsync(123), Times.Once);
     }
 
     [Fact]
     public async Task CreateAutoCategorizerAsync_WhenModelBytesAreValid_ReturnsCategorizer()
     {
         var user = CreateUser();
-        var store = new Mock<ILargeObjectStore>();
         var mlModel = AutomaticTransactionCategorizerHelper.Train(account.Transactions);
-        store
-            .Setup(largeObjectStore => largeObjectStore.ReadLargeObjectAsync(123))
-            .ReturnsAsync(mlModel);
+        var context = CreateContextWithModel(user, mlModel);
 
         var result = await AutomaticTransactionCategorizerHelper.CreateAutoCategorizerAsync(
-            store.Object,
+            context,
             user
         );
 
         result.Should().NotBeNull();
-        store.Verify(largeObjectStore => largeObjectStore.ReadLargeObjectAsync(123), Times.Once);
     }
 
-    private ApplicationUser CreateUser(bool enabled = true, long? modelObjectId = 123)
+    private static UserDataContext CreateContextWithModel(ApplicationUser user, byte[] data)
+    {
+        var context = new TestHelper().UserDataContext;
+        context.AutoCategorizerModels.Add(
+            new AutoCategorizerModel { UserID = user.Id, Data = data }
+        );
+        context.SaveChanges();
+        return context;
+    }
+
+    private ApplicationUser CreateUser(bool enabled = true)
     {
         var user = new ApplicationUser { Id = account.UserID };
-        user.UserSettings = new UserSettings
-        {
-            UserID = user.Id,
-            EnableAutoCategorizer = enabled,
-            AutoCategorizerModelOID = modelObjectId,
-        };
+        user.UserSettings = new UserSettings { UserID = user.Id, EnableAutoCategorizer = enabled };
         return user;
     }
 }
