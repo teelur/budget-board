@@ -48,7 +48,11 @@ public class LunchFlowService(
         var userData = await GetCurrentUserAsync(userGuid);
 
         var requestUrl = LunchFlowBaseUrl + LunchFlowAccountsEndpoint;
-        var response = await SendQuery(requestUrl, apiKey);
+        using var response = await TrySendQueryAsync(requestUrl, apiKey);
+        if (response == null)
+        {
+            throw new BudgetBoardServiceException(responseLocalizer["LunchFlowApiKeyRequestError"]);
+        }
 
         if (!response.IsSuccessStatusCode)
         {
@@ -173,29 +177,55 @@ public class LunchFlowService(
         return errors;
     }
 
-    private async Task<HttpResponseMessage> SendQuery(string uri, string apiKey)
+    /// <returns>The response, or null if the request could not be made or got no reply.</returns>
+    private async Task<HttpResponseMessage?> TrySendQueryAsync(string uri, string apiKey)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-        request.Headers.Add("x-api-key", apiKey);
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+            request.Headers.Add("x-api-key", apiKey);
 
-        var client = clientFactory.CreateClient();
-        return await client.SendAsync(request);
+            var client = clientFactory.CreateClient();
+            return await client.SendAsync(request);
+        }
+        // A timeout surfaces as a canceled task, and a malformed API key as a format error.
+        catch (Exception ex)
+            when (ex is HttpRequestException or TaskCanceledException or FormatException)
+        {
+            // Only the type is logged, since a format error can quote the API key.
+            logger.LogError(
+                "{LogMessage}",
+                logLocalizer["LunchFlowRequestErrorLog", ex.GetType().Name]
+            );
+            return null;
+        }
     }
 
-    private async Task<HttpResponseMessage> QueryLunchFlowAccountDataAsync(string apiKey)
+    /// <returns>The data, or null if LunchFlow did not return it.</returns>
+    private async Task<TData?> GetLunchFlowDataAsync<TData>(string uri, string apiKey)
+        where TData : class
     {
-        var requestUrl = LunchFlowBaseUrl + LunchFlowAccountsEndpoint;
-        return await SendQuery(requestUrl, apiKey);
-    }
+        using var response = await TrySendQueryAsync(uri, apiKey);
+        if (response == null)
+        {
+            return null;
+        }
 
-    private async Task<ILunchFlowAccountsData?> GetLunchFlowAccountsDataAsync(string apiKey)
-    {
-        var response = await QueryLunchFlowAccountDataAsync(apiKey);
+        // An error body can deserialize as an empty result, which would hide the failure.
+        if (!response.IsSuccessStatusCode)
+        {
+            logger.LogError(
+                "{LogMessage}",
+                logLocalizer["LunchFlowRequestStatusErrorLog", (int)response.StatusCode]
+            );
+            return null;
+        }
+
         var jsonString = await response.Content.ReadAsStringAsync();
 
         try
         {
-            return JsonSerializer.Deserialize<LunchFlowAccountsData>(jsonString, s_readOptions);
+            return JsonSerializer.Deserialize<TData>(jsonString, s_readOptions);
         }
         catch (JsonException jex)
         {
@@ -206,6 +236,12 @@ public class LunchFlowService(
             );
             return null;
         }
+    }
+
+    private async Task<ILunchFlowAccountsData?> GetLunchFlowAccountsDataAsync(string apiKey)
+    {
+        var requestUrl = LunchFlowBaseUrl + LunchFlowAccountsEndpoint;
+        return await GetLunchFlowDataAsync<LunchFlowAccountsData>(requestUrl, apiKey);
     }
 
     private async Task<List<string>> RefreshLunchFlowAccountsAsync(
@@ -281,7 +317,7 @@ public class LunchFlowService(
         return errors;
     }
 
-    private async Task<HttpResponseMessage> QueryLunchFlowTransactionDataAsync(
+    private async Task<ILunchFlowTransactionsData?> GetLunchFlowTransactionsDataAsync(
         string apiKey,
         string accountId
     )
@@ -291,30 +327,7 @@ public class LunchFlowService(
             + LunchFlowAccountsEndpoint
             + $"/{accountId}"
             + LunchFlowTransactionsEndpoint;
-        return await SendQuery(requestUrl, apiKey);
-    }
-
-    private async Task<ILunchFlowTransactionsData?> GetLunchFlowTransactionsDataAsync(
-        string apiKey,
-        string accountId
-    )
-    {
-        var response = await QueryLunchFlowTransactionDataAsync(apiKey, accountId);
-        var jsonString = await response.Content.ReadAsStringAsync();
-
-        try
-        {
-            return JsonSerializer.Deserialize<LunchFlowTransactionsData>(jsonString, s_readOptions);
-        }
-        catch (JsonException jex)
-        {
-            logger.LogError(
-                jex,
-                "{LogMessage}",
-                logLocalizer["LunchFlowDeserializationErrorLog", jex.Message]
-            );
-            return null;
-        }
+        return await GetLunchFlowDataAsync<LunchFlowTransactionsData>(requestUrl, apiKey);
     }
 
     private async Task<IList<string>> SyncTransactionsAsync(Guid userGuid)
@@ -443,7 +456,7 @@ public class LunchFlowService(
         return [];
     }
 
-    private async Task<HttpResponseMessage> QueryLunchFlowBalanceDataAsync(
+    private async Task<ILunchFlowBalancesData?> GetLunchFlowBalancesDataAsync(
         string apiKey,
         string accountId
     )
@@ -453,30 +466,7 @@ public class LunchFlowService(
             + LunchFlowAccountsEndpoint
             + $"/{accountId}"
             + LunchFlowBalancesEndpoint;
-        return await SendQuery(requestUrl, apiKey);
-    }
-
-    private async Task<ILunchFlowBalancesData?> GetLunchFlowBalancesDataAsync(
-        string apiKey,
-        string accountId
-    )
-    {
-        var response = await QueryLunchFlowBalanceDataAsync(apiKey, accountId);
-        var jsonString = await response.Content.ReadAsStringAsync();
-
-        try
-        {
-            return JsonSerializer.Deserialize<LunchFlowBalancesData>(jsonString, s_readOptions);
-        }
-        catch (JsonException jex)
-        {
-            logger.LogError(
-                jex,
-                "{LogMessage}",
-                logLocalizer["LunchFlowDeserializationErrorLog", jex.Message]
-            );
-            return null;
-        }
+        return await GetLunchFlowDataAsync<LunchFlowBalancesData>(requestUrl, apiKey);
     }
 
     private async Task<IList<string>> SyncBalancesAsync(Guid userGuid)
