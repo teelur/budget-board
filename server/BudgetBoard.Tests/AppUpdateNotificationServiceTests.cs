@@ -171,12 +171,7 @@ public sealed class AppUpdateNotificationServiceTests
         await service.CheckAsync(user.Id, CancellationToken.None);
         update = update with { LatestVersion = "v3.1.0", Url = "https://example.com/release" };
         await service.CheckAsync(user.Id, CancellationToken.None);
-        await CreateService(
-                context,
-                updates.Object,
-                dispatcher.Object,
-                currentVersion: "invalid"
-            )
+        await CreateService(context, updates.Object, dispatcher.Object, currentVersion: "invalid")
             .CheckAsync(user.Id, CancellationToken.None);
 
         dispatcher.Verify(d => d.TryDispatchAsync(It.IsAny<NotificationEvent>()), Times.Never);
@@ -250,7 +245,7 @@ public sealed class AppUpdateNotificationServiceTests
         {
             UserID = user.Id,
             Name = "updates",
-            Provider = "test",
+            Provider = NotificationDestinationProvider.Webhook,
             Configuration = "{}",
             EventTypes = "[\"app_update_available\"]",
         };
@@ -263,7 +258,7 @@ public sealed class AppUpdateNotificationServiceTests
             broadcaster
         );
         var external = new Mock<INotificationDestinationProvider>();
-        external.SetupGet(p => p.Provider).Returns("test");
+        external.SetupGet(p => p.Provider).Returns(NotificationDestinationProvider.Webhook);
         external
             .Setup(p =>
                 p.SendAsync(
@@ -403,9 +398,7 @@ public sealed class AppUpdateNotificationServiceTests
             .Should()
             .Be(kept ? 1 : 0);
         (await context.InboxNotifications.CountAsync(n => n.UserID == users[1].Id)).Should().Be(1);
-        (await subscription!.WaitAsync(TimeSpan.Zero, CancellationToken.None))
-            .Should()
-            .Be(!kept);
+        (await subscription!.WaitAsync(TimeSpan.Zero, CancellationToken.None)).Should().Be(!kept);
         dispatcher.Verify(d => d.TryDispatchAsync(It.IsAny<NotificationEvent>()), Times.Never);
     }
 
@@ -443,10 +436,7 @@ public sealed class AppUpdateNotificationServiceTests
         dispatcher.Verify(d => d.TryDispatchAsync(It.IsAny<NotificationEvent>()), Times.Never);
     }
 
-    private static void AddSuperuserRole(
-        UserDataContext context,
-        params ApplicationUser[] users
-    )
+    private static void AddSuperuserRole(UserDataContext context, params ApplicationUser[] users)
     {
         var role = new IdentityRole<Guid>(SuperuserConstants.RoleName) { Id = Guid.NewGuid() };
         context.Roles.Add(role);
@@ -466,9 +456,7 @@ public sealed class AppUpdateNotificationServiceTests
                 )
             )
             .ReturnsAsync(true);
-        dispatcher
-            .Setup(d => d.TryDispatchAsync(It.IsAny<NotificationEvent>()))
-            .ReturnsAsync(true);
+        dispatcher.Setup(d => d.TryDispatchAsync(It.IsAny<NotificationEvent>())).ReturnsAsync(true);
         return dispatcher;
     }
 

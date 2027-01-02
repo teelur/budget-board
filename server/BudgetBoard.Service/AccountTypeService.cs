@@ -34,10 +34,8 @@ public class AccountTypeService(
         {
             Value = request.Value,
             Parent = request.Parent,
-            Classification = ResolveClassification(
-                request.Parent,
-                request.Classification,
-                allAccountTypes
+            Classification = EnumText<AccountTypeClassification>.Parse(
+                ResolveClassification(request.Parent, request.Classification, allAccountTypes)
             ),
             UserID = userData.Id,
         };
@@ -63,7 +61,8 @@ public class AccountTypeService(
         ValidateAccountTypeData(
             request.Value ?? accountType.Value,
             request.Parent ?? accountType.Parent,
-            request.Classification ?? accountType.Classification,
+            request.Classification
+                ?? EnumText<AccountTypeClassification>.From(accountType.Classification),
             allAccountTypes.Where(a => a.ID != request.ID)
         );
 
@@ -96,15 +95,17 @@ public class AccountTypeService(
         if (
             request.Classification != null
             && !request.Classification.Equals(
-                accountType.Classification,
+                EnumText<AccountTypeClassification>.From(accountType.Classification),
                 StringComparison.OrdinalIgnoreCase
             )
         )
         {
-            accountType.Classification = ResolveClassification(
-                request.Parent ?? accountType.Parent,
-                request.Classification,
-                allAccountTypes
+            accountType.Classification = EnumText<AccountTypeClassification>.Parse(
+                ResolveClassification(
+                    request.Parent ?? accountType.Parent,
+                    request.Classification,
+                    allAccountTypes
+                )
             );
             UpdateChildrenClassification(
                 userData.AccountTypes,
@@ -133,7 +134,7 @@ public class AccountTypeService(
         static void UpdateChildrenClassification(
             ICollection<AccountType> accountTypes,
             string parentValue,
-            string newClassification
+            AccountTypeClassification newClassification
         )
         {
             foreach (
@@ -335,7 +336,7 @@ public class AccountTypeService(
 
         void ThrowIfInvalidClassification(string classification)
         {
-            if (!AccountTypeClassification.IsValid(classification))
+            if (!EnumText<AccountTypeClassification>.TryParse(classification, out _))
             {
                 logger.LogError(
                     "{LogMessage}",

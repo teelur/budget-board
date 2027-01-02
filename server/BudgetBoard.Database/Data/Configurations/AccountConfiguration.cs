@@ -19,12 +19,13 @@ internal sealed class AccountConfiguration : IEntityTypeConfiguration<Account>
             .WithMany(i => i.Accounts)
             .HasForeignKey(e => e.InstitutionID);
 
+        builder.Property(e => e.Source).HasConversion(new EnumTextConverter<AccountSource>());
         builder.ToTable(
             "Account",
             table =>
                 table.HasCheckConstraint(
                     "CK_Account_Source_Valid",
-                    $"\"Source\" IN ('{AccountSource.Manual}', '{AccountSource.SimpleFIN}', '{AccountSource.LunchFlow}')"
+                    $"\"Source\" IN ('{string.Join("', '", EnumText<AccountSource>.All)}')"
                 )
         );
     }

@@ -50,7 +50,7 @@ public class AccountResponse : IAccountResponse
         Deleted = account.Deleted;
         Index = account.Index;
         InterestRate = account.InterestRate;
-        Source = account.Source;
+        Source = EnumText<AccountSource>.From(account.Source);
         UserID = account.UserID;
     }
 

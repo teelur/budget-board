@@ -34,7 +34,9 @@ public class NotificationNativeProviderTests
             new NotificationDestinationRequest
             {
                 Name = "ntfy",
-                Provider = NotificationDestinationProviders.Ntfy,
+                Provider = EnumText<NotificationDestinationProvider>.From(
+                    NotificationDestinationProvider.Ntfy
+                ),
                 NtfyServerUrl = "https://ntfy.example/",
                 NtfyTopic = "budget-board",
                 NtfyAccessToken = "secret",
@@ -44,7 +46,7 @@ public class NotificationNativeProviderTests
         );
 
         var sent = await sender.SendAsync(
-            CreateDestination(NotificationDestinationProviders.Ntfy, configuration),
+            CreateDestination(NotificationDestinationProvider.Ntfy, configuration),
             new NotificationEvent(Guid.NewGuid(), "sync_failed", "Sync failed"),
             CancellationToken.None
         );
@@ -79,7 +81,9 @@ public class NotificationNativeProviderTests
             new NotificationDestinationRequest
             {
                 Name = "discord",
-                Provider = NotificationDestinationProviders.Discord,
+                Provider = EnumText<NotificationDestinationProvider>.From(
+                    NotificationDestinationProvider.Discord
+                ),
                 DiscordWebhookUrl = "https://discord.com/api/webhooks/123456789012345678/secret",
                 EventTypes = [],
             },
@@ -87,7 +91,7 @@ public class NotificationNativeProviderTests
         );
 
         var sent = await sender.SendAsync(
-            CreateDestination(NotificationDestinationProviders.Discord, configuration),
+            CreateDestination(NotificationDestinationProvider.Discord, configuration),
             new NotificationEvent(Guid.NewGuid(), "sync_failed", "Sync failed"),
             CancellationToken.None
         );
@@ -136,13 +140,15 @@ public class NotificationNativeProviderTests
             new NotificationDestinationRequest
             {
                 Name = "ntfy",
-                Provider = NotificationDestinationProviders.Ntfy,
+                Provider = EnumText<NotificationDestinationProvider>.From(
+                    NotificationDestinationProvider.Ntfy
+                ),
                 NtfyTopic = "budget-board",
                 EventTypes = [],
             },
             null
         );
-        var destination = CreateDestination(NotificationDestinationProviders.Ntfy, configuration);
+        var destination = CreateDestination(NotificationDestinationProvider.Ntfy, configuration);
         destination.IncludeFinancialDetails = true;
 
         await sender.SendAsync(
@@ -152,7 +158,8 @@ public class NotificationNativeProviderTests
         );
 
         handler.Markdown.Should().Be("yes");
-        handler.Body.Should()
+        handler
+            .Body.Should()
             .Contain("- **Market**")
             .And.Contain("12/22/2026 · Food: Groceries — **-$42.50**");
     }
@@ -178,16 +185,15 @@ public class NotificationNativeProviderTests
             new NotificationDestinationRequest
             {
                 Name = "discord",
-                Provider = NotificationDestinationProviders.Discord,
+                Provider = EnumText<NotificationDestinationProvider>.From(
+                    NotificationDestinationProvider.Discord
+                ),
                 DiscordWebhookUrl = "https://discord.com/api/webhooks/123456789012345678/secret",
                 EventTypes = [],
             },
             null
         );
-        var destination = CreateDestination(
-            NotificationDestinationProviders.Discord,
-            configuration
-        );
+        var destination = CreateDestination(NotificationDestinationProvider.Discord, configuration);
         destination.IncludeFinancialDetails = true;
 
         await sender.SendAsync(
@@ -205,8 +211,7 @@ public class NotificationNativeProviderTests
             .GetString()
             .Should()
             .Be($"12/22/2026 · Food: Groceries{Environment.NewLine}-$42.50");
-        fields[1].GetProperty("value").GetString().Should()
-            .Be("NotificationMoreTransactions [2]");
+        fields[1].GetProperty("value").GetString().Should().Be("NotificationMoreTransactions [2]");
     }
 
     [Fact]
@@ -230,29 +235,26 @@ public class NotificationNativeProviderTests
             new NotificationDestinationRequest
             {
                 Name = "discord",
-                Provider = NotificationDestinationProviders.Discord,
+                Provider = EnumText<NotificationDestinationProvider>.From(
+                    NotificationDestinationProvider.Discord
+                ),
                 DiscordWebhookUrl = "https://discord.com/api/webhooks/123456789012345678/secret",
                 EventTypes = [],
             },
             null
         );
-        var destination = CreateDestination(
-            NotificationDestinationProviders.Discord,
-            configuration
-        );
+        var destination = CreateDestination(NotificationDestinationProvider.Discord, configuration);
         destination.IncludeFinancialDetails = true;
         var items = Enumerable
             .Range(0, 10)
-            .Select(_ =>
-                new NotificationTransactionItem(
-                    new DateOnly(2026, 12, 22),
-                    new string('M', 500),
-                    new string('C', 1500),
-                    -42.5m,
-                    "12/22/2026",
-                    new string('A', 1200)
-                )
-            )
+            .Select(_ => new NotificationTransactionItem(
+                new DateOnly(2026, 12, 22),
+                new string('M', 500),
+                new string('C', 1500),
+                -42.5m,
+                "12/22/2026",
+                new string('A', 1200)
+            ))
             .ToList();
         var notification = new NotificationEvent(
             Guid.NewGuid(),
@@ -270,7 +272,8 @@ public class NotificationNativeProviderTests
         var characterCount =
             embed.GetProperty("title").GetString()!.Length
             + embed.GetProperty("description").GetString()!.Length
-            + fields.EnumerateArray()
+            + fields
+                .EnumerateArray()
                 .Sum(field =>
                     field.GetProperty("name").GetString()!.Length
                     + field.GetProperty("value").GetString()!.Length
@@ -298,7 +301,9 @@ public class NotificationNativeProviderTests
                 new NotificationDestinationRequest
                 {
                     Name = "discord",
-                    Provider = NotificationDestinationProviders.Discord,
+                    Provider = EnumText<NotificationDestinationProvider>.From(
+                        NotificationDestinationProvider.Discord
+                    ),
                     DiscordWebhookUrl = webhookUrl,
                     EventTypes = [],
                 },
@@ -330,7 +335,7 @@ public class NotificationNativeProviderTests
         );
 
         var sent = await sender.SendAsync(
-            CreateDestination(NotificationDestinationProviders.Discord, configuration),
+            CreateDestination(NotificationDestinationProvider.Discord, configuration),
             new NotificationEvent(Guid.NewGuid(), "sync_failed", "Sync failed"),
             CancellationToken.None
         );
@@ -340,13 +345,16 @@ public class NotificationNativeProviderTests
     }
 
     [Theory]
-    [InlineData(NotificationDestinationProviders.Webhook, false)]
-    [InlineData(NotificationDestinationProviders.Ntfy, false)]
-    [InlineData(NotificationDestinationProviders.Discord, false)]
-    [InlineData(NotificationDestinationProviders.Webhook, true)]
-    [InlineData(NotificationDestinationProviders.Ntfy, true)]
-    [InlineData(NotificationDestinationProviders.Discord, true)]
-    public async Task SendAsync_LogsSafeFailureAndReturnsFalse(string provider, bool throws)
+    [InlineData(NotificationDestinationProvider.Webhook, false)]
+    [InlineData(NotificationDestinationProvider.Ntfy, false)]
+    [InlineData(NotificationDestinationProvider.Discord, false)]
+    [InlineData(NotificationDestinationProvider.Webhook, true)]
+    [InlineData(NotificationDestinationProvider.Ntfy, true)]
+    [InlineData(NotificationDestinationProvider.Discord, true)]
+    public async Task SendAsync_LogsSafeFailureAndReturnsFalse(
+        NotificationDestinationProvider provider,
+        bool throws
+    )
     {
         var factory = new Mock<IHttpClientFactory>();
         var handler = new FailureHandler(throws);
@@ -358,20 +366,20 @@ public class NotificationNativeProviderTests
         var responseLocalizer = TestHelper.CreateMockLocalizer<ApiResponseStrings>();
         INotificationDestinationProvider sender = provider switch
         {
-            NotificationDestinationProviders.Webhook => new NotificationWebhookSender(
+            NotificationDestinationProvider.Webhook => new NotificationWebhookSender(
                 factory.Object,
                 new RecordingLogger<NotificationWebhookSender>(logs),
                 logLocalizer,
                 responseLocalizer
             ),
-            NotificationDestinationProviders.Ntfy => new NotificationNtfySender(
+            NotificationDestinationProvider.Ntfy => new NotificationNtfySender(
                 factory.Object,
                 new RecordingLogger<NotificationNtfySender>(logs),
                 logLocalizer,
                 responseLocalizer,
                 CreateMessageLocalizer()
             ),
-            NotificationDestinationProviders.Discord => new NotificationDiscordSender(
+            NotificationDestinationProvider.Discord => new NotificationDiscordSender(
                 factory.Object,
                 new RecordingLogger<NotificationDiscordSender>(logs),
                 logLocalizer,
@@ -383,7 +391,7 @@ public class NotificationNativeProviderTests
         var request = new NotificationDestinationRequest
         {
             Name = "target",
-            Provider = provider,
+            Provider = EnumText<NotificationDestinationProvider>.From(provider),
             Url = "https://example.test/secret",
             NtfyServerUrl = "https://example.test",
             NtfyTopic = "topic",
@@ -418,14 +426,14 @@ public class NotificationNativeProviderTests
     }
 
     private static NotificationDestination CreateDestination(
-        string provider,
+        NotificationDestinationProvider provider,
         string configuration
     ) =>
         new()
         {
             ID = Guid.NewGuid(),
             UserID = Guid.NewGuid(),
-            Name = provider,
+            Name = EnumText<NotificationDestinationProvider>.From(provider),
             Provider = provider,
             Configuration = configuration,
             EventTypes = "[]",

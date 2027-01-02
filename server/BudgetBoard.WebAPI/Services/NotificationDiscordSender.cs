@@ -23,7 +23,7 @@ public sealed class NotificationDiscordSender(
     private const int MaxDescriptionLength = 4000;
     private const int MaxDetailsLength = 1000;
 
-    public string Provider => NotificationDestinationProviders.Discord;
+    public NotificationDestinationProvider Provider => NotificationDestinationProvider.Discord;
 
     public string BuildConfiguration(
         NotificationDestinationRequest request,
@@ -146,7 +146,8 @@ public sealed class NotificationDiscordSender(
             const string fieldName = "Details";
             var maxValueLength = Math.Min(MaxDetailsLength, maxCharacters - fieldName.Length);
             return maxValueLength > 0
-                ? [
+                ?
+                [
                     new DiscordEmbedField(
                         fieldName,
                         NotificationMessageFormatter.Truncate(financialDetails, maxValueLength)

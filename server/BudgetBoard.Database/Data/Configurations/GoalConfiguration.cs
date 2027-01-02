@@ -23,6 +23,9 @@ internal sealed class GoalConfiguration : IEntityTypeConfiguration<Goal>
             .HasForeignKey(e => e.CategoryID)
             .OnDelete(DeleteBehavior.NoAction);
 
+        builder
+            .Property(e => e.PayoffStrategy)
+            .HasConversion(new EnumTextConverter<GoalPayoffStrategy>());
         builder.ToTable("Goal");
     }
 }

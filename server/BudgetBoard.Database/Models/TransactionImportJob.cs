@@ -10,7 +10,8 @@ public class TransactionImportJob
 
     public ApplicationUser? User { get; set; }
 
-    public required string Status { get; set; } = TransactionImportJobStatuses.Pending;
+    public required TransactionImportJobStatus Status { get; set; } =
+        TransactionImportJobStatus.Pending;
 
     public required string Payload { get; set; }
 

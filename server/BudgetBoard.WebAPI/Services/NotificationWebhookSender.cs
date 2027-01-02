@@ -22,7 +22,7 @@ public sealed partial class NotificationWebhookSender(
 {
     public const string ClientName = "NotificationWebhook";
 
-    public string Provider => NotificationDestinationProviders.Webhook;
+    public NotificationDestinationProvider Provider => NotificationDestinationProvider.Webhook;
 
     internal static SocketsHttpHandler CreateNotificationHttpMessageHandler(
         IStringLocalizer<ResponseStrings> serviceResponseLocalizer,
@@ -66,12 +66,10 @@ public sealed partial class NotificationWebhookSender(
         var headers = request.Headers is null
             ? previous?.Headers ?? new Dictionary<string, string>()
             : request.Headers.ToDictionary(
-                header =>
-                    header.Key,
+                header => header.Key,
                 header =>
                     header.Value == NotificationSecretMask.Masked
-                        ? previous?.Headers.GetValueOrDefault(header.Key)
-                            ?? header.Value
+                        ? previous?.Headers.GetValueOrDefault(header.Key) ?? header.Value
                         : header.Value,
                 StringComparer.Ordinal
             );
@@ -286,7 +284,9 @@ public sealed partial class NotificationWebhookSender(
                     match.Groups[1].Value == "transaction_details"
                         ? includeFinancialDetails
                             ? RenderTransactionDetails()
-                            : configuration.ContentType == "application/json" ? "[]" : ""
+                            : configuration.ContentType == "application/json"
+                                ? "[]"
+                                : ""
                         : Encode(
                             match.Groups[1].Value switch
                             {

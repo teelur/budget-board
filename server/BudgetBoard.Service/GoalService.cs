@@ -79,9 +79,13 @@ public class GoalService(
             accounts.Add(account);
         }
 
+        GoalPayoffStrategy? payoffStrategy = null;
         if (request.PayoffStrategy != null)
         {
-            ValidatePayoffStrategy(request.PayoffStrategy, hasCategory ? 0 : runningBalance);
+            payoffStrategy = ParsePayoffStrategy(
+                request.PayoffStrategy,
+                hasCategory ? 0 : runningBalance
+            );
         }
 
         // Payoff goals track a debt balance, so they cannot use a category. The balance of the
@@ -102,7 +106,7 @@ public class GoalService(
 
         var newGoal = new Goal
         {
-            PayoffStrategy = request.PayoffStrategy,
+            PayoffStrategy = payoffStrategy,
             Name = request.Name,
             CompleteDate = request.CompleteDate,
             Amount = request.Amount,
@@ -287,9 +291,10 @@ public class GoalService(
             );
         }
 
+        GoalPayoffStrategy? payoffStrategy = null;
         if (request.PayoffStrategy.IsSpecified && request.PayoffStrategy.Value != null)
         {
-            ValidatePayoffStrategy(request.PayoffStrategy.Value, goal.InitialAmount);
+            payoffStrategy = ParsePayoffStrategy(request.PayoffStrategy.Value, goal.InitialAmount);
         }
 
         if (goal.CategoryID.HasValue && request.Amount <= 0)
@@ -304,9 +309,7 @@ public class GoalService(
             if (!goal.CategoryID.HasValue)
             {
                 logger.LogError("{LogMessage}", logLocalizer["GoalUpdateAccountsLog"]);
-                throw new BudgetBoardServiceException(
-                    responseLocalizer["GoalUpdateAccountsError"]
-                );
+                throw new BudgetBoardServiceException(responseLocalizer["GoalUpdateAccountsError"]);
             }
 
             var accountIds = request.AccountIds.ToHashSet();
@@ -320,9 +323,7 @@ public class GoalService(
             }
 
             // Deleted accounts are not offered for selection, so keep them in case they are restored.
-            accounts = accounts
-                .Union(goal.Accounts.Where(a => a.Deleted.HasValue))
-                .ToList();
+            accounts = accounts.Union(goal.Accounts.Where(a => a.Deleted.HasValue)).ToList();
         }
 
         // A category the user named themselves keeps its name.
@@ -351,7 +352,7 @@ public class GoalService(
         }
         if (request.PayoffStrategy.IsSpecified)
         {
-            goal.PayoffStrategy = request.PayoffStrategy.Value;
+            goal.PayoffStrategy = payoffStrategy;
         }
         if (accounts != null)
         {
@@ -449,15 +450,17 @@ public class GoalService(
         }
     }
 
-    private void ValidatePayoffStrategy(string strategy, decimal startingBalance)
+    private GoalPayoffStrategy ParsePayoffStrategy(string text, decimal startingBalance)
     {
-        if (!GoalPayoffStrategy.IsValid(strategy) || startingBalance >= 0)
+        if (!EnumText<GoalPayoffStrategy>.TryParse(text, out var strategy) || startingBalance >= 0)
         {
             logger.LogError("{LogMessage}", logLocalizer["GoalInvalidPayoffStrategyLog"]);
             throw new BudgetBoardServiceException(
                 responseLocalizer["GoalInvalidPayoffStrategyError"]
             );
         }
+
+        return strategy;
     }
 
     private async Task<bool> TryCompleteGoalAsync(Guid userGuid, Goal goal, DateOnly completedDate)
@@ -650,12 +653,7 @@ public class GoalService(
     /// Earlier and later months are left alone. Budgets are created and updated through the budget
     /// service, so the parent budget is raised to cover the goal.
     /// </summary>
-    private async Task UpdateGoalBudgetAsync(
-        Guid userId,
-        Goal goal,
-        DateOnly today,
-        decimal limit
-    )
+    private async Task UpdateGoalBudgetAsync(Guid userId, Goal goal, DateOnly today, decimal limit)
     {
         if (goal.Category == null || limit <= 0)
         {
@@ -689,9 +687,7 @@ public class GoalService(
                 autoManageParents: false
             );
             budget = await userDataContext.Budgets.FirstOrDefaultAsync(b =>
-                b.UserID == userId
-                && b.Month == month
-                && b.Category == goal.Category.Value
+                b.UserID == userId && b.Month == month && b.Category == goal.Category.Value
             );
         }
 
