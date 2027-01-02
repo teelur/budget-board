@@ -22,6 +22,10 @@ internal sealed class TransactionConfiguration : IEntityTypeConfiguration<Transa
         builder.HasIndex(e => e.RecurringRuleID);
         builder.Property(e => e.RecurringLinkSource).HasConversion<string>().HasMaxLength(32);
 
+        // Deleting and restoring move money in the account's balances. Checking the value that was
+        // loaded makes the second of two simultaneous requests fail instead of moving it again.
+        builder.Property(e => e.Deleted).IsConcurrencyToken();
+
         builder.Property(e => e.Source).HasConversion(new EnumTextConverter<TransactionSource>());
         builder.ToTable("Transaction");
     }

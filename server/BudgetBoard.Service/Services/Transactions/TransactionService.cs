@@ -447,7 +447,7 @@ public partial class TransactionService(
 
         if (!deferSave)
         {
-            await userDataContext.SaveChangesAsync();
+            await SaveDeletedStateAsync();
         }
     }
 
@@ -484,7 +484,7 @@ public partial class TransactionService(
 
         if (!deferSave)
         {
-            await userDataContext.SaveChangesAsync();
+            await SaveDeletedStateAsync();
         }
     }
 
@@ -543,6 +543,21 @@ public partial class TransactionService(
 
         await userDataContext.SaveChangesAsync();
         await notificationActivityService.TrackTransactionCreatedAsync(userGuid, splitTransaction);
+    }
+
+    private async Task SaveDeletedStateAsync()
+    {
+        try
+        {
+            await userDataContext.SaveChangesAsync();
+        }
+        catch (DbUpdateConcurrencyException exception)
+        {
+            throw new BudgetBoardServiceException(
+                responseLocalizer["TransactionChangedError"],
+                exception
+            );
+        }
     }
 
     /// <summary>

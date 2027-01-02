@@ -976,6 +976,7 @@ partial class UserDataContextModelSnapshot : ModelSnapshot
                     .HasColumnType("date");
 
                 b.Property<DateTime?>("Deleted")
+                    .IsConcurrencyToken()
                     .HasColumnType("timestamp with time zone");
 
                 b.Property<string>("MerchantName")

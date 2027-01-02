@@ -95,6 +95,95 @@ public class TransactionServiceRelationalTests
         );
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DeleteAndRestoreTransactionsAsync_WhenTwoRequestsRace_MoveTheBalanceOnce(
+        bool restoring
+    )
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var first = CreateContext(o => o.UseSqlite(connection));
+        var (userId, source, _) = await SeedPairAsync(first);
+        var account = await first.Accounts.SingleAsync(a => a.ID == source.AccountID);
+        account.Source = AccountSource.Manual;
+        first.Balances.Add(
+            new Balance
+            {
+                AccountID = account.ID,
+                Date = source.Date,
+                Amount = 100,
+            }
+        );
+        await first.SaveChangesAsync();
+        Guid[] ids = [source.ID];
+        if (restoring)
+        {
+            await CreateService(first).DeleteTransactionsAsync(userId, ids);
+        }
+
+        // The second request reads everything before the first one saves.
+        await using var second = CreateContext(o => o.UseSqlite(connection));
+        await second
+            .Accounts.Include(a => a.Transactions)
+            .Include(a => a.Balances)
+            .LoadAsync();
+        Task ChangeAsync(UserDataContext context) =>
+            restoring
+                ? CreateService(context).RestoreTransactionsAsync(userId, ids)
+                : CreateService(context).DeleteTransactionsAsync(userId, ids);
+
+        await ChangeAsync(first);
+        var balance = await ReadBalanceAsync();
+        var late = () => ChangeAsync(second);
+
+        await late.Should()
+            .ThrowAsync<BudgetBoardServiceException>()
+            .WithMessage("TransactionChangedError");
+        (await ReadBalanceAsync()).Should().Be(balance);
+
+        Task<decimal> ReadBalanceAsync() =>
+            first
+                .Balances.AsNoTracking()
+                .Where(b => b.AccountID == account.ID)
+                .Select(b => b.Amount)
+                .SingleAsync();
+    }
+
+    // PostgreSQL stores times less precisely than .NET, which the check on the deleted time must
+    // survive.
+    [PostgreSqlFact]
+    public async Task DeleteAndRestoreTransactionsAsync_OnPostgres_MatchTheSavedDeletedTime()
+    {
+        var connectionString = new NpgsqlConnectionStringBuilder(
+            Environment.GetEnvironmentVariable("BUDGET_BOARD_TEST_POSTGRES_CONNECTION_STRING")
+        )
+        {
+            Database = $"transaction_tests_{Guid.NewGuid():N}",
+        }.ConnectionString;
+        await using var context = CreateContext(o => o.UseNpgsql(connectionString));
+        try
+        {
+            var (userId, source, _) = await SeedPairAsync(context);
+            var service = CreateService(context, nowProvider: new NowProvider());
+
+            await service.DeleteTransactionsAsync(userId, [source.ID]);
+            await service.RestoreTransactionsAsync(userId, [source.ID]);
+            await service.DeleteTransactionsAsync(userId, [source.ID]);
+            context.ChangeTracker.Clear();
+            await service.RestoreTransactionsAsync(userId, [source.ID]);
+
+            (await context.Transactions.AsNoTracking().SingleAsync(t => t.ID == source.ID))
+                .Deleted.Should()
+                .BeNull();
+        }
+        finally
+        {
+            await context.Database.EnsureDeletedAsync();
+        }
+    }
+
     [PostgreSqlFact]
     public async Task AutoCategorizeTransactionsAsync_OnPostgres_SavesInsideATransaction()
     {
@@ -186,12 +275,13 @@ public class TransactionServiceRelationalTests
 
     private static TransactionService CreateService(
         UserDataContext context,
-        IAutomaticTransactionCategorizerService? categorizer = null
+        IAutomaticTransactionCategorizerService? categorizer = null,
+        INowProvider? nowProvider = null
     ) =>
         new(
             Mock.Of<ILogger<ITransactionService>>(),
             context,
-            Mock.Of<INowProvider>(),
+            nowProvider ?? Mock.Of<INowProvider>(),
             categorizer ?? Mock.Of<IAutomaticTransactionCategorizerService>(),
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>(),
