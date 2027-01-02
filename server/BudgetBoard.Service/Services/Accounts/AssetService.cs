@@ -120,7 +120,7 @@ public class AssetService(
     {
         var userData = await GetCurrentUserAsync(userGuid);
         var asset = GetAssetById(userData, assetGuid);
-        if (asset.Deleted == null)
+        if (!asset.IsDeleted())
         {
             logger.LogError("{LogMessage}", logLocalizer["AssetPermanentDeleteNotDeletedLog"]);
             throw new BudgetBoardServiceException(

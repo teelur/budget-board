@@ -122,7 +122,7 @@ public partial class SimpleFinService(
     /// <inheritdoc />
     public async Task<IList<string>> SyncTransactionHistoryAsync(Guid userGuid)
     {
-        var userData = await GetCurrentUserAsync(userGuid);
+        var userData = await GetCurrentUserAsync(userGuid, withTransactions: true);
 
         logger.LogInformation("{LogMessage}", logLocalizer["SimpleFinTokenConfiguredLog"]);
 
@@ -185,7 +185,7 @@ public partial class SimpleFinService(
         }
     }
 
-    private async Task<ApplicationUser> GetCurrentUserAsync(Guid id)
+    private async Task<ApplicationUser> GetCurrentUserAsync(Guid id, bool withTransactions = false)
     {
         return await UserDataServiceHelper.GetCurrentUserAsync(
             userDataContext,
@@ -194,9 +194,8 @@ public partial class SimpleFinService(
             responseLocalizer,
             id,
             users =>
-                users
-                    .Include(u => u.Accounts)
-                    .ThenInclude(a => a.Transactions)
+            {
+                var query = users
                     .Include(u => u.Accounts)
                     .ThenInclude(a => a.Balances)
                     .Include(u => u.Institutions)
@@ -204,7 +203,12 @@ public partial class SimpleFinService(
                     .Include(u => u.SimpleFinOrganizations)
                     .ThenInclude(o => o.Accounts)
                     .Include(u => u.SimpleFinAccounts)
-                    .Include(u => u.TransactionCategories)
+                    .Include(u => u.TransactionCategories);
+
+                return withTransactions
+                    ? query.Include(u => u.Accounts).ThenInclude(a => a.Transactions)
+                    : query;
+            }
         );
     }
 

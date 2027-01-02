@@ -66,7 +66,7 @@ public class TransactionCategoryService(
         ITransactionCategoryUpdateRequest request
     )
     {
-        var userData = await GetCurrentUserAsync(userGuid);
+        var userData = await GetCurrentUserAsync(userGuid, withTransactions: true);
         var transactionCategory = GetTransactionCategoryById(userData, request.ID);
         var allTransactionCategories = TransactionCategoriesHelpers.GetAllTransactionCategories(
             userData
@@ -252,7 +252,7 @@ public class TransactionCategoryService(
     /// <inheritdoc />
     public async Task ClearBuiltInTransactionCategoryReferencesAsync(Guid userGuid)
     {
-        var userData = await GetCurrentUserAsync(userGuid);
+        var userData = await GetCurrentUserAsync(userGuid, withTransactions: true);
         var transactions = userData.Accounts.SelectMany(a => a.Transactions);
         var builtInCategoryValues = new HashSet<string>(
             TransactionCategoriesConstants.DefaultTransactionCategories.Select(category =>
@@ -299,7 +299,7 @@ public class TransactionCategoryService(
     /// <inheritdoc />
     public async Task DeleteTransactionCategoryAsync(Guid userGuid, Guid guid)
     {
-        var userData = await GetCurrentUserAsync(userGuid);
+        var userData = await GetCurrentUserAsync(userGuid, withTransactions: true);
         var transactionCategory = GetTransactionCategoryById(userData, guid);
         var allTransactionCategories = TransactionCategoriesHelpers.GetAllTransactionCategories(
             userData
@@ -387,7 +387,7 @@ public class TransactionCategoryService(
     /// <inheritdoc />
     public async Task DeleteTransactionCategoryIntoParentAsync(Guid userGuid, Guid guid)
     {
-        var userData = await GetCurrentUserAsync(userGuid);
+        var userData = await GetCurrentUserAsync(userGuid, withTransactions: true);
         var transactionCategory = GetTransactionCategoryById(userData, guid);
 
         ThrowIfLinkedToGoal(userData, [transactionCategory.ID]);
@@ -479,7 +479,7 @@ public class TransactionCategoryService(
         }
     }
 
-    private async Task<ApplicationUser> GetCurrentUserAsync(Guid id)
+    private async Task<ApplicationUser> GetCurrentUserAsync(Guid id, bool withTransactions = false)
     {
         return await UserDataServiceHelper.GetCurrentUserAsync(
             userDataContext,
@@ -488,18 +488,22 @@ public class TransactionCategoryService(
             responseLocalizer,
             id,
             users =>
-                users
+            {
+                var query = users
                     .Include(u => u.TransactionCategories)
                     .Include(u => u.TransactionCategoryIcons)
-                    .Include(u => u.Accounts)
-                    .ThenInclude(a => a.Transactions)
                     .Include(u => u.Budgets)
                     .Include(u => u.AutomaticRules)
                     .ThenInclude(r => r.Actions)
                     .Include(u => u.RecurringRules)
                     .Include(u => u.UserSettings)
                     .Include(u => u.Goals)
-                    .ThenInclude(g => g.Category)
+                    .ThenInclude(g => g.Category);
+
+                return withTransactions
+                    ? query.Include(u => u.Accounts).ThenInclude(a => a.Transactions)
+                    : query;
+            }
         );
     }
 

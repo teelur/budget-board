@@ -59,7 +59,7 @@ public class InstitutionService(
         var userData = await GetCurrentUserAsync(userGuid);
         var institution = GetInstitutionById(userData.Institutions, id);
 
-        var accountsToDelete = institution.Accounts.Where(a => a.Deleted == null).ToList();
+        var accountsToDelete = institution.Accounts.NotDeleted().ToList();
         accountsToDelete.ForEach(a => a.Deleted = nowProvider.UtcNow);
 
         institution.Deleted = nowProvider.UtcNow;

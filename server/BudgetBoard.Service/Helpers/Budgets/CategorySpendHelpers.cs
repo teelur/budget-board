@@ -14,12 +14,13 @@ internal static class CategorySpendHelpers
         UserDataContext userDataContext,
         Guid userId
     ) =>
-        userDataContext.Transactions.Where(t =>
-            t.Account!.UserID == userId
-            && t.Account.HideTransactions == false
-            && t.Deleted == null
-            && t.Category != TransactionCategoriesConstants.HideFromBudgetsCategory
-        );
+        userDataContext
+            .Transactions.NotDeleted()
+            .Where(t =>
+                t.Account!.UserID == userId
+                && t.Account.HideTransactions == false
+                && t.Category != TransactionCategoriesConstants.HideFromBudgetsCategory
+            );
 
     /// <summary>
     /// A transaction counts toward both its category and its subcategory, the same as on the

@@ -84,7 +84,8 @@ public static class UsualPaymentEstimator
     {
         var thisMonth = new DateOnly(today.Year, today.Month, 1);
         var transactions = account
-            .Transactions.Where(t => t.Deleted == null && t.Date < thisMonth)
+            .Transactions.NotDeleted()
+            .Where(t => t.Date < thisMonth)
             .ToList();
         if (transactions.Count == 0)
             return null;

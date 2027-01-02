@@ -138,9 +138,7 @@ internal static class RecurringAmountEstimator
     private static List<Transaction> GetPayments(RecurringRule rule)
     {
         var transactions = rule
-            .Transactions.Where(transaction =>
-                transaction.Deleted is null && transaction.Amount != 0
-            )
+            .Transactions.Where(transaction => !transaction.IsDeleted() && transaction.Amount != 0)
             .OrderBy(transaction => transaction.Date)
             .ToList();
         // Refunds are the less common direction. The saved amount decides when they are equal.

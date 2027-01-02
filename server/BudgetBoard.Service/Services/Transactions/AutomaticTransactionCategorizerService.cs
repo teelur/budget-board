@@ -31,11 +31,11 @@ public class AutomaticTransactionCategorizerService(
 
         // Training data needs to be non-deleted and have a merchant name and be categorized
         var trainingTransactions = userData
-            .Accounts.Where(a => a.Deleted is null)
+            .Accounts.NotDeleted()
             .Select(a => a.Transactions)
             .SelectMany(c => c)
             .Where(t =>
-                t.Deleted is null
+                !t.IsDeleted()
                 && t.Category is not null
                 && !string.IsNullOrEmpty(t.Category)
                 && t.MerchantName is not null
@@ -125,9 +125,9 @@ public class AutomaticTransactionCategorizerService(
 
         var allCategories = TransactionCategoriesHelpers.GetAllTransactionCategories(userData);
         var uncategorizedTransactions = userData
-            .Accounts.Where(a => a.Deleted is null && !a.HideTransactions && !a.HideAccount)
+            .Accounts.Where(a => !a.IsDeleted() && !a.HideTransactions && !a.HideAccount)
             .SelectMany(a => a.Transactions)
-            .Where(t => t.Deleted is null && string.IsNullOrEmpty(t.Category))
+            .Where(t => !t.IsDeleted() && string.IsNullOrEmpty(t.Category))
             .ToList();
 
         var updates = new List<ITransactionUpdateRequest>();

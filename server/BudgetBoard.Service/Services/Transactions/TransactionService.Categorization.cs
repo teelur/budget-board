@@ -66,9 +66,9 @@ public partial class TransactionService
             var eligibleIds = (
                 await userDataContext
                     .Transactions.AsNoTracking()
+                    .NotDeleted()
                     .Where(t =>
                         predictedIds.Contains(t.ID)
-                        && t.Deleted == null
                         && (t.Category == null || t.Category == "")
                         && t.Account!.UserID == userGuid
                         && t.Account.Deleted == null

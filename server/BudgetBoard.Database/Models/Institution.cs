@@ -1,6 +1,6 @@
 ﻿namespace BudgetBoard.Database.Models;
 
-public class Institution
+public class Institution : ISoftDeletable
 {
     public Guid ID { get; set; } = Guid.NewGuid();
 
