@@ -24,6 +24,10 @@ public class NetWorthWidgetCategoryService(
         INetWorthWidgetCategoryCreateRequest request
     )
     {
+        // Locked before loading, so the configuration includes the changes made while waiting.
+        using var configurationLock = await NetWorthWidgetConfigurationLock.AcquireLockAsync(
+            request.WidgetSettingsId
+        );
         var userData = await GetCurrentUserAsync(userGuid);
         var widgetSettings = NetWorthWidgetSettingsHelpers.GetWidgetSettingsById(
             userData,
@@ -31,9 +35,6 @@ public class NetWorthWidgetCategoryService(
             logger,
             logLocalizer,
             responseLocalizer
-        );
-        using var configurationLock = await NetWorthWidgetConfigurationLock.AcquireLockAsync(
-            request.WidgetSettingsId
         );
         var configuration = NetWorthWidgetSettingsHelpers.GetNetWorthWidgetConfiguration(
             widgetSettings,
@@ -68,6 +69,10 @@ public class NetWorthWidgetCategoryService(
         INetWorthWidgetCategoryUpdateRequest request
     )
     {
+        // Locked before loading, so the configuration includes the changes made while waiting.
+        using var configurationLock = await NetWorthWidgetConfigurationLock.AcquireLockAsync(
+            request.WidgetSettingsId
+        );
         var userData = await GetCurrentUserAsync(userGuid);
         var widgetSettings = NetWorthWidgetSettingsHelpers.GetWidgetSettingsById(
             userData,
@@ -75,9 +80,6 @@ public class NetWorthWidgetCategoryService(
             logger,
             logLocalizer,
             responseLocalizer
-        );
-        using var configurationLock = await NetWorthWidgetConfigurationLock.AcquireLockAsync(
-            request.WidgetSettingsId
         );
         var configuration = NetWorthWidgetSettingsHelpers.GetNetWorthWidgetConfiguration(
             widgetSettings,
@@ -148,6 +150,10 @@ public class NetWorthWidgetCategoryService(
         Guid categoryId
     )
     {
+        // Locked before loading, so the configuration includes the changes made while waiting.
+        using var configurationLock = await NetWorthWidgetConfigurationLock.AcquireLockAsync(
+            widgetSettingsId
+        );
         var userData = await GetCurrentUserAsync(userGuid);
         var widgetSettings = NetWorthWidgetSettingsHelpers.GetWidgetSettingsById(
             userData,
@@ -155,9 +161,6 @@ public class NetWorthWidgetCategoryService(
             logger,
             logLocalizer,
             responseLocalizer
-        );
-        using var configurationLock = await NetWorthWidgetConfigurationLock.AcquireLockAsync(
-            widgetSettingsId
         );
         var configuration = NetWorthWidgetSettingsHelpers.GetNetWorthWidgetConfiguration(
             widgetSettings,

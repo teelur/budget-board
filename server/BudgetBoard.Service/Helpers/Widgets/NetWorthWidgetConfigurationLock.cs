@@ -6,65 +6,48 @@ public static class NetWorthWidgetConfigurationLock
 {
     internal sealed class LockEntry
     {
-        public LockEntry(SemaphoreSlim semaphore)
-        {
-            Semaphore = semaphore;
-        }
+        public SemaphoreSlim Semaphore { get; } = new(1, 1);
 
-        public SemaphoreSlim Semaphore { get; }
-        public int ActiveCount;
+        /// <summary>
+        /// The requests holding or waiting for the lock. Only read or changed while synchronized on
+        /// <see cref="Locks"/>.
+        /// </summary>
+        public int Users;
     }
 
-    private static readonly ConcurrentDictionary<Guid, LockEntry> Locks = new();
+    private static readonly Dictionary<Guid, LockEntry> Locks = [];
 
     public static async Task<DisposableLock> AcquireLockAsync(Guid widgetSettingsId)
     {
-        var lockEntry = Locks.GetOrAdd(
-            widgetSettingsId,
-            _ => new LockEntry(new SemaphoreSlim(1, 1))
-        );
-        Interlocked.Increment(ref lockEntry.ActiveCount);
+        LockEntry? lockEntry;
 
-        try
+        // Finding the entry and counting this request happen together, so the entry cannot be
+        // removed in between.
+        lock (Locks)
         {
-            await lockEntry.Semaphore.WaitAsync();
-            return new DisposableLock(widgetSettingsId, lockEntry);
-        }
-        catch
-        {
-            if (Interlocked.Decrement(ref lockEntry.ActiveCount) == 0)
+            if (!Locks.TryGetValue(widgetSettingsId, out lockEntry))
             {
-                RemoveIfUnused(widgetSettingsId, lockEntry);
+                lockEntry = new LockEntry();
+                Locks.Add(widgetSettingsId, lockEntry);
             }
 
-            throw;
+            lockEntry.Users++;
         }
+
+        await lockEntry.Semaphore.WaitAsync();
+        return new DisposableLock(widgetSettingsId, lockEntry);
     }
 
-    private static void RemoveIfUnused(Guid widgetSettingsId, LockEntry lockEntry)
+    private static void Release(Guid widgetSettingsId, LockEntry lockEntry)
     {
-        while (true)
+        lockEntry.Semaphore.Release();
+
+        lock (Locks)
         {
-            if (lockEntry.ActiveCount != 0)
+            if (--lockEntry.Users == 0)
             {
-                return;
-            }
-
-            if (
-                !Locks.TryGetValue(widgetSettingsId, out var currentEntry)
-                || !ReferenceEquals(currentEntry, lockEntry)
-            )
-            {
-                return;
-            }
-
-            if (
-                Locks.TryRemove(widgetSettingsId, out var removedEntry)
-                && ReferenceEquals(removedEntry, lockEntry)
-            )
-            {
+                Locks.Remove(widgetSettingsId);
                 lockEntry.Semaphore.Dispose();
-                return;
             }
         }
     }
@@ -88,19 +71,8 @@ public static class NetWorthWidgetConfigurationLock
                 return;
             }
 
-            try
-            {
-                _lockEntry.Semaphore.Release();
-            }
-            finally
-            {
-                if (Interlocked.Decrement(ref _lockEntry.ActiveCount) == 0)
-                {
-                    RemoveIfUnused(_widgetSettingsId, _lockEntry);
-                }
-
-                _disposed = true;
-            }
+            _disposed = true;
+            Release(_widgetSettingsId, _lockEntry);
         }
     }
 }
