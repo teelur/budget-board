@@ -163,7 +163,7 @@ public partial class RecurringRuleService(
 
     public async Task UpdateRecurringRuleAsync(Guid userGuid, IRecurringRuleUpdateRequest request)
     {
-        var userData = await GetCurrentUserAsync(userGuid, withHistory: false);
+        var userData = await GetCurrentUserAsync(userGuid, withHistory: false, transactionIds: []);
         var rule = GetRecurringRuleById(userData, request.ID);
 
         ValidateRequest(request);
@@ -256,7 +256,9 @@ public partial class RecurringRuleService(
     /// <param name="withHistory">
     /// Whether to load the accounts' transactions, which matching payments needs.
     /// </param>
-    /// <param name="transactionIds">Limits those transactions to the ones being changed.</param>
+    /// <param name="transactionIds">
+    /// Limits those transactions, and the rules' linked ones, to these. Empty loads none.
+    /// </param>
     private async Task<ApplicationUser> GetCurrentUserAsync(
         Guid id,
         bool withHistory = true,
@@ -278,7 +280,7 @@ public partial class RecurringRuleService(
                     .Include(u => u.RecurringRules)
                     .ThenInclude(r => r.Account)
                     .Include(u => u.RecurringRules)
-                    .ThenInclude(r => r.Transactions)
+                    .ThenInclude(r => r.Transactions.Where(t => loadAll || ids.Contains(t.ID)))
                     .Include(u => u.RecurringRules)
                     .ThenInclude(r => r.Exclusions)
                     .Include(u => u.RecurringRules)

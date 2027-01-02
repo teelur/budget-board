@@ -143,10 +143,10 @@ public class LoadingTests
     }
 
     [Fact]
-    public async Task RecurringRuleService_LoadsOnlyTheTransactionsBeingExcluded()
+    public async Task RecurringRuleService_LoadsOnlyTheTransactionsBeingChanged()
     {
         var (helper, account, transaction) = await SeedAsync();
-        var other = new TransactionFaker([account.ID]).Generate();
+        var linked = new TransactionFaker([account.ID]).Generate();
         var rule = new RecurringRule
         {
             UserID = helper.demoUser.Id,
@@ -155,7 +155,8 @@ public class LoadingTests
             Cadence = "monthly",
             StartDate = transaction.Date,
         };
-        helper.UserDataContext.Transactions.Add(other);
+        linked.RecurringRuleID = rule.ID;
+        helper.UserDataContext.Transactions.Add(linked);
         helper.UserDataContext.RecurringRules.Add(rule);
         await helper.UserDataContext.SaveChangesAsync();
         var service = new RecurringRuleService(
@@ -165,6 +166,27 @@ public class LoadingTests
             TestHelper.CreateMockLocalizer<ResponseStrings>(),
             TestHelper.CreateMockLocalizer<LogStrings>()
         );
+
+        helper.UserDataContext.ChangeTracker.Clear();
+        await service.UpdateRecurringRuleAsync(
+            helper.demoUser.Id,
+            new RecurringRuleUpdateRequest
+            {
+                ID = rule.ID,
+                AccountID = account.ID,
+                MerchantName = "Mortgage",
+                Cadence = new RecurringCadence
+                {
+                    Version = 1,
+                    Unit = "Month",
+                    Interval = 1,
+                },
+                StartDate = transaction.Date,
+                AmountMode = "Fixed",
+                Amount = -100,
+            }
+        );
+        TrackedTransactions(helper).Should().BeEmpty();
 
         helper.UserDataContext.ChangeTracker.Clear();
         await service.ExcludeTransactionsAsync(helper.demoUser.Id, rule.ID, [transaction.ID]);

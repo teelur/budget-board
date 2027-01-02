@@ -229,7 +229,7 @@ public partial class RecurringRuleService
 
     public async Task UndoSkipPaymentAsync(Guid userGuid, Guid recurringRuleID, DateOnly dueDate)
     {
-        var userData = await GetCurrentUserAsync(userGuid, withHistory: false);
+        var userData = await GetCurrentUserAsync(userGuid, withHistory: false, transactionIds: []);
         var rule = GetRecurringRuleById(userData, recurringRuleID);
         userDataContext.RecurringRuleSkips.RemoveRange(
             rule.Skips.Where(skip => skip.DueDate == dueDate)
