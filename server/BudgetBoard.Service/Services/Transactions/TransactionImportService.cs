@@ -203,7 +203,6 @@ public class TransactionImportService(
 
         var transactions = request.Transactions.ToList();
         var errors = new List<string>();
-        var notificationErrors = new List<string>();
         for (var offset = 0; offset < transactions.Count; offset += BatchSize)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -215,7 +214,6 @@ public class TransactionImportService(
                 request.AccountNameToIDMap,
                 offset,
                 errors,
-                notificationErrors,
                 cancellationToken
             );
 
@@ -240,7 +238,7 @@ public class TransactionImportService(
         await notificationScope.CompleteAsync();
         if (errors.Count > 0)
         {
-            await NotifyImportFailureIfCompletedAsync(job.ID, job.UserID, notificationErrors);
+            await NotifyImportFailureIfCompletedAsync(job.ID, job.UserID, errors);
         }
     }
 
@@ -254,7 +252,6 @@ public class TransactionImportService(
         IEnumerable<AccountNameToIDKeyValuePair> accountNameToIDMap,
         int offset,
         List<string> errors,
-        List<string> notificationErrors,
         CancellationToken cancellationToken
     )
     {
@@ -287,12 +284,20 @@ public class TransactionImportService(
             catch (Exception rowException)
             {
                 failedCount++;
+                var rowNumber = offset + index + 1;
+                logger.LogWarning(
+                    rowException,
+                    "{LogMessage}",
+                    logLocalizer["TransactionImportRowFailedLog", job.ID, rowNumber]
+                );
                 if (errors.Count < 10)
                 {
-                    var rowNumber = offset + index + 1;
-                    errors.Add($"Row {rowNumber}: {rowException.Message}");
-                    notificationErrors.Add(
-                        $"Row {rowNumber}: {GetNotificationErrorMessage(rowException)}"
+                    errors.Add(
+                        responseLocalizer[
+                            "TransactionImportRowError",
+                            rowNumber,
+                            GetImportErrorMessage(rowException)
+                        ]
                     );
                 }
             }
@@ -326,6 +331,12 @@ public class TransactionImportService(
         CancellationToken cancellationToken
     )
     {
+        logger.LogError(
+            exception,
+            "{LogMessage}",
+            logLocalizer["TransactionImportJobFailedLog", jobId]
+        );
+
         userDataContext.ChangeTracker.Clear();
         var job = await userDataContext.TransactionImportJobs.FindAsync([jobId], cancellationToken);
         if (job is null)
@@ -334,7 +345,7 @@ public class TransactionImportService(
         }
 
         job.Status = TransactionImportJobStatus.Failed;
-        job.ErrorMessage = exception.Message;
+        job.ErrorMessage = GetImportErrorMessage(exception);
         job.CompletedAt = nowProvider.UtcNow;
         job.LastHeartbeatAt = null;
         job.LeaseExpiresAt = null;
@@ -343,13 +354,7 @@ public class TransactionImportService(
         await NotifyImportFailureAsync(
             job.UserID,
             job.TotalCount,
-            FormatNotificationErrorDetails([GetNotificationErrorMessage(exception)])
-        );
-
-        logger.LogError(
-            exception,
-            "{LogMessage}",
-            logLocalizer["TransactionImportJobFailedLog", job.ID]
+            FormatNotificationErrorDetails([job.ErrorMessage])
         );
     }
 
@@ -416,7 +421,10 @@ public class TransactionImportService(
         }
     }
 
-    private string GetNotificationErrorMessage(Exception exception) =>
+    /// <summary>
+    /// Only messages written for the user are passed on, since others can expose database details.
+    /// </summary>
+    private string GetImportErrorMessage(Exception exception) =>
         exception is BudgetBoardServiceException
             ? exception.Message
             : responseLocalizer[
