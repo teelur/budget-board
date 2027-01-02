@@ -10,7 +10,7 @@ using Microsoft.Extensions.Logging;
 
 namespace BudgetBoard.Service;
 
-public class TransactionCategoryService(
+public partial class TransactionCategoryService(
     ILogger<ITransactionCategoryService> logger,
     UserDataContext userDataContext,
     IStringLocalizer<ResponseStrings> responseLocalizer,
@@ -97,11 +97,7 @@ public class TransactionCategoryService(
         );
 
         UpdateBudgetsUsingCategory(oldValue, request.Value, userData.Budgets);
-        UpdateRuleActionsUsingCategory(
-            oldValue,
-            request.Value,
-            userData.AutomaticRules.SelectMany(r => r.Actions)
-        );
+        UpdateRulesUsingCategory(oldValue, request.Value, userData.AutomaticRules);
         UpdateRecurringRulesUsingCategory(oldValue, request.Value, userData.RecurringRules);
         UpdateIconsUsingCategory(oldValue, request.Value, userData.TransactionCategoryIcons);
 
@@ -287,6 +283,15 @@ public class TransactionCategoryService(
             RemoveIconsUsingCategory(category, userData.TransactionCategoryIcons);
         }
 
+        // A user's own category with a built-in name still exists, so its rules stay.
+        var ownCategoryValues = userData
+            .TransactionCategories.Select(c => c.Value)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var category in builtInCategoryValues.Except(ownCategoryValues))
+        {
+            RemoveRulesWithConditionsOnCategory(category, userData.AutomaticRules);
+        }
+
         foreach (var category in userData.TransactionCategories)
         {
             if (builtInCategoryValues.Contains(category.Parent))
@@ -335,6 +340,7 @@ public class TransactionCategoryService(
             null,
             userData.AutomaticRules.SelectMany(r => r.Actions)
         );
+        RemoveRulesWithConditionsOnCategory(transactionCategory.Value, userData.AutomaticRules);
         RemoveIconsUsingCategory(transactionCategory.Value, userData.TransactionCategoryIcons);
 
         userData.TransactionCategories.Remove(transactionCategory);
@@ -365,6 +371,7 @@ public class TransactionCategoryService(
                     null,
                     userData.AutomaticRules.SelectMany(r => r.Actions)
                 );
+                RemoveRulesWithConditionsOnCategory(child.Value, userData.AutomaticRules);
                 RemoveIconsUsingCategory(child.Value, userData.TransactionCategoryIcons);
                 userData.TransactionCategories.Remove(child);
             }
@@ -440,6 +447,11 @@ public class TransactionCategoryService(
             parent,
             userData.AutomaticRules.SelectMany(r => r.Actions)
         );
+        if (parent != null)
+        {
+            MoveRuleExclusionsToParent(value, parent, userData.AutomaticRules);
+        }
+        RemoveRulesWithConditionsOnCategory(value, userData.AutomaticRules);
         RemoveIconsUsingCategory(value, userData.TransactionCategoryIcons);
 
         userData.TransactionCategories.Remove(transactionCategory);
@@ -495,6 +507,8 @@ public class TransactionCategoryService(
                     .Include(u => u.Budgets)
                     .Include(u => u.AutomaticRules)
                     .ThenInclude(r => r.Actions)
+                    .Include(u => u.AutomaticRules)
+                    .ThenInclude(r => r.Conditions)
                     .Include(u => u.RecurringRules)
                     .Include(u => u.UserSettings)
                     .Include(u => u.Goals)
@@ -701,23 +715,5 @@ public class TransactionCategoryService(
             .ToList();
         foreach (var icon in toRemove)
             icons.Remove(icon);
-    }
-
-    private static void UpdateRuleActionsUsingCategory(
-        string oldValue,
-        string? newValue,
-        IEnumerable<RuleAction> actions
-    )
-    {
-        foreach (var action in actions)
-        {
-            if (
-                action.Field.Equals(
-                    AutomaticRuleConstants.TransactionFields.Category,
-                    StringComparison.OrdinalIgnoreCase
-                ) && action.Value.Equals(oldValue, StringComparison.OrdinalIgnoreCase)
-            )
-                action.Value = newValue ?? string.Empty;
-        }
     }
 }
