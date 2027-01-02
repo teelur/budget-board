@@ -655,4 +655,7 @@
   <data name="AutoCategorizerRunSummary" xml:space="preserve">
     <value>Auto-Categorizer categorized {0} of {1} uncategorized transactions.</value>
   </data>
+  <data name="InvalidTransactionSourceError" xml:space="preserve">
+    <value>The transaction source is invalid.</value>
+  </data>
 </root>
