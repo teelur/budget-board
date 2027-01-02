@@ -592,6 +592,215 @@ public class NotificationActivityServiceTests
         );
     }
 
+    private static readonly DateOnly Today = new(2026, 11, 12);
+
+    [Fact]
+    public async Task BeginAsync_WhenNestedForTheSameUser_OnlyTheOuterScopeDispatches()
+    {
+        var fixture = new ActivityFixture(NotificationEventTypes.TransactionsAdded);
+        await using var outer = await fixture.Service.BeginAsync(fixture.UserId);
+        var inner = await fixture.Service.BeginAsync(fixture.UserId);
+        await fixture.Service.TrackTransactionCreatedAsync(fixture.UserId, fixture.Transaction());
+
+        await inner.CompleteAsync();
+        fixture.Notifications.Should().BeEmpty();
+
+        await outer.CompleteAsync();
+        await outer.CompleteAsync();
+        fixture.Notifications.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task ActivityTracking_WhenBudgetSnapshotsFail_StillCompletes()
+    {
+        var fixture = new ActivityFixture(NotificationEventTypes.BudgetWarning);
+        fixture
+            .Budgets.SetupSequence(s => s.ReadBudgetsAsync(fixture.UserId, It.IsAny<DateOnly>()))
+            .ThrowsAsync(new InvalidOperationException())
+            .ThrowsAsync(new InvalidOperationException())
+            .ReturnsAsync((IReadOnlyList<IBudgetResponse>)[])
+            .ThrowsAsync(new InvalidOperationException());
+
+        // The current month fails at the start and the earlier month fails when tracked.
+        await using var scope = await fixture.Service.BeginAsync(fixture.UserId);
+        await fixture.Service.TrackBudgetMonthAsync(fixture.UserId, Today.AddMonths(-1));
+        // The next month is captured, then fails when the scope completes.
+        await fixture.Service.TrackBudgetMonthAsync(fixture.UserId, Today.AddMonths(1));
+        await fixture.Service.TrackBudgetMonthAsync(fixture.UserId, Today.AddMonths(1));
+        await scope.CompleteAsync();
+
+        fixture.Notifications.Should().BeEmpty();
+        fixture.Budgets.Verify(
+            s => s.ReadBudgetsAsync(fixture.UserId, It.IsAny<DateOnly>()),
+            Times.Exactly(4)
+        );
+    }
+
+    [Fact]
+    public async Task TrackBudgetMonthAsync_WithoutAScope_ReadsNothing()
+    {
+        var fixture = new ActivityFixture(NotificationEventTypes.BudgetWarning);
+
+        await fixture.Service.TrackBudgetMonthAsync(fixture.UserId, Today);
+
+        fixture.Budgets.Verify(
+            s => s.ReadBudgetsAsync(fixture.UserId, It.IsAny<DateOnly>()),
+            Times.Never
+        );
+    }
+
+    [Fact]
+    public async Task TrackTransactionCreatedAsync_WithoutAScope_DispatchesImmediately()
+    {
+        var fixture = new ActivityFixture(NotificationEventTypes.TransactionsAdded);
+
+        await fixture.Service.TrackTransactionCreatedAsync(fixture.UserId, fixture.Transaction());
+
+        fixture
+            .Notifications.Select(n => n.Type)
+            .Should()
+            .Equal(NotificationEventTypes.TransactionsAdded);
+    }
+
+    [Fact]
+    public async Task CompleteAsync_WhenBuildingTransactionEventsFails_DoesNotThrow()
+    {
+        var fixture = new ActivityFixture(NotificationEventTypes.TransactionsAdded);
+        // A language that is not a culture name makes the summary fail.
+        fixture.Helper.UserDataContext.UserSettings.Add(
+            new UserSettings { UserID = fixture.UserId, Language = "not a culture!" }
+        );
+        await fixture.Helper.UserDataContext.SaveChangesAsync();
+        await using var scope = await fixture.Service.BeginAsync(fixture.UserId);
+        await fixture.Service.TrackTransactionCreatedAsync(fixture.UserId, fixture.Transaction());
+
+        var complete = () => scope.CompleteAsync();
+
+        await complete.Should().NotThrowAsync();
+        fixture.Notifications.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task TrackTransactionCreatedAsync_WhenDeliveryFails_DoesNotThrow()
+    {
+        var fixture = new ActivityFixture(NotificationEventTypes.TransactionsAdded);
+        fixture
+            .Dispatcher.Setup(d => d.DispatchAsync(It.IsAny<NotificationEvent>()))
+            .ThrowsAsync(new HttpRequestException());
+
+        var track = () =>
+            fixture.Service.TrackTransactionCreatedAsync(fixture.UserId, fixture.Transaction());
+
+        await track.Should().NotThrowAsync();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(1000)]
+    public async Task TrackTransactionCreatedAsync_WhenNothingIsLarge_SendsNoLargeEvent(
+        int? threshold
+    )
+    {
+        var fixture = new ActivityFixture(NotificationEventTypes.TransactionsAdded);
+        fixture.Helper.UserDataContext.UserSettings.Add(
+            new UserSettings { UserID = fixture.UserId, LargeTransactionThreshold = threshold }
+        );
+        await fixture.Helper.UserDataContext.SaveChangesAsync();
+
+        await fixture.Service.TrackTransactionCreatedAsync(fixture.UserId, fixture.Transaction());
+
+        fixture
+            .Notifications.Select(n => n.Type)
+            .Should()
+            .NotContain(NotificationEventTypes.LargeTransactionsAdded);
+    }
+
+    [Fact]
+    public async Task CompleteAsync_SummarizesLongBatchesAndPartialCategories()
+    {
+        var fixture = new ActivityFixture(NotificationEventTypes.TransactionsAdded);
+        await using var scope = await fixture.Service.BeginAsync(fixture.UserId);
+        (string? Category, string? Subcategory)[] categories =
+        [
+            ("Food", null),
+            (null, "Groceries"),
+            ("Food", "food"),
+        ];
+        for (var i = 0; i < 11; i++)
+        {
+            var transaction = fixture.Transaction();
+            (transaction.Category, transaction.Subcategory) =
+                i < categories.Length ? categories[i] : ("Food", null);
+            await fixture.Service.TrackTransactionCreatedAsync(fixture.UserId, transaction);
+        }
+
+        await scope.CompleteAsync();
+
+        var added = fixture.Notifications.Single(n =>
+            n.Type == NotificationEventTypes.TransactionsAdded
+        );
+        added.TransactionSummary!.OmittedCount.Should().Be(1);
+        added
+            .TransactionSummary.Items.Take(3)
+            .Select(item => item.Category)
+            .Should()
+            .Equal("Food", "Groceries", "Food");
+        added.FinancialDetails.Should().Contain("NotificationMoreTransactions [1]");
+    }
+
+    private sealed class ActivityFixture
+    {
+        public TestHelper Helper { get; } = new();
+        public Mock<IBudgetService> Budgets { get; } = new();
+        public Mock<INotificationDispatcher> Dispatcher { get; } = new();
+        public List<NotificationEvent> Notifications { get; } = [];
+        public NotificationActivityService Service { get; }
+        public Guid UserId => Helper.demoUser.Id;
+
+        private readonly Account account;
+
+        public ActivityFixture(params string[] subscriptions)
+        {
+            account = new AccountFaker(UserId).Generate();
+            account.HideTransactions = false;
+
+            var categories = new Mock<ITransactionCategoryService>();
+            categories
+                .Setup(s => s.ReadTransactionCategoriesAsync(UserId))
+                .ReturnsAsync((IReadOnlyList<ITransactionCategoryResponse>)[]);
+            var nowProvider = new Mock<INowProvider>();
+            nowProvider.Setup(p => p.Today).Returns(Today);
+            SetupActivitySubscriptions(Dispatcher, UserId, subscriptions);
+            Dispatcher
+                .Setup(d => d.DispatchAsync(It.IsAny<NotificationEvent>()))
+                .Callback<NotificationEvent>(Notifications.Add)
+                .Returns(Task.CompletedTask);
+
+            Service = new NotificationActivityService(
+                Helper.UserDataContext,
+                Budgets.Object,
+                categories.Object,
+                Dispatcher.Object,
+                nowProvider.Object,
+                TestHelper.CreateMockLocalizer<ResponseStrings>(),
+                TestHelper.CreateMockLocalizer<LogStrings>(),
+                Mock.Of<ILogger<NotificationActivityService>>()
+            );
+        }
+
+        public Transaction Transaction() =>
+            new()
+            {
+                ID = Guid.NewGuid(),
+                Amount = -25,
+                Date = Today,
+                Category = "Food",
+                Source = TransactionSource.Manual,
+                AccountID = account.ID,
+                Account = account,
+            };
+    }
+
     private static void SetupActivitySubscriptions(
         Mock<INotificationDispatcher> dispatcher,
         Guid userId,

@@ -1113,4 +1113,34 @@ public class UserSettingsServiceTests
             .WithMessage("InvalidAutoCategorizerMinimumProbabilityPercentageError");
     }
     #endregion
+
+    [Theory]
+    [InlineData(0, null, "InvalidLargeTransactionThresholdError")]
+    [InlineData(null, 0, "InvalidRecurringReminderLeadTimeDaysError")]
+    [InlineData(null, 366, "InvalidRecurringReminderLeadTimeDaysError")]
+    public async Task UpdateUserSettingsAsync_WhenNotificationSettingIsOutOfRange_Rejects(
+        int? threshold,
+        int? leadTimeDays,
+        string error
+    )
+    {
+        var helper = new TestHelper();
+        var service = CreateUserSettingsService(helper);
+        helper.UserDataContext.UserSettings.Add(
+            new UserSettings { UserID = helper.demoUser.Id }
+        );
+        await helper.UserDataContext.SaveChangesAsync();
+        var request = new UserSettingsUpdateRequest
+        {
+            RecurringReminderLeadTimeDays = leadTimeDays,
+        };
+        if (threshold.HasValue)
+        {
+            request.LargeTransactionThreshold = (decimal)threshold.Value;
+        }
+
+        var update = () => service.UpdateUserSettingsAsync(helper.demoUser.Id, request);
+
+        await update.Should().ThrowAsync<BudgetBoardServiceException>().WithMessage(error);
+    }
 }
