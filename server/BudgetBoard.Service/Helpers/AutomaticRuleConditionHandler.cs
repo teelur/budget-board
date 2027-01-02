@@ -84,7 +84,7 @@ internal static class AutomaticRuleConditionHandler
         if (
             condition.Field.Equals(
                 AutomaticRuleConstants.TransactionFields.Merchant,
-                StringComparison.CurrentCultureIgnoreCase
+                StringComparison.OrdinalIgnoreCase
             )
         )
         {
@@ -93,7 +93,7 @@ internal static class AutomaticRuleConditionHandler
         else if (
             condition.Field.Equals(
                 AutomaticRuleConstants.TransactionFields.Category,
-                StringComparison.CurrentCultureIgnoreCase
+                StringComparison.OrdinalIgnoreCase
             )
         )
         {
@@ -107,7 +107,7 @@ internal static class AutomaticRuleConditionHandler
         else if (
             condition.Field.Equals(
                 AutomaticRuleConstants.TransactionFields.Amount,
-                StringComparison.CurrentCultureIgnoreCase
+                StringComparison.OrdinalIgnoreCase
             )
         )
         {
@@ -116,7 +116,7 @@ internal static class AutomaticRuleConditionHandler
         else if (
             condition.Field.Equals(
                 AutomaticRuleConstants.TransactionFields.Date,
-                StringComparison.CurrentCultureIgnoreCase
+                StringComparison.OrdinalIgnoreCase
             )
         )
         {
@@ -125,7 +125,7 @@ internal static class AutomaticRuleConditionHandler
         else if (
             condition.Field.Equals(
                 AutomaticRuleConstants.TransactionFields.Account,
-                StringComparison.CurrentCultureIgnoreCase
+                StringComparison.OrdinalIgnoreCase
             )
         )
         {
@@ -146,91 +146,79 @@ internal static class AutomaticRuleConditionHandler
         if (
             condition.Operator.Equals(
                 AutomaticRuleConstants.ConditionalOperators.EqualsString,
-                StringComparison.CurrentCultureIgnoreCase
+                StringComparison.OrdinalIgnoreCase
             )
         )
         {
             return transactions.Where(t =>
-                (t.MerchantName ?? "").Equals(
-                    condition.Value,
-                    StringComparison.CurrentCultureIgnoreCase
-                )
+                (t.MerchantName ?? "").Equals(condition.Value, StringComparison.OrdinalIgnoreCase)
             );
         }
         else if (
             condition.Operator.Equals(
                 AutomaticRuleConstants.ConditionalOperators.NotEquals,
-                StringComparison.CurrentCultureIgnoreCase
+                StringComparison.OrdinalIgnoreCase
             )
         )
         {
             return transactions.Where(t =>
-                !(t.MerchantName ?? "").Equals(
-                    condition.Value,
-                    StringComparison.CurrentCultureIgnoreCase
-                )
+                !(t.MerchantName ?? "").Equals(condition.Value, StringComparison.OrdinalIgnoreCase)
             );
         }
         else if (
             condition.Operator.Equals(
                 AutomaticRuleConstants.ConditionalOperators.Contains,
-                StringComparison.CurrentCultureIgnoreCase
+                StringComparison.OrdinalIgnoreCase
             )
         )
         {
             return transactions.Where(t =>
-                (t.MerchantName ?? "").Contains(
-                    condition.Value,
-                    StringComparison.CurrentCultureIgnoreCase
-                )
+                (t.MerchantName ?? "").Contains(condition.Value, StringComparison.OrdinalIgnoreCase)
             );
         }
         else if (
             condition.Operator.Equals(
                 AutomaticRuleConstants.ConditionalOperators.NotContains,
-                StringComparison.CurrentCultureIgnoreCase
+                StringComparison.OrdinalIgnoreCase
             )
         )
         {
             return transactions.Where(t =>
                 !(t.MerchantName ?? "").Contains(
                     condition.Value,
-                    StringComparison.CurrentCultureIgnoreCase
+                    StringComparison.OrdinalIgnoreCase
                 )
             );
         }
         else if (
             condition.Operator.Equals(
                 AutomaticRuleConstants.ConditionalOperators.StartsWith,
-                StringComparison.CurrentCultureIgnoreCase
+                StringComparison.OrdinalIgnoreCase
             )
         )
         {
             return transactions.Where(t =>
                 (t.MerchantName ?? "").StartsWith(
                     condition.Value,
-                    StringComparison.CurrentCultureIgnoreCase
+                    StringComparison.OrdinalIgnoreCase
                 )
             );
         }
         else if (
             condition.Operator.Equals(
                 AutomaticRuleConstants.ConditionalOperators.EndsWith,
-                StringComparison.CurrentCultureIgnoreCase
+                StringComparison.OrdinalIgnoreCase
             )
         )
         {
             return transactions.Where(t =>
-                (t.MerchantName ?? "").EndsWith(
-                    condition.Value,
-                    StringComparison.CurrentCultureIgnoreCase
-                )
+                (t.MerchantName ?? "").EndsWith(condition.Value, StringComparison.OrdinalIgnoreCase)
             );
         }
         else if (
             condition.Operator.Equals(
                 AutomaticRuleConstants.ConditionalOperators.MatchesRegex,
-                StringComparison.CurrentCultureIgnoreCase
+                StringComparison.OrdinalIgnoreCase
             )
         )
         {
@@ -258,7 +246,7 @@ internal static class AutomaticRuleConditionHandler
         if (
             !string.IsNullOrEmpty(condition.Value)
             && !allCategories.Any(c =>
-                string.Equals(c.Value, condition.Value, StringComparison.CurrentCultureIgnoreCase)
+                string.Equals(c.Value, condition.Value, StringComparison.OrdinalIgnoreCase)
             )
         )
         {
@@ -270,17 +258,14 @@ internal static class AutomaticRuleConditionHandler
         if (
             condition.Operator.Equals(
                 AutomaticRuleConstants.ConditionalOperators.Is,
-                StringComparison.CurrentCultureIgnoreCase
+                StringComparison.OrdinalIgnoreCase
             )
         )
         {
             if (TransactionCategoriesHelpers.GetIsParentCategory(condition.Value, allCategories))
             {
                 return transactions.Where(t =>
-                    (t.Category ?? "").Equals(
-                        condition.Value,
-                        StringComparison.CurrentCultureIgnoreCase
-                    )
+                    (t.Category ?? "").Equals(condition.Value, StringComparison.OrdinalIgnoreCase)
                 );
             }
             else
@@ -288,7 +273,7 @@ internal static class AutomaticRuleConditionHandler
                 return transactions.Where(t =>
                     (t.Subcategory ?? "").Equals(
                         condition.Value,
-                        StringComparison.CurrentCultureIgnoreCase
+                        StringComparison.OrdinalIgnoreCase
                     )
                 );
             }
@@ -296,17 +281,14 @@ internal static class AutomaticRuleConditionHandler
         else if (
             condition.Operator.Equals(
                 AutomaticRuleConstants.ConditionalOperators.IsNot,
-                StringComparison.CurrentCultureIgnoreCase
+                StringComparison.OrdinalIgnoreCase
             )
         )
         {
             if (TransactionCategoriesHelpers.GetIsParentCategory(condition.Value, allCategories))
             {
                 return transactions.Where(t =>
-                    !(t.Category ?? "").Equals(
-                        condition.Value,
-                        StringComparison.CurrentCultureIgnoreCase
-                    )
+                    !(t.Category ?? "").Equals(condition.Value, StringComparison.OrdinalIgnoreCase)
                 );
             }
             else
@@ -314,7 +296,7 @@ internal static class AutomaticRuleConditionHandler
                 return transactions.Where(t =>
                     !(t.Subcategory ?? "").Equals(
                         condition.Value,
-                        StringComparison.CurrentCultureIgnoreCase
+                        StringComparison.OrdinalIgnoreCase
                     )
                 );
             }
@@ -350,7 +332,7 @@ internal static class AutomaticRuleConditionHandler
         if (
             condition.Operator.Equals(
                 AutomaticRuleConstants.ConditionalOperators.EqualsString,
-                StringComparison.CurrentCultureIgnoreCase
+                StringComparison.OrdinalIgnoreCase
             )
         )
         {
@@ -359,7 +341,7 @@ internal static class AutomaticRuleConditionHandler
         else if (
             condition.Operator.Equals(
                 AutomaticRuleConstants.ConditionalOperators.NotEquals,
-                StringComparison.CurrentCultureIgnoreCase
+                StringComparison.OrdinalIgnoreCase
             )
         )
         {
@@ -368,7 +350,7 @@ internal static class AutomaticRuleConditionHandler
         if (
             condition.Operator.Equals(
                 AutomaticRuleConstants.ConditionalOperators.GreaterThan,
-                StringComparison.CurrentCultureIgnoreCase
+                StringComparison.OrdinalIgnoreCase
             )
         )
         {
@@ -377,7 +359,7 @@ internal static class AutomaticRuleConditionHandler
         else if (
             condition.Operator.Equals(
                 AutomaticRuleConstants.ConditionalOperators.LessThan,
-                StringComparison.CurrentCultureIgnoreCase
+                StringComparison.OrdinalIgnoreCase
             )
         )
         {
@@ -407,7 +389,7 @@ internal static class AutomaticRuleConditionHandler
         if (
             condition.Operator.Equals(
                 AutomaticRuleConstants.ConditionalOperators.On,
-                StringComparison.CurrentCultureIgnoreCase
+                StringComparison.OrdinalIgnoreCase
             )
         )
         {
@@ -416,7 +398,7 @@ internal static class AutomaticRuleConditionHandler
         else if (
             condition.Operator.Equals(
                 AutomaticRuleConstants.ConditionalOperators.Before,
-                StringComparison.CurrentCultureIgnoreCase
+                StringComparison.OrdinalIgnoreCase
             )
         )
         {
@@ -425,7 +407,7 @@ internal static class AutomaticRuleConditionHandler
         else if (
             condition.Operator.Equals(
                 AutomaticRuleConstants.ConditionalOperators.After,
-                StringComparison.CurrentCultureIgnoreCase
+                StringComparison.OrdinalIgnoreCase
             )
         )
         {
@@ -463,7 +445,7 @@ internal static class AutomaticRuleConditionHandler
         if (
             condition.Operator.Equals(
                 AutomaticRuleConstants.ConditionalOperators.Is,
-                StringComparison.CurrentCultureIgnoreCase
+                StringComparison.OrdinalIgnoreCase
             )
         )
         {
@@ -472,7 +454,7 @@ internal static class AutomaticRuleConditionHandler
         else if (
             condition.Operator.Equals(
                 AutomaticRuleConstants.ConditionalOperators.IsNot,
-                StringComparison.CurrentCultureIgnoreCase
+                StringComparison.OrdinalIgnoreCase
             )
         )
         {

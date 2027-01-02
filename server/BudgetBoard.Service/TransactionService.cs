@@ -902,10 +902,7 @@ public class TransactionService(
 
             var accountId = request
                 .AccountNameToIDMap.FirstOrDefault(a =>
-                    a.AccountName.Equals(
-                        transaction.Account,
-                        StringComparison.InvariantCultureIgnoreCase
-                    )
+                    a.AccountName.Equals(transaction.Account, StringComparison.OrdinalIgnoreCase)
                 )
                 ?.AccountID;
             var account = GetAccountByID(userData, accountId ?? Guid.Empty);
@@ -922,7 +919,7 @@ public class TransactionService(
             };
 
             var matchedCategory = allCategories.FirstOrDefault(c =>
-                c.Value.Equals(transaction.Category, StringComparison.InvariantCultureIgnoreCase)
+                c.Value.Equals(transaction.Category, StringComparison.OrdinalIgnoreCase)
             );
             string coercedCategoryValue = matchedCategory?.Value ?? string.Empty;
 

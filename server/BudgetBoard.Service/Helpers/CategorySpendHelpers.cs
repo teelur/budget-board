@@ -30,6 +30,6 @@ internal static class CategorySpendHelpers
         string? subcategory,
         string value
     ) =>
-        (category ?? string.Empty).Equals(value, StringComparison.InvariantCultureIgnoreCase)
-        || (subcategory ?? string.Empty).Equals(value, StringComparison.InvariantCultureIgnoreCase);
+        (category ?? string.Empty).Equals(value, StringComparison.OrdinalIgnoreCase)
+        || (subcategory ?? string.Empty).Equals(value, StringComparison.OrdinalIgnoreCase);
 }

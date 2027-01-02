@@ -749,10 +749,8 @@ public class SimpleFinService(
             return errors;
         }
 
-        List<Transaction> userTransactions =
-        [
-            .. userAccount.Transactions.OrderByDescending(t => t.Date),
-        ];
+        // Updated as transactions are created, since a response can repeat one.
+        var syncedIds = userAccount.Transactions.Select(t => t.SyncID ?? string.Empty).ToHashSet();
 
         // SyncStartDate allows the user to specify a date from which to start syncing transactions.
         // If it is unset, all transactions will be synced.
@@ -765,14 +763,7 @@ public class SimpleFinService(
 
         foreach (var transactionData in transactionsToSync)
         {
-            if (
-                userTransactions.Any(t =>
-                    (t.SyncID ?? string.Empty).Equals(
-                        transactionData.Id,
-                        StringComparison.InvariantCulture
-                    )
-                )
-            )
+            if (syncedIds.Contains(transactionData.Id))
             {
                 // Transaction already exists.
                 continue;
@@ -793,6 +784,11 @@ public class SimpleFinService(
             };
 
             await transactionService.CreateTransactionAsync(userData, newTransaction);
+
+            if (!string.IsNullOrEmpty(transactionData.Id))
+            {
+                syncedIds.Add(transactionData.Id);
+            }
         }
 
         return errors;

@@ -385,8 +385,13 @@ public class AutomaticRuleConditionTests
         );
     }
 
-    [Fact]
-    public async Task RunOneOffAutomaticRuleAsync_CategoryCondition_Is_Subcategory_FiltersOnSubcategoryField()
+    [Theory]
+    [InlineData("en-US")]
+    // Turkish casing does not pair "I" with "i", so a language-dependent match would fail here.
+    [InlineData("tr-TR")]
+    public async Task RunOneOffAutomaticRuleAsync_CategoryCondition_Is_Subcategory_FiltersOnSubcategoryField(
+        string culture
+    )
     {
         var helper = new TestHelper();
         var mock = AutomaticRuleTestHelpers.UpdateMock();
@@ -415,11 +420,13 @@ public class AutomaticRuleConditionTests
                 {
                     Field = AutomaticRuleConstants.TransactionFields.Category,
                     Operator = AutomaticRuleConstants.ConditionalOperators.Is,
-                    Value = "Auto Insurance",
+                    Value = "auto insurance",
                 },
             ],
             Actions = [AutomaticRuleTestHelpers.MerchantSetAction()],
         };
+
+        CultureInfo.CurrentCulture = new CultureInfo(culture);
 
         await service.RunOneOffAutomaticRuleAsync(helper.demoUser.Id, rule);
 

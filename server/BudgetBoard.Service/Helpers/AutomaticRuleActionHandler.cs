@@ -21,7 +21,7 @@ internal static class AutomaticRuleActionHandler
         if (
             action.Operator.Equals(
                 AutomaticRuleConstants.ActionOperators.Delete,
-                StringComparison.CurrentCultureIgnoreCase
+                StringComparison.OrdinalIgnoreCase
             )
         )
         {
@@ -34,7 +34,7 @@ internal static class AutomaticRuleActionHandler
         if (
             action.Operator.Equals(
                 AutomaticRuleConstants.ActionOperators.Set,
-                StringComparison.CurrentCultureIgnoreCase
+                StringComparison.OrdinalIgnoreCase
             )
         )
         {
@@ -51,7 +51,7 @@ internal static class AutomaticRuleActionHandler
             AutomaticRuleActionValidator.IsTagOperator(action.Operator)
             && action.Field.Equals(
                 AutomaticRuleConstants.TransactionFields.Tags,
-                StringComparison.CurrentCultureIgnoreCase
+                StringComparison.OrdinalIgnoreCase
             )
         )
         {
@@ -91,7 +91,7 @@ internal static class AutomaticRuleActionHandler
         if (
             action.Field.Equals(
                 AutomaticRuleConstants.TransactionFields.Merchant,
-                StringComparison.CurrentCultureIgnoreCase
+                StringComparison.OrdinalIgnoreCase
             )
         )
         {
@@ -105,7 +105,7 @@ internal static class AutomaticRuleActionHandler
         else if (
             action.Field.Equals(
                 AutomaticRuleConstants.TransactionFields.Category,
-                StringComparison.CurrentCultureIgnoreCase
+                StringComparison.OrdinalIgnoreCase
             )
         )
         {
@@ -121,7 +121,7 @@ internal static class AutomaticRuleActionHandler
         else if (
             action.Field.Equals(
                 AutomaticRuleConstants.TransactionFields.Note,
-                StringComparison.CurrentCultureIgnoreCase
+                StringComparison.OrdinalIgnoreCase
             )
         )
         {
@@ -130,7 +130,7 @@ internal static class AutomaticRuleActionHandler
         else if (
             action.Field.Equals(
                 AutomaticRuleConstants.TransactionFields.Amount,
-                StringComparison.CurrentCultureIgnoreCase
+                StringComparison.OrdinalIgnoreCase
             )
         )
         {
@@ -145,7 +145,7 @@ internal static class AutomaticRuleActionHandler
         else if (
             action.Field.Equals(
                 AutomaticRuleConstants.TransactionFields.Date,
-                StringComparison.CurrentCultureIgnoreCase
+                StringComparison.OrdinalIgnoreCase
             )
         )
         {
@@ -224,7 +224,7 @@ internal static class AutomaticRuleActionHandler
         {
             var foundCategory = allCategories
                 .FirstOrDefault(c =>
-                    c.Value.Equals(action.Value, StringComparison.CurrentCultureIgnoreCase)
+                    c.Value.Equals(action.Value, StringComparison.OrdinalIgnoreCase)
                 )
                 ?.Value;
 
@@ -318,7 +318,7 @@ internal static class AutomaticRuleActionHandler
             if (
                 action.Operator.Equals(
                     AutomaticRuleConstants.ActionOperators.Add,
-                    StringComparison.CurrentCultureIgnoreCase
+                    StringComparison.OrdinalIgnoreCase
                 )
             )
             {

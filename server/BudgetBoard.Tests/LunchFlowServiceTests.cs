@@ -1118,7 +1118,7 @@ public class LunchFlowServiceTests
         transactionServiceMock.Verify(
             _ =>
                 _.CreateTransactionAsync(
-                    helper.demoUser.Id,
+                    helper.demoUser,
                     It.Is<ITransactionCreateRequest>(req =>
                         req.SyncID == "txn123" && req.Amount == -50.25m
                     )
@@ -1209,7 +1209,7 @@ public class LunchFlowServiceTests
         // Assert
         errors.Should().BeEmpty();
         transactionServiceMock.Verify(
-            _ => _.CreateTransactionAsync(It.IsAny<Guid>(), It.IsAny<ITransactionCreateRequest>()),
+            _ => _.CreateTransactionAsync(It.IsAny<ApplicationUser>(), It.IsAny<ITransactionCreateRequest>()),
             Times.Never
         );
     }
@@ -1335,7 +1335,7 @@ public class LunchFlowServiceTests
         // Assert
         errors.Should().BeEmpty();
         transactionServiceMock.Verify(
-            _ => _.CreateTransactionAsync(It.IsAny<Guid>(), It.IsAny<ITransactionCreateRequest>()),
+            _ => _.CreateTransactionAsync(It.IsAny<ApplicationUser>(), It.IsAny<ITransactionCreateRequest>()),
             Times.Never
         );
     }
@@ -1456,7 +1456,7 @@ public class LunchFlowServiceTests
         transactionServiceMock.Verify(
             _ =>
                 _.CreateTransactionAsync(
-                    helper.demoUser.Id,
+                    helper.demoUser,
                     It.Is<ITransactionCreateRequest>(req => req.SyncID == "new-transaction")
                 ),
             Times.Once
@@ -1497,6 +1497,16 @@ public class LunchFlowServiceTests
                         ""date"": ""2024-01-14"",
                         ""merchant"": ""Before Start"",
                         ""description"": ""Ignored"",
+                        ""is_pending"": false
+                    },
+                    {
+                        ""id"": ""txn-on-start"",
+                        ""account_id"": ""account-id"",
+                        ""amount"": -25.00,
+                        ""currency"": ""USD"",
+                        ""date"": ""2024-01-15"",
+                        ""merchant"": ""On Start"",
+                        ""description"": ""Included"",
                         ""is_pending"": false
                     },
                     {
@@ -1573,7 +1583,7 @@ public class LunchFlowServiceTests
         transactionServiceMock.Verify(
             _ =>
                 _.CreateTransactionAsync(
-                    helper.demoUser.Id,
+                    helper.demoUser,
                     It.Is<ITransactionCreateRequest>(req =>
                         req.SyncID == "txn-on-start" && req.Date == new DateOnly(2024, 1, 15)
                     )
@@ -1583,7 +1593,7 @@ public class LunchFlowServiceTests
         transactionServiceMock.Verify(
             _ =>
                 _.CreateTransactionAsync(
-                    helper.demoUser.Id,
+                    helper.demoUser,
                     It.Is<ITransactionCreateRequest>(req => req.SyncID == "txn-before-start")
                 ),
             Times.Never
@@ -1662,7 +1672,7 @@ public class LunchFlowServiceTests
         // Assert
         errors.Should().ContainSingle(e => e.Contains("LunchFlowTransactionDataRetrievalError"));
         transactionServiceMock.Verify(
-            _ => _.CreateTransactionAsync(It.IsAny<Guid>(), It.IsAny<ITransactionCreateRequest>()),
+            _ => _.CreateTransactionAsync(It.IsAny<ApplicationUser>(), It.IsAny<ITransactionCreateRequest>()),
             Times.Never
         );
     }
@@ -2081,7 +2091,7 @@ public class LunchFlowServiceTests
         transactionServiceMock.Verify(
             _ =>
                 _.CreateTransactionAsync(
-                    helper.demoUser.Id,
+                    helper.demoUser,
                     It.Is<ITransactionCreateRequest>(r => r.SyncID == "txn-valid")
                 ),
             Times.Once
