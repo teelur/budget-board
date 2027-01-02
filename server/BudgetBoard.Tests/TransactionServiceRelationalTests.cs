@@ -87,9 +87,7 @@ public class TransactionServiceRelationalTests
         // Deleting one side of a link needs the other side loaded too.
         await ActAsync(() => service.DeleteTransactionsAsync(userId, [source.ID]));
         await ActAsync(() => service.RestoreTransactionsAsync(userId, [source.ID]));
-        await ActAsync(() =>
-            service.LinkTransactionsAsync(userId, LinkRequest(source, target))
-        );
+        await ActAsync(() => service.LinkTransactionsAsync(userId, LinkRequest(source, target)));
         await ActAsync(async () =>
             (await service.UnlinkTransactionAsync(userId, source.ID)).Should().HaveCount(2)
         );
@@ -125,10 +123,7 @@ public class TransactionServiceRelationalTests
 
         // The second request reads everything before the first one saves.
         await using var second = CreateContext(o => o.UseSqlite(connection));
-        await second
-            .Accounts.Include(a => a.Transactions)
-            .Include(a => a.Balances)
-            .LoadAsync();
+        await second.Accounts.Include(a => a.Transactions).Include(a => a.Balances).LoadAsync();
         Task ChangeAsync(UserDataContext context) =>
             restoring
                 ? CreateService(context).RestoreTransactionsAsync(userId, ids)
@@ -177,6 +172,67 @@ public class TransactionServiceRelationalTests
             (await context.Transactions.AsNoTracking().SingleAsync(t => t.ID == source.ID))
                 .Deleted.Should()
                 .BeNull();
+        }
+        finally
+        {
+            await context.Database.EnsureDeletedAsync();
+        }
+    }
+
+    [PostgreSqlFact]
+    public async Task CreateTransactionAsync_WhenManyRequestsRaceOnOneAccount_KeepsEveryAmount()
+    {
+        var connectionString = new NpgsqlConnectionStringBuilder(
+            Environment.GetEnvironmentVariable("BUDGET_BOARD_TEST_POSTGRES_CONNECTION_STRING")
+        )
+        {
+            Database = $"transaction_tests_{Guid.NewGuid():N}",
+        }.ConnectionString;
+        UserDataContext Connect() =>
+            CreateContext(o =>
+                o.UseNpgsql(connectionString, npgsql => npgsql.EnableRetryOnFailure())
+            );
+        await using var context = Connect();
+        try
+        {
+            var (userId, source, _) = await SeedPairAsync(context);
+            var account = await context.Accounts.SingleAsync(a => a.ID == source.AccountID);
+            account.Source = AccountSource.Manual;
+            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            context.Balances.Add(
+                new Balance
+                {
+                    AccountID = account.ID,
+                    Date = today.AddDays(-1),
+                    Amount = 100,
+                }
+            );
+            await context.SaveChangesAsync();
+
+            await Task.WhenAll(
+                Enumerable
+                    .Range(0, 10)
+                    .Select(async _ =>
+                    {
+                        await using var request = Connect();
+                        await CreateService(request)
+                            .CreateTransactionAsync(
+                                userId,
+                                new TransactionCreateRequest
+                                {
+                                    AccountID = account.ID,
+                                    Amount = 1,
+                                    Date = today,
+                                }
+                            );
+                    })
+            );
+
+            var balances = await context
+                .Balances.AsNoTracking()
+                .Where(b => b.AccountID == account.ID && b.Date == today)
+                .ToListAsync();
+            balances.Should().ContainSingle().Which.Amount.Should().Be(110);
         }
         finally
         {

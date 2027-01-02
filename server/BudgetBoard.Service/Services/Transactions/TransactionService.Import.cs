@@ -11,6 +11,15 @@ public partial class TransactionService
     public async Task ImportTransactionsAsync(Guid userGuid, ITransactionImportRequest request)
     {
         await using var notificationScope = await notificationActivityService.BeginAsync(userGuid);
+        await BalanceLock.RunAsync(
+            userDataContext,
+            userGuid,
+            () => ImportRowsAsync(userGuid, request)
+        );
+    }
+
+    private async Task ImportRowsAsync(Guid userGuid, ITransactionImportRequest request)
+    {
         // Only the transactions already saved under the imported IDs matter, to skip them.
         var importedIds = request.Transactions.Select(t => t.ID).OfType<Guid>().ToList();
         var userData = await GetCurrentUserAsync(userGuid, importedIds);

@@ -33,6 +33,19 @@ public partial class TransactionService(
         await using var notificationScope = deferSave
             ? null
             : await notificationActivityService.BeginAsync(userGuid);
+        await BalanceLock.RunAsync(
+            userDataContext,
+            userGuid,
+            () => CreateForUserAsync(userGuid, request, deferSave)
+        );
+    }
+
+    private async Task CreateForUserAsync(
+        Guid userGuid,
+        ITransactionCreateRequest request,
+        bool deferSave
+    )
+    {
         var userData = await GetCurrentUserAsync(userGuid, []);
         await CreateTransactionAsync(userData, request, deferSave);
     }
@@ -154,6 +167,18 @@ public partial class TransactionService(
             );
         }
 
+        return await BalanceLock.RunAsync(
+            userDataContext,
+            userGuid,
+            () => CreateTransferSidesAsync(userGuid, request)
+        );
+    }
+
+    private async Task<IReadOnlyList<ITransactionResponse>> CreateTransferSidesAsync(
+        Guid userGuid,
+        ITransactionTransferCreateRequest request
+    )
+    {
         var userData = await GetCurrentUserAsync(userGuid, []);
         var sourceAccount = GetAccountByID(userData, request.SourceAccountID);
         var destinationAccount = GetAccountByID(userData, request.DestinationAccountID);
@@ -282,6 +307,19 @@ public partial class TransactionService(
         await using var notificationScope = deferSave
             ? null
             : await notificationActivityService.BeginAsync(userGuid);
+        await BalanceLock.RunAsync(
+            userDataContext,
+            userGuid,
+            () => ApplyTransactionUpdatesAsync(userGuid, requests, deferSave)
+        );
+    }
+
+    private async Task ApplyTransactionUpdatesAsync(
+        Guid userGuid,
+        IEnumerable<ITransactionUpdateRequest> requests,
+        bool deferSave
+    )
+    {
         var updates = requests.ToList();
         var userData = await GetCurrentUserAsync(userGuid, updates.Select(r => r.ID).ToList());
         var removedTagIds = new HashSet<Guid>();
@@ -409,6 +447,19 @@ public partial class TransactionService(
         await using var notificationScope = deferSave
             ? null
             : await notificationActivityService.BeginAsync(userGuid);
+        await BalanceLock.RunAsync(
+            userDataContext,
+            userGuid,
+            () => SoftDeleteAsync(userGuid, transactionIds, deferSave)
+        );
+    }
+
+    private async Task SoftDeleteAsync(
+        Guid userGuid,
+        IEnumerable<Guid> transactionIds,
+        bool deferSave
+    )
+    {
         var uniqueTransactionIds = transactionIds.Distinct().ToList();
         var userData = await GetCurrentUserAsync(userGuid, uniqueTransactionIds);
         var removedTagIds = new HashSet<Guid>();
@@ -461,6 +512,19 @@ public partial class TransactionService(
         await using var notificationScope = deferSave
             ? null
             : await notificationActivityService.BeginAsync(userGuid);
+        await BalanceLock.RunAsync(
+            userDataContext,
+            userGuid,
+            () => UndoSoftDeleteAsync(userGuid, transactionIds, deferSave)
+        );
+    }
+
+    private async Task UndoSoftDeleteAsync(
+        Guid userGuid,
+        IEnumerable<Guid> transactionIds,
+        bool deferSave
+    )
+    {
         var uniqueTransactionIds = transactionIds.Distinct().ToList();
         var userData = await GetCurrentUserAsync(userGuid, uniqueTransactionIds);
         foreach (var transactionId in uniqueTransactionIds)
@@ -495,6 +559,15 @@ public partial class TransactionService(
     )
     {
         await using var notificationScope = await notificationActivityService.BeginAsync(userGuid);
+        await BalanceLock.RunAsync(
+            userDataContext,
+            userGuid,
+            () => SplitAsync(userGuid, transactionSplitRequest)
+        );
+    }
+
+    private async Task SplitAsync(Guid userGuid, ITransactionSplitRequest transactionSplitRequest)
+    {
         var userData = await GetCurrentUserAsync(userGuid, [transactionSplitRequest.ID]);
         var transaction = GetTransactionByID(userData, transactionSplitRequest.ID);
 
