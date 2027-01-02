@@ -505,8 +505,8 @@ public class BudgetService(
         var availableCategoryNames = allCategories
             .Select(c => c.Value)
             .Concat(
-                request.NewCategories?
-                    .Where(c => !string.IsNullOrWhiteSpace(c.Name))
+                request
+                    .NewCategories?.Where(c => !string.IsNullOrWhiteSpace(c.Name))
                     .Select(c => c.Name.Trim()) ?? []
             )
             .ToHashSet(StringComparer.InvariantCultureIgnoreCase);
@@ -559,10 +559,6 @@ public class BudgetService(
                     UserID = userData.Id,
                 };
                 userDataContext.TransactionCategoryIcons.Add(newIcon);
-                if (!userData.TransactionCategoryIcons.Contains(newIcon))
-                {
-                    userData.TransactionCategoryIcons.Add(newIcon);
-                }
             }
         }
 
@@ -645,17 +641,12 @@ public class BudgetService(
                         UserID = userData.Id,
                     };
                     userDataContext.TransactionCategories.Add(category);
-                    if (!userData.TransactionCategories.Contains(category))
-                    {
-                        userData.TransactionCategories.Add(category);
-                    }
 
-                    if (!string.IsNullOrWhiteSpace(newCat.Icon))
-                    {
-                        ApplyCategoryIcon(category.Value, newCat.Icon);
-                    }
+                    ApplyCategoryIcon(category.Value, newCat.Icon);
 
-                    allCategories = TransactionCategoriesHelpers.GetAllTransactionCategories(userData);
+                    allCategories = TransactionCategoriesHelpers.GetAllTransactionCategories(
+                        userData
+                    );
                 }
             }
 
@@ -675,10 +666,7 @@ public class BudgetService(
             var categoryName = item.Category.Trim();
             var categoryKey = categoryName.ToLowerInvariant();
 
-            if (!string.IsNullOrWhiteSpace(item.Icon))
-            {
-                ApplyCategoryIcon(categoryName, item.Icon);
-            }
+            ApplyCategoryIcon(categoryName, item.Icon);
 
             DateOnly? resolvedRolloverStartMonth = null;
             if (item.RolloverEnabled)
@@ -731,10 +719,6 @@ public class BudgetService(
                     UserID = userData.Id,
                 };
                 userDataContext.Budgets.Add(newBudget);
-                if (!userData.Budgets.Contains(newBudget))
-                {
-                    userData.Budgets.Add(newBudget);
-                }
                 existingBudgetsForMonth[categoryKey] = newBudget;
                 if (request.OverwriteExisting)
                 {
@@ -792,10 +776,6 @@ public class BudgetService(
                     UserID = userData.Id,
                 };
                 userDataContext.Budgets.Add(newParentBudget);
-                if (!userData.Budgets.Contains(newParentBudget))
-                {
-                    userData.Budgets.Add(newParentBudget);
-                }
             }
         }
 
@@ -803,7 +783,6 @@ public class BudgetService(
 
         await userDataContext.SaveChangesAsync();
     }
-
 
     private async Task<ApplicationUser> GetCurrentUserAsync(Guid id)
     {
@@ -1098,10 +1077,7 @@ public class BudgetService(
         IEnumerable<ITransactionCategoryResponse> allCategories
     )
     {
-        if (budget.RolloverStartMonth is not DateOnly startMonth)
-        {
-            return 0;
-        }
+        var startMonth = budget.RolloverStartMonth!.Value;
 
         // Expense amounts are stored negative, so they need flipping to count against a limit.
         var sign = IsIncomeCategory(budget.Category, allCategories) ? 1 : -1;
