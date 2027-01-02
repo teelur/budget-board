@@ -1,12 +1,12 @@
-﻿using BudgetBoard.Database.Data;
+﻿using System.Diagnostics;
+using BudgetBoard.Database.Data;
 using BudgetBoard.Service.Helpers;
 using BudgetBoard.Service.Interfaces;
-using BudgetBoard.WebAPI.Services;
 using BudgetBoard.WebAPI.Resources;
+using BudgetBoard.WebAPI.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Localization;
 using Quartz;
-using System.Diagnostics;
 
 namespace BudgetBoard.WebAPI.Jobs;
 
@@ -32,25 +32,19 @@ public class SyncBackgroundJob(
     {
         await using var operationLockLease =
             await _operationCoordinator.AcquireLongRunningOperationIfAvailableAsync(
-            cancellationToken
-        );
+                cancellationToken
+            );
         if (operationLockLease is null)
         {
             return;
         }
 
-        var users = _userDataContext
-            .ApplicationUsers
-            .Where(user => !user.IsDisabled)
-            .Include(user => user.Accounts)
-            .ThenInclude(a => a.Transactions)
-            .Include(user => user.Accounts)
-            .ThenInclude(a => a.Balances)
-            .Include(user => user.Institutions)
-            .AsSplitQuery()
-            .ToList();
+        var userIds = await _userDataContext
+            .ApplicationUsers.Where(user => !user.IsDisabled)
+            .Select(user => user.Id)
+            .ToListAsync(cancellationToken);
 
-        foreach (var user in users)
+        foreach (var userId in userIds)
         {
             using var syncActivity = new Activity("BudgetBoard.ScheduledAccountSync");
             syncActivity.SetIdFormat(ActivityIdFormat.W3C);
@@ -64,7 +58,7 @@ public class SyncBackgroundJob(
                     _logLocalizer["SyncBackgroundJobStartLog", syncAttemptId]
                 );
 
-                var errors = await _syncService.SyncAsync(user.Id);
+                var errors = await _syncService.SyncAsync(userId);
 
                 if (errors.Count > 0)
                 {
@@ -81,10 +75,7 @@ public class SyncBackgroundJob(
                 {
                     _logger.LogInformation(
                         "{LogMessage}",
-                        _logLocalizer[
-                            "SyncBackgroundJobSuccessLog",
-                            syncAttemptId
-                        ]
+                        _logLocalizer["SyncBackgroundJobSuccessLog", syncAttemptId]
                     );
                 }
             }

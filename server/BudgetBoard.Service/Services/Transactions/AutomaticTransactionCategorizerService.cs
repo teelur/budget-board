@@ -21,7 +21,7 @@ public class AutomaticTransactionCategorizerService(
     /// <inheritdoc />
     public async Task TrainCategorizerAsync(Guid userGuid, ITrainAutoCategorizerRequest request)
     {
-        var userData = await GetCurrentUserAsync(userGuid);
+        var userData = await GetUserWithTransactionsAsync(userGuid);
         var userSettings = userData.UserSettings;
         if (userSettings == null)
         {
@@ -81,7 +81,8 @@ public class AutomaticTransactionCategorizerService(
 
     public async Task AutoCategorizeTransactionAsync(Guid userGuid, Transaction transaction)
     {
-        var userData = await GetCurrentUserAsync(userGuid);
+        // The model already holds what it learned, so no past transactions are needed.
+        var userData = await GetUserAsync(userGuid, users => users);
         var autoCategorizer =
             await AutomaticTransactionCategorizerHelper.CreateAutoCategorizerAsync(
                 userDataContext,
@@ -106,7 +107,7 @@ public class AutomaticTransactionCategorizerService(
         Guid userGuid
     )
     {
-        var userData = await GetCurrentUserAsync(userGuid);
+        var userData = await GetUserWithTransactionsAsync(userGuid);
 
         // Running manually only needs a trained model, even if new transactions are not
         // being categorized automatically.
@@ -211,7 +212,13 @@ public class AutomaticTransactionCategorizerService(
         return string.IsNullOrEmpty(category) ? null : (category, subcategory);
     }
 
-    private async Task<ApplicationUser> GetCurrentUserAsync(Guid id)
+    private Task<ApplicationUser> GetUserWithTransactionsAsync(Guid id) =>
+        GetUserAsync(id, users => users.Include(u => u.Accounts).ThenInclude(a => a.Transactions));
+
+    private async Task<ApplicationUser> GetUserAsync(
+        Guid id,
+        Func<IQueryable<ApplicationUser>, IQueryable<ApplicationUser>> include
+    )
     {
         return await UserDataServiceHelper.GetCurrentUserAsync(
             userDataContext,
@@ -220,11 +227,7 @@ public class AutomaticTransactionCategorizerService(
             responseLocalizer,
             id,
             users =>
-                users
-                    .Include(u => u.Accounts)
-                    .ThenInclude(a => a.Transactions)
-                    .Include(u => u.TransactionCategories)
-                    .Include(u => u.UserSettings)
+                include(users).Include(u => u.TransactionCategories).Include(u => u.UserSettings)
         );
     }
 }

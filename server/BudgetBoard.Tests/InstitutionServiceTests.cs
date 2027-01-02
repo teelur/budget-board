@@ -368,7 +368,7 @@ public class InstitutionServiceTests
         helper.UserDataContext.SaveChanges();
 
         // Act
-        await institutionService.DeleteInstitutionAsync(helper.demoUser.Id, institution.ID, false);
+        await institutionService.DeleteInstitutionAsync(helper.demoUser.Id, institution.ID);
 
         // Assert
         helper.UserDataContext.Institutions.Single().Deleted.Should().NotBeNull();
@@ -379,45 +379,6 @@ public class InstitutionServiceTests
             .All(t => t == null)
             .Should()
             .BeTrue();
-    }
-
-    [Fact]
-    public async Task DeleteInstitutionAsync_WhenCalledWithDeleteTransactions_ShouldDeleteTransactions()
-    {
-        // Arrange
-        var helper = new TestHelper();
-        var institutionService = new InstitutionService(
-            Mock.Of<ILogger<IInstitutionService>>(),
-            helper.UserDataContext,
-            Mock.Of<INowProvider>(),
-            TestHelper.CreateMockLocalizer<ResponseStrings>(),
-            TestHelper.CreateMockLocalizer<LogStrings>()
-        );
-
-        var institutionFaker = new InstitutionFaker(helper.demoUser.Id);
-        var institution = institutionFaker.Generate();
-
-        var accountFaker = new AccountFaker(helper.demoUser.Id);
-        var account = accountFaker.Generate();
-        account.InstitutionID = institution.ID;
-
-        var transactionFaker = new TransactionFaker([account.ID]);
-        var transactions = transactionFaker.Generate(10);
-
-        account.Transactions = transactions;
-        institution.Accounts.Add(account);
-
-        helper.UserDataContext.Institutions.Add(institution);
-        helper.UserDataContext.Accounts.Add(account);
-        helper.UserDataContext.SaveChanges();
-
-        // Act
-        await institutionService.DeleteInstitutionAsync(helper.demoUser.Id, institution.ID, true);
-
-        // Assert
-        helper.UserDataContext.Institutions.Single().Deleted.Should().NotBeNull();
-        helper.UserDataContext.Accounts.Single().Deleted.Should().NotBeNull();
-        helper.UserDataContext.Transactions.All(t => t.Deleted != null).Should().BeTrue();
     }
 
     [Fact]
@@ -443,7 +404,6 @@ public class InstitutionServiceTests
         await institutionService.DeleteInstitutionAsync(
             helper.demoUser.Id,
             institution.ID,
-            false,
             deferSave: true
         );
 
@@ -469,8 +429,7 @@ public class InstitutionServiceTests
         Func<Task> act = async () =>
             await institutionService.DeleteInstitutionAsync(
                 helper.demoUser.Id,
-                Guid.NewGuid(),
-                false
+                Guid.NewGuid()
             );
 
         // Assert

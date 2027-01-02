@@ -64,7 +64,10 @@ public partial class TransactionService
     )
     {
         await using var notificationScope = await notificationActivityService.BeginAsync(userGuid);
-        var userData = await GetCurrentUserAsync(userGuid);
+        var userData = await GetCurrentUserAsync(
+            userGuid,
+            [request.TransactionID, request.LinkedTransactionID]
+        );
         var sourceTransaction = GetTransactionByID(userData, request.TransactionID);
         var targetTransaction = GetTransactionByID(userData, request.LinkedTransactionID);
         return await LinkTransactionsAsync(
@@ -244,7 +247,7 @@ public partial class TransactionService
     )
     {
         await using var notificationScope = await notificationActivityService.BeginAsync(userGuid);
-        var userData = await GetCurrentUserAsync(userGuid);
+        var userData = await GetCurrentUserAsync(userGuid, [transactionID]);
         var transaction = GetTransactionByID(userData, transactionID);
         var link =
             await userDataContext

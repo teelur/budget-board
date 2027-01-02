@@ -80,6 +80,37 @@ public class WidgetSettingsService(
         IEnumerable<IWidgetSettingsUpdateRequest> requests
     )
     {
+        var updates = requests.ToList();
+
+        // Configurations are also edited in place by the net worth services, so take the same
+        // locks, before loading. Locking in one order keeps two requests from deadlocking.
+        var configurationLocks = new List<IDisposable>();
+        try
+        {
+            foreach (
+                var id in updates
+                    .Where(r => r.Configuration.IsSpecified)
+                    .Select(r => r.ID)
+                    .Distinct()
+                    .Order()
+            )
+            {
+                configurationLocks.Add(await NetWorthWidgetConfigurationLock.AcquireLockAsync(id));
+            }
+
+            await ApplyWidgetSettingsUpdatesAsync(userGuid, updates);
+        }
+        finally
+        {
+            configurationLocks.ForEach(configurationLock => configurationLock.Dispose());
+        }
+    }
+
+    private async Task ApplyWidgetSettingsUpdatesAsync(
+        Guid userGuid,
+        IEnumerable<IWidgetSettingsUpdateRequest> requests
+    )
+    {
         var userData = await GetCurrentUserAsync(userGuid);
 
         foreach (var request in requests)
@@ -287,8 +318,9 @@ public class WidgetSettingsService(
                 WidgetSettingsHelpers.DefaultMetricWidgetConfiguration
             ),
             WidgetTypes.Flows => JsonSerializer.Serialize(new FlowsWidgetConfiguration()),
-            WidgetTypes.TransactionTrends or WidgetTypes.SpendingTrends =>
-                JsonSerializer.Serialize(new TransactionTrendsWidgetConfiguration()),
+            WidgetTypes.TransactionTrends or WidgetTypes.SpendingTrends => JsonSerializer.Serialize(
+                new TransactionTrendsWidgetConfiguration()
+            ),
             _ => null,
         };
     }
