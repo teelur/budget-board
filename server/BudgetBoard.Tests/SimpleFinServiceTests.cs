@@ -2043,6 +2043,14 @@ public class SimpleFinServiceTests
                             ""description"": ""Coffee Shop"",
                             ""transacted_at"": 1609372800,
                             ""pending"": false
+                        },
+                        {
+                            ""id"": ""txn-1"",
+                            ""posted"": 1609372800,
+                            ""amount"": ""-50.25"",
+                            ""description"": ""Coffee Shop"",
+                            ""transacted_at"": 1609372800,
+                            ""pending"": false
                         }
                     ]
                 }

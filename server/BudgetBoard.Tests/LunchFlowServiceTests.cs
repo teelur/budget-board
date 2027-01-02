@@ -1508,6 +1508,16 @@ public class LunchFlowServiceTests
                         ""merchant"": ""On Start"",
                         ""description"": ""Included"",
                         ""is_pending"": false
+                    },
+                    {
+                        ""id"": ""txn-on-start"",
+                        ""account_id"": ""account-id"",
+                        ""amount"": -25.00,
+                        ""currency"": ""USD"",
+                        ""date"": ""2024-01-15"",
+                        ""merchant"": ""On Start"",
+                        ""description"": ""Included"",
+                        ""is_pending"": false
                     }
                 ],
                 ""total"": 2

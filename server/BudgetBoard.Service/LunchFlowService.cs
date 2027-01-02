@@ -372,10 +372,8 @@ public class LunchFlowService(
                     continue;
                 }
 
-                List<Transaction> userTransactions =
-                [
-                    .. userAccount.Transactions.OrderByDescending(t => t.Date),
-                ];
+                // Updated as transactions are created, since a response can repeat one.
+                var syncedIds = userAccount.Transactions.Select(t => t.SyncID).ToHashSet();
 
                 // SyncStartDate allows the user to specify a date from which to start syncing transactions.
                 // If it is unset, all transactions will be synced.
@@ -387,7 +385,7 @@ public class LunchFlowService(
 
                 foreach (var transaction in transactionsToSync)
                 {
-                    if (userTransactions.Any(t => t.SyncID != null && t.SyncID == transaction.ID))
+                    if (transaction.ID != null && syncedIds.Contains(transaction.ID))
                     {
                         continue;
                     }
@@ -404,6 +402,12 @@ public class LunchFlowService(
                             Source = EnumText<TransactionSource>.From(TransactionSource.LunchFlow),
                         }
                     );
+
+                    // Without an ID there is nothing to tell transactions apart by.
+                    if (!string.IsNullOrEmpty(transaction.ID))
+                    {
+                        syncedIds.Add(transaction.ID);
+                    }
                 }
             }
             catch (Exception ex)
