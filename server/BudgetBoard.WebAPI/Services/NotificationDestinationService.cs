@@ -17,9 +17,12 @@ public sealed class NotificationDestinationService(
 ) : INotificationDestinationService
 {
     private const int MaxDestinationsPerUser = 10;
-    private const string DestinationLimitLockPrefix = "budget-board:notification-destination-limit:";
-    private readonly IReadOnlyDictionary<string, INotificationDestinationProvider> providerMap =
-        providers.ToDictionary(provider => provider.Provider, StringComparer.Ordinal);
+    private const string DestinationLimitLockPrefix =
+        "budget-board:notification-destination-limit:";
+    private readonly IReadOnlyDictionary<
+        NotificationDestinationProvider,
+        INotificationDestinationProvider
+    > providerMap = providers.ToDictionary(provider => provider.Provider);
 
     public async Task<IReadOnlyList<NotificationDestinationResponse>> ReadAsync(
         Guid userId,
@@ -134,7 +137,13 @@ public sealed class NotificationDestinationService(
             return null;
         }
 
-        if (!string.Equals(request.Provider, destination.Provider, StringComparison.Ordinal))
+        if (
+            !string.Equals(
+                request.Provider,
+                EnumText<NotificationDestinationProvider>.From(destination.Provider),
+                StringComparison.Ordinal
+            )
+        )
         {
             throw new ArgumentException(localizer["NotificationProviderImmutable"].Value);
         }
@@ -193,18 +202,19 @@ public sealed class NotificationDestinationService(
             .SingleOrDefaultAsync(d => d.UserID == userId && d.ID == id, cancellationToken);
         return destination is null
             ? null
-            : await GetProvider(destination.Provider).SendAsync(
-                destination,
-                new NotificationEvent(userId, "test", localizer["NotificationTestMessage"]),
-                cancellationToken
-            );
+            : await GetProvider(destination.Provider)
+                .SendAsync(
+                    destination,
+                    new NotificationEvent(userId, "test", localizer["NotificationTestMessage"]),
+                    cancellationToken
+                );
     }
 
     private NotificationDestinationResponse ToResponse(NotificationDestination destination) =>
         new(
             destination.ID,
             destination.Name,
-            destination.Provider,
+            EnumText<NotificationDestinationProvider>.From(destination.Provider),
             destination.Enabled,
             JsonSerializer.Deserialize<string[]>(destination.EventTypes)
                 ?? throw new InvalidOperationException(
@@ -217,14 +227,13 @@ public sealed class NotificationDestinationService(
         NotificationDestination destination
     )
     {
-        var configuration = GetProvider(destination.Provider).ReadConfiguration(
-            destination.Configuration
-        );
+        var configuration = GetProvider(destination.Provider)
+            .ReadConfiguration(destination.Configuration);
 
         return new NotificationDestinationDetailsResponse(
             destination.ID,
             destination.Name,
-            destination.Provider,
+            EnumText<NotificationDestinationProvider>.From(destination.Provider),
             destination.Enabled,
             JsonSerializer.Deserialize<string[]>(destination.EventTypes)
                 ?? throw new InvalidOperationException(
@@ -242,9 +251,16 @@ public sealed class NotificationDestinationService(
         );
     }
 
+    private INotificationDestinationProvider GetProvider(
+        NotificationDestinationProvider provider
+    ) => GetProvider(EnumText<NotificationDestinationProvider>.From(provider));
+
     private INotificationDestinationProvider GetProvider(string? provider)
     {
-        if (provider is not null && providerMap.TryGetValue(provider, out var destinationProvider))
+        if (
+            EnumText<NotificationDestinationProvider>.TryParse(provider, out var providerType)
+            && providerMap.TryGetValue(providerType, out var destinationProvider)
+        )
         {
             return destinationProvider;
         }

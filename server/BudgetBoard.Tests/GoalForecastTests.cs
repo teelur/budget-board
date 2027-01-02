@@ -22,7 +22,11 @@ public class GoalForecastTests
         var (helper, service, accounts) = Arrange(-1200M, -2400M);
         await service.CreateGoalAsync(
             helper.demoUser.Id,
-            CreateRequest(accounts, GoalPayoffStrategy.Snowball, monthly: 600M)
+            CreateRequest(
+                accounts,
+                EnumText<GoalPayoffStrategy>.From(GoalPayoffStrategy.Snowball),
+                monthly: 600M
+            )
         );
 
         var goal = (await service.ReadGoalsAsync(helper.demoUser.Id)).Single();
@@ -45,7 +49,11 @@ public class GoalForecastTests
         var target = _today.AddMonths(12);
         await service.CreateGoalAsync(
             helper.demoUser.Id,
-            CreateRequest(accounts, GoalPayoffStrategy.Avalanche, completeDate: target)
+            CreateRequest(
+                accounts,
+                EnumText<GoalPayoffStrategy>.From(GoalPayoffStrategy.Avalanche),
+                completeDate: target
+            )
         );
 
         var goal = (await service.ReadGoalsAsync(helper.demoUser.Id)).Single();
@@ -61,7 +69,11 @@ public class GoalForecastTests
         var (helper, service, accounts) = Arrange(-1200M, -2400M);
         await service.CreateGoalAsync(
             helper.demoUser.Id,
-            CreateRequest(accounts, GoalPayoffStrategy.Snowball, monthly: 300M)
+            CreateRequest(
+                accounts,
+                EnumText<GoalPayoffStrategy>.From(GoalPayoffStrategy.Snowball),
+                monthly: 300M
+            )
         );
         var id = helper.UserDataContext.Goals.Single().ID;
 
@@ -95,7 +107,11 @@ public class GoalForecastTests
         helper.UserDataContext.SaveChanges();
         await service.CreateGoalAsync(
             helper.demoUser.Id,
-            CreateRequest(accounts, GoalPayoffStrategy.Snowball, monthly: 300M)
+            CreateRequest(
+                accounts,
+                EnumText<GoalPayoffStrategy>.From(GoalPayoffStrategy.Snowball),
+                monthly: 300M
+            )
         );
 
         var plan = (await service.ReadGoalsAsync(helper.demoUser.Id)).Single().Forecast!;
@@ -127,20 +143,25 @@ public class GoalForecastTests
         var (helper, service, accounts) = Arrange(-1200M, -2400M);
         await service.CreateGoalAsync(
             helper.demoUser.Id,
-            CreateRequest(accounts, GoalPayoffStrategy.Snowball, monthly: 300M)
+            CreateRequest(
+                accounts,
+                EnumText<GoalPayoffStrategy>.From(GoalPayoffStrategy.Snowball),
+                monthly: 300M
+            )
         );
         var id = helper.UserDataContext.Goals.Single().ID;
         await service.CompleteGoalAsync(helper.demoUser.Id, id, _today);
 
         var goal = (await service.ReadGoalsAsync(helper.demoUser.Id)).Single();
 
-        goal.PayoffStrategy.Should().Be(GoalPayoffStrategy.Snowball);
+        goal.PayoffStrategy.Should()
+            .Be(EnumText<GoalPayoffStrategy>.From(GoalPayoffStrategy.Snowball));
         goal.Forecast.Should().BeNull();
     }
 
     [Theory]
     [InlineData("fastest", -1000)]
-    [InlineData(GoalPayoffStrategy.Snowball, 1000)]
+    [InlineData("snowball", 1000)]
     public async Task CreateGoalAsync_WhenStrategyDoesNotApply_ShouldThrowError(
         string strategy,
         decimal balance
@@ -171,7 +192,11 @@ public class GoalForecastTests
 
         await service.UpdateGoalAsync(
             helper.demoUser.Id,
-            new GoalUpdateRequest { ID = id, PayoffStrategy = GoalPayoffStrategy.Avalanche }
+            new GoalUpdateRequest
+            {
+                ID = id,
+                PayoffStrategy = EnumText<GoalPayoffStrategy>.From(GoalPayoffStrategy.Avalanche),
+            }
         );
         helper
             .UserDataContext.Goals.Single()

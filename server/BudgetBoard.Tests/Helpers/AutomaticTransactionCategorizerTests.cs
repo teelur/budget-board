@@ -28,7 +28,7 @@ public class AutomaticTransactionCategorizerTests
             {
                 Amount = 1.0M,
                 Date = DateOnly.Parse("2025-01-01"),
-                Source = "test",
+                Source = TransactionSource.Manual,
                 Account = account,
                 AccountID = account.ID,
                 MerchantName = "abc def ghi",
@@ -40,7 +40,7 @@ public class AutomaticTransactionCategorizerTests
             {
                 Amount = 37.76M,
                 Date = DateOnly.Parse("2025-01-02"),
-                Source = "test",
+                Source = TransactionSource.Manual,
                 Account = account,
                 AccountID = account.ID,
                 MerchantName = "jkl mno pqr",
@@ -52,7 +52,7 @@ public class AutomaticTransactionCategorizerTests
             {
                 Amount = 10000.00M,
                 Date = DateOnly.Parse("2025-01-03"),
-                Source = "test",
+                Source = TransactionSource.Manual,
                 Account = account,
                 AccountID = account.ID,
                 MerchantName = "stu wv xyz",
@@ -64,7 +64,7 @@ public class AutomaticTransactionCategorizerTests
             {
                 Amount = 1.05M,
                 Date = DateOnly.Parse("2025-01-04"),
-                Source = "test",
+                Source = TransactionSource.Manual,
                 Account = account,
                 AccountID = account.ID,
                 MerchantName = "xyz a bc",
@@ -76,7 +76,7 @@ public class AutomaticTransactionCategorizerTests
             {
                 Amount = 10.0M,
                 Date = DateOnly.Parse("2025-01-03"),
-                Source = "test",
+                Source = TransactionSource.Manual,
                 Account = account,
                 AccountID = account.ID,
                 MerchantName = "abc x a g",
@@ -88,7 +88,7 @@ public class AutomaticTransactionCategorizerTests
             {
                 Amount = 1.0M,
                 Date = DateOnly.Parse("2025-01-06"),
-                Source = "test",
+                Source = TransactionSource.Manual,
                 Account = account,
                 AccountID = account.ID,
                 MerchantName = "bg xyz a bc",
@@ -100,7 +100,7 @@ public class AutomaticTransactionCategorizerTests
             {
                 Amount = 124.86M,
                 Date = DateOnly.Parse("2025-01-02"),
-                Source = "test",
+                Source = TransactionSource.Manual,
                 Account = account,
                 AccountID = account.ID,
                 MerchantName = "jkl mno pqr",
@@ -123,7 +123,7 @@ public class AutomaticTransactionCategorizerTests
             Account = account,
             AccountID = account.ID,
             MerchantName = "jkl mno pqr",
-            Source = "foo",
+            Source = TransactionSource.Manual,
             Category = "",
         };
 
@@ -134,7 +134,7 @@ public class AutomaticTransactionCategorizerTests
             Account = account,
             AccountID = account.ID,
             MerchantName = "jkl mno pqr",
-            Source = "foo",
+            Source = TransactionSource.Manual,
             Category = "",
         };
 

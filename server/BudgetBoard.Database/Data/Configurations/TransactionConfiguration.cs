@@ -22,6 +22,7 @@ internal sealed class TransactionConfiguration : IEntityTypeConfiguration<Transa
         builder.HasIndex(e => e.RecurringRuleID);
         builder.Property(e => e.RecurringLinkSource).HasConversion<string>().HasMaxLength(32);
 
+        builder.Property(e => e.Source).HasConversion(new EnumTextConverter<TransactionSource>());
         builder.ToTable("Transaction");
     }
 }

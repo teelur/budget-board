@@ -6,7 +6,7 @@ namespace BudgetBoard.WebAPI.Services;
 
 public interface INotificationDestinationProvider
 {
-    string Provider { get; }
+    NotificationDestinationProvider Provider { get; }
 
     string BuildConfiguration(
         NotificationDestinationRequest request,

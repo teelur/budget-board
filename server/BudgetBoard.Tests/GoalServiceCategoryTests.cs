@@ -818,7 +818,7 @@ public class GoalServiceCategoryTests
         helper.UserDataContext.SaveChanges();
         var request = CreateRequest("Trip");
         request.AccountIds = [account.ID];
-        request.PayoffStrategy = GoalPayoffStrategy.Snowball;
+        request.PayoffStrategy = EnumText<GoalPayoffStrategy>.From(GoalPayoffStrategy.Snowball);
 
         // Act
         Func<Task> act = async () => await goalService.CreateGoalAsync(helper.demoUser.Id, request);
@@ -880,7 +880,9 @@ public class GoalServiceCategoryTests
         );
 
         // Assert
-        (rule.Category, rule.Subcategory).Should().Be(("Goals", "Holiday"));
+        (rule.Category, rule.Subcategory)
+            .Should()
+            .Be(("Goals", "Holiday"));
         (otherRule.Category, otherRule.Subcategory).Should().Be(("Travel", "Hotel"));
         var transaction = AddTransaction(helper, account, -50, Today, "Goals", "Holiday");
         transaction.MerchantName = "Travel Agency";
@@ -1100,7 +1102,9 @@ public class GoalServiceCategoryTests
         await goalService.DeleteGoalAsync(helper.demoUser.Id, goal.ID);
 
         // Assert
-        (rule.Category, rule.Subcategory).Should().Be(("Goals", null));
+        (rule.Category, rule.Subcategory)
+            .Should()
+            .Be(("Goals", null));
         (childRule.Category, childRule.Subcategory).Should().Be(("Goals", "Flights"));
         (otherRule.Category, otherRule.Subcategory).Should().Be(("Travel", null));
     }

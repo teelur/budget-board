@@ -264,12 +264,14 @@ public class NotificationDispatcherTests
             {
                 UserID = userId,
                 Name = "ntfy",
-                Provider = NotificationDestinationProviders.Ntfy,
+                Provider = NotificationDestinationProvider.Ntfy,
                 Configuration = ntfySender.BuildConfiguration(
                     new NotificationDestinationRequest
                     {
                         Name = "ntfy",
-                        Provider = NotificationDestinationProviders.Ntfy,
+                        Provider = EnumText<NotificationDestinationProvider>.From(
+                            NotificationDestinationProvider.Ntfy
+                        ),
                         NtfyTopic = "budget-board",
                         EventTypes = [NotificationEventTypes.SyncFailed],
                     },
@@ -281,12 +283,14 @@ public class NotificationDispatcherTests
             {
                 UserID = userId,
                 Name = "discord",
-                Provider = NotificationDestinationProviders.Discord,
+                Provider = NotificationDestinationProvider.Discord,
                 Configuration = discordSender.BuildConfiguration(
                     new NotificationDestinationRequest
                     {
                         Name = "discord",
-                        Provider = NotificationDestinationProviders.Discord,
+                        Provider = EnumText<NotificationDestinationProvider>.From(
+                            NotificationDestinationProvider.Discord
+                        ),
                         DiscordWebhookUrl =
                             "https://discord.com/api/webhooks/123456789012345678/secret",
                         EventTypes = [NotificationEventTypes.SyncFailed],

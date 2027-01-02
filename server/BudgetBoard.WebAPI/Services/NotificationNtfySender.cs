@@ -21,7 +21,7 @@ public sealed class NotificationNtfySender(
     public const string ClientName = "NotificationNtfy";
     private const int MaxMessageLength = 4000;
 
-    public string Provider => NotificationDestinationProviders.Ntfy;
+    public NotificationDestinationProvider Provider => NotificationDestinationProvider.Ntfy;
 
     public string BuildConfiguration(
         NotificationDestinationRequest request,

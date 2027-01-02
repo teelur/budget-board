@@ -14,7 +14,8 @@ public sealed record NotificationDestinationRequest
     [Required, MaxLength(100)]
     public required string Name { get; init; }
 
-    public string Provider { get; init; } = NotificationDestinationProviders.Webhook;
+    public string Provider { get; init; } =
+        EnumText<NotificationDestinationProvider>.From(NotificationDestinationProvider.Webhook);
     public string? Url { get; init; }
     public Dictionary<string, string>? Headers { get; init; }
     public string? ContentType { get; init; }

@@ -668,7 +668,7 @@ public class BudgetServiceTests
                 Date = month,
                 Category = category,
                 Subcategory = subcategory,
-                Source = "Manual",
+                Source = TransactionSource.Manual,
                 AccountID = accountId,
                 Deleted = isDeleted ? DateTime.UtcNow : null,
             }
@@ -2189,12 +2189,20 @@ public class BudgetServiceTests
 
         // Assert
         export.Should().NotBeNull();
-        export.Categories.Should().Contain(c => c.Name.Equals("Food", StringComparison.OrdinalIgnoreCase));
+        export
+            .Categories.Should()
+            .Contain(c => c.Name.Equals("Food", StringComparison.OrdinalIgnoreCase));
 
-        var parent = export.Categories.First(c => c.Name.Equals("Food", StringComparison.OrdinalIgnoreCase));
-        parent.Subcategories.Should().Contain(c => c.Name.Equals("Groceries", StringComparison.OrdinalIgnoreCase));
+        var parent = export.Categories.First(c =>
+            c.Name.Equals("Food", StringComparison.OrdinalIgnoreCase)
+        );
+        parent
+            .Subcategories.Should()
+            .Contain(c => c.Name.Equals("Groceries", StringComparison.OrdinalIgnoreCase));
 
-        var child = parent.Subcategories.First(c => c.Name.Equals("Groceries", StringComparison.OrdinalIgnoreCase));
+        var child = parent.Subcategories.First(c =>
+            c.Name.Equals("Groceries", StringComparison.OrdinalIgnoreCase)
+        );
         child.Limit.Should().Be(600);
         child.RolloverEnabled.Should().BeTrue();
         child.Icon.Should().Be("🛒");
@@ -2239,10 +2247,16 @@ public class BudgetServiceTests
         await budgetService.ImportBudgetAsync(helper.demoUser.Id, request);
 
         // Assert
-        helper.UserDataContext.TransactionCategories.Should().Contain(c => c.Value == "CustomHobbies");
-        helper.UserDataContext.TransactionCategoryIcons.Should().Contain(i => i.Category == "CustomHobbies" && i.Icon == "🎨");
+        helper
+            .UserDataContext.TransactionCategories.Should()
+            .Contain(c => c.Value == "CustomHobbies");
+        helper
+            .UserDataContext.TransactionCategoryIcons.Should()
+            .Contain(i => i.Category == "CustomHobbies" && i.Icon == "🎨");
 
-        var createdBudget = helper.UserDataContext.Budgets.FirstOrDefault(b => b.Category == "CustomHobbies" && b.Month == targetMonth);
+        var createdBudget = helper.UserDataContext.Budgets.FirstOrDefault(b =>
+            b.Category == "CustomHobbies" && b.Month == targetMonth
+        );
         createdBudget.Should().NotBeNull();
         createdBudget!.Limit.Should().Be(1200);
         createdBudget.RolloverStartMonth.Should().Be(targetMonth);
@@ -2270,7 +2284,8 @@ public class BudgetServiceTests
         var act = () => budgetService.ImportBudgetAsync(helper.demoUser.Id, request);
 
         await act.Should().ThrowAsync<BudgetBoardServiceException>();
-        helper.UserDataContext.TransactionCategories.Should()
+        helper
+            .UserDataContext.TransactionCategories.Should()
             .NotContain(category => category.Value == "UnsavedCategory");
     }
 
@@ -2307,14 +2322,7 @@ public class BudgetServiceTests
                     CategoryType = TransactionCategoryTypes.Expense,
                 },
             ],
-            Items =
-            [
-                new BudgetImportItemRequest
-                {
-                    Category = "UnknownCategory",
-                    Limit = 100,
-                },
-            ],
+            Items = [new BudgetImportItemRequest { Category = "UnknownCategory", Limit = 100 }],
         };
 
         var act = () => budgetService.ImportBudgetAsync(helper.demoUser.Id, request);
@@ -2322,11 +2330,12 @@ public class BudgetServiceTests
         await act.Should()
             .ThrowAsync<BudgetBoardServiceException>()
             .WithMessage("BudgetCreateCategoryNotFoundError [UnknownCategory]");
-        helper.UserDataContext.TransactionCategories.Should()
+        helper
+            .UserDataContext.TransactionCategories.Should()
             .NotContain(category => category.Value == "ValidNewCategory");
-        helper.UserDataContext.Budgets.Should().NotContain(budget =>
-            budget.Category == "UnknownCategory"
-        );
+        helper
+            .UserDataContext.Budgets.Should()
+            .NotContain(budget => budget.Category == "UnknownCategory");
     }
 
     [Fact]
@@ -2370,7 +2379,9 @@ public class BudgetServiceTests
         await budgetService.ImportBudgetAsync(helper.demoUser.Id, request);
 
         // Assert
-        var importedBudget = helper.UserDataContext.Budgets.FirstOrDefault(b => b.Category == "Utilities" && b.Month == targetMonth);
+        var importedBudget = helper.UserDataContext.Budgets.FirstOrDefault(b =>
+            b.Category == "Utilities" && b.Month == targetMonth
+        );
         importedBudget.Should().NotBeNull();
         importedBudget!.Limit.Should().Be(250);
         // Preserves earlier start month (priorMonth)
@@ -2422,12 +2433,12 @@ public class BudgetServiceTests
         await budgetService.ImportBudgetAsync(helper.demoUser.Id, request);
 
         // Assert: Utilities icon updated to ⚡ and Auto & Transport icon added as 🚗
-        helper.UserDataContext.TransactionCategoryIcons
-            .Should()
+        helper
+            .UserDataContext.TransactionCategoryIcons.Should()
             .Contain(i => i.Category == "Utilities" && i.Icon == "⚡");
 
-        helper.UserDataContext.TransactionCategoryIcons
-            .Should()
+        helper
+            .UserDataContext.TransactionCategoryIcons.Should()
             .Contain(i => i.Category == "Auto & Transport" && i.Icon == "🚗");
     }
 
@@ -2446,21 +2457,9 @@ public class BudgetServiceTests
             OverwriteExisting = true,
             Items =
             [
-                new BudgetImportItemRequest
-                {
-                    Category = "Income",
-                    Limit = 4050,
-                },
-                new BudgetImportItemRequest
-                {
-                    Category = "Interest Income",
-                    Limit = 50,
-                },
-                new BudgetImportItemRequest
-                {
-                    Category = "Paycheck",
-                    Limit = 3700,
-                },
+                new BudgetImportItemRequest { Category = "Income", Limit = 4050 },
+                new BudgetImportItemRequest { Category = "Interest Income", Limit = 50 },
+                new BudgetImportItemRequest { Category = "Paycheck", Limit = 3700 },
             ],
         };
 
@@ -2518,19 +2517,12 @@ public class BudgetServiceTests
             {
                 Month = targetMonth,
                 OverwriteExisting = false,
-                Items =
-                [
-                    new BudgetImportItemRequest
-                    {
-                        Category = "Bonus",
-                        Limit = 75,
-                    },
-                ],
+                Items = [new BudgetImportItemRequest { Category = "Bonus", Limit = 75 }],
             }
         );
 
-        helper.UserDataContext.Budgets
-            .Single(b => b.Category == "Income" && b.Month == targetMonth)
+        helper
+            .UserDataContext.Budgets.Single(b => b.Category == "Income" && b.Month == targetMonth)
             .Limit.Should()
             .Be(100);
     }
@@ -2548,19 +2540,12 @@ public class BudgetServiceTests
             {
                 Month = targetMonth,
                 OverwriteExisting = false,
-                Items =
-                [
-                    new BudgetImportItemRequest
-                    {
-                        Category = "Paycheck",
-                        Limit = 200,
-                    },
-                ],
+                Items = [new BudgetImportItemRequest { Category = "Paycheck", Limit = 200 }],
             }
         );
 
-        helper.UserDataContext.Budgets
-            .Single(b => b.Category == "Income" && b.Month == targetMonth)
+        helper
+            .UserDataContext.Budgets.Single(b => b.Category == "Income" && b.Month == targetMonth)
             .Limit.Should()
             .Be(200);
     }
@@ -2676,7 +2661,8 @@ public class BudgetServiceTests
         await act.Should()
             .ThrowAsync<BudgetBoardServiceException>()
             .WithMessage("TransactionCategoryParentNotFoundError");
-        helper.UserDataContext.TransactionCategories.Should()
+        helper
+            .UserDataContext.TransactionCategories.Should()
             .NotContain(category => category.Value == "NestedChild");
     }
 
@@ -2775,11 +2761,10 @@ public class BudgetServiceTests
             }
         );
 
-        helper.UserDataContext.Budgets
-            .Where(b => b.Category == "Utilities" && b.Month >= targetMonth)
+        helper
+            .UserDataContext.Budgets.Where(b => b.Category == "Utilities" && b.Month >= targetMonth)
             .Should()
             .OnlyContain(b => b.RolloverStartMonth == null);
     }
     #endregion
 }
-

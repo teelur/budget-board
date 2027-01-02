@@ -407,7 +407,7 @@ public class TagServiceTests
         {
             Amount = 0,
             Date = new DateOnly(2026, 8, 1),
-            Source = TransactionSource.Manual.ToString(),
+            Source = TransactionSource.Manual,
             AccountID = Guid.NewGuid(),
         };
 

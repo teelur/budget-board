@@ -153,7 +153,7 @@ public class LunchFlowService(
                     new AccountUpdateRequest
                     {
                         ID = linkedAccount.ID,
-                        Source = AccountSource.Manual,
+                        Source = EnumText<AccountSource>.From(AccountSource.Manual),
                     }
                 );
             }
@@ -399,7 +399,7 @@ public class LunchFlowService(
                             Amount = transaction.Amount,
                             Date = DateOnly.Parse(transaction.Date),
                             MerchantName = transaction.Merchant,
-                            Source = TransactionSource.LunchFlow,
+                            Source = EnumText<TransactionSource>.From(TransactionSource.LunchFlow),
                         }
                     );
                 }

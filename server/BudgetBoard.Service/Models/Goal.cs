@@ -161,6 +161,8 @@ public class GoalResponse : IGoalResponse
         CategoryID = goal.CategoryID;
         Category = goal.Category?.Value;
         UserID = goal.UserID;
-        PayoffStrategy = goal.PayoffStrategy;
+        PayoffStrategy = goal.PayoffStrategy is { } strategy
+            ? EnumText<GoalPayoffStrategy>.From(strategy)
+            : null;
     }
 }

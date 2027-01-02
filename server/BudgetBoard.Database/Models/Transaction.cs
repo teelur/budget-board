@@ -18,7 +18,7 @@ public class Transaction
 
     public DateTime? Deleted { get; set; } = null;
 
-    public required string Source { get; set; }
+    public required TransactionSource Source { get; set; }
 
     public string Notes { get; set; } = string.Empty;
 
