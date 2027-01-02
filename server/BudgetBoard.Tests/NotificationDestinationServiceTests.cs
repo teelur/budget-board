@@ -592,7 +592,7 @@ public class NotificationDestinationServiceTests
             }
 
             await firstCreate.WaitAsync(TimeSpan.FromSeconds(10));
-            await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await Assert.ThrowsAsync<NotificationDestinationLimitException>(async () =>
             {
                 await secondCreate!.WaitAsync(TimeSpan.FromSeconds(10));
             });

@@ -1,6 +1,7 @@
 using BudgetBoard.WebAPI.Services;
 using FluentAssertions;
 using Npgsql;
+using NpgsqlTypes;
 
 namespace BudgetBoard.IntegrationTests;
 
@@ -35,10 +36,9 @@ public class PostgresApplicationSchemaResetterTests
                 $"CREATE TABLE {unrelatedSchemaIdentifier}.keep_object (id integer)"
             );
 
-            await using (var createLargeObject = new NpgsqlCommand(
-                "SELECT lo_create(0)",
-                connection
-            ))
+            await using (
+                var createLargeObject = new NpgsqlCommand("SELECT lo_create(0)", connection)
+            )
             {
                 largeObjectId = (uint)(await createLargeObject.ExecuteScalarAsync())!;
             }
@@ -63,17 +63,14 @@ public class PostgresApplicationSchemaResetterTests
                 "SELECT to_regclass(@name) IS NOT NULL",
                 connection
             );
-            unrelatedObjectExists.Parameters.AddWithValue(
-                "name",
-                $"{unrelatedSchema}.keep_object"
-            );
+            unrelatedObjectExists.Parameters.AddWithValue("name", $"{unrelatedSchema}.keep_object");
             (await unrelatedObjectExists.ExecuteScalarAsync()).Should().Be(true);
 
             await using var largeObjectExists = new NpgsqlCommand(
                 "SELECT EXISTS (SELECT 1 FROM pg_largeobject_metadata WHERE oid = @oid)",
                 connection
             );
-            largeObjectExists.Parameters.AddWithValue("oid", largeObjectId.Value);
+            largeObjectExists.Parameters.AddWithValue("oid", NpgsqlDbType.Oid, largeObjectId.Value);
             (await largeObjectExists.ExecuteScalarAsync()).Should().Be(false);
         }
         finally
@@ -84,7 +81,11 @@ public class PostgresApplicationSchemaResetterTests
                     "SELECT lo_unlink(oid) FROM pg_largeobject_metadata WHERE oid = @oid",
                     connection
                 );
-                cleanupLargeObject.Parameters.AddWithValue("oid", largeObjectId.Value);
+                cleanupLargeObject.Parameters.AddWithValue(
+                    "oid",
+                    NpgsqlDbType.Oid,
+                    largeObjectId.Value
+                );
                 await cleanupLargeObject.ExecuteNonQueryAsync();
             }
 
