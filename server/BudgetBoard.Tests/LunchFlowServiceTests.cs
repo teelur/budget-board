@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using BudgetBoard.Database.Models;
 using BudgetBoard.IntegrationTests.Fakers;
 using BudgetBoard.Service.Helpers;
@@ -711,51 +712,6 @@ public class LunchFlowServiceTests
         // Assert
         errors.Should().NotBeEmpty();
         errors.Should().Contain(e => e.Contains("LunchFlow"));
-    }
-
-    [Fact]
-    public async Task RefreshAccountsAsync_WhenHttpRequestFails_ShouldThrowException()
-    {
-        // Arrange
-        var helper = new TestHelper();
-        helper.demoUser.LunchFlowApiKey = "valid-api-key";
-        await helper.UserDataContext.SaveChangesAsync();
-
-        var mockHttpMessageHandler = new Mock<HttpMessageHandler>();
-        mockHttpMessageHandler
-            .Protected()
-            .Setup<Task<HttpResponseMessage>>(
-                "SendAsync",
-                ItExpr.IsAny<HttpRequestMessage>(),
-                ItExpr.IsAny<CancellationToken>()
-            )
-            .ThrowsAsync(new HttpRequestException("Connection failed"));
-
-        using var httpClient = new HttpClient(mockHttpMessageHandler.Object);
-        var httpClientFactoryMock = new Mock<IHttpClientFactory>();
-        httpClientFactoryMock
-            .Setup(_ => _.CreateClient(string.Empty))
-            .Returns(httpClient)
-            .Verifiable();
-
-        var lunchFlowService = new LunchFlowService(
-            httpClientFactoryMock.Object,
-            helper.UserDataContext,
-            Mock.Of<ILogger<ILunchFlowService>>(),
-            Mock.Of<INowProvider>(),
-            Mock.Of<IAccountService>(),
-            Mock.Of<ITransactionService>(),
-            Mock.Of<IBalanceService>(),
-            Mock.Of<ILunchFlowAccountService>(),
-            TestHelper.CreateMockLocalizer<ResponseStrings>(),
-            TestHelper.CreateMockLocalizer<LogStrings>()
-        );
-
-        // Act & Assert
-        await FluentActions
-            .Invoking(async () => await lunchFlowService.RefreshAccountsAsync(helper.demoUser.Id))
-            .Should()
-            .ThrowAsync<HttpRequestException>();
     }
 
     [Fact]
@@ -2101,6 +2057,200 @@ public class LunchFlowServiceTests
         // Assert: an error was reported for the bad account
         errors.Should().NotBeEmpty();
         errors.Should().Contain(e => e.Contains("LunchFlowAccountSyncException"));
+    }
+    #endregion
+
+    #region Provider request failures
+    public static TheoryData<Exception> RequestFailures =>
+        new()
+        {
+            new HttpRequestException("Connection failed"),
+            new TaskCanceledException("The request timed out."),
+        };
+
+    [Theory]
+    [MemberData(nameof(RequestFailures))]
+    public async Task RefreshAccountsAsync_WhenRequestFails_ShouldReturnError(Exception failure)
+    {
+        // Arrange
+        var helper = new TestHelper();
+        helper.demoUser.LunchFlowApiKey = "secret-api-key";
+        await helper.UserDataContext.SaveChangesAsync();
+
+        var loggerMock = new Mock<ILogger<ILunchFlowService>>();
+        var lunchFlowService = CreateService(helper, _ => throw failure, loggerMock.Object);
+
+        // Act
+        var errors = await lunchFlowService.RefreshAccountsAsync(helper.demoUser.Id);
+
+        // Assert
+        errors.Should().Equal("LunchFlowAccountDataRetrievalError");
+        AssertLogged(loggerMock, "LunchFlowRequestErrorLog", "secret-api-key");
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    public async Task RefreshAccountsAsync_WhenStatusIsNotSuccess_ShouldReturnError(
+        HttpStatusCode statusCode
+    )
+    {
+        // Arrange
+        var helper = new TestHelper();
+        helper.demoUser.LunchFlowApiKey = "secret-api-key";
+        await helper.UserDataContext.SaveChangesAsync();
+
+        var loggerMock = new Mock<ILogger<ILunchFlowService>>();
+        var lunchFlowService = CreateService(
+            helper,
+            _ => CreateResponse(statusCode, @"{ ""error"": ""Failed"" }"),
+            loggerMock.Object
+        );
+
+        // Act
+        var errors = await lunchFlowService.RefreshAccountsAsync(helper.demoUser.Id);
+
+        // Assert
+        errors.Should().Equal("LunchFlowAccountDataRetrievalError");
+        AssertLogged(loggerMock, "LunchFlowRequestStatusErrorLog", "secret-api-key");
+    }
+
+    [Theory]
+    [InlineData("/transactions", "LunchFlowTransactionDataRetrievalError [sync-id]")]
+    [InlineData("/balance", "LunchFlowBalanceDataRetrievalError [sync-id]")]
+    public async Task SyncTransactionHistoryAsync_WhenStatusIsNotSuccess_ShouldReturnError(
+        string failingEndpoint,
+        string expectedError
+    )
+    {
+        // Arrange
+        var helper = new TestHelper();
+        helper.demoUser.LunchFlowApiKey = "valid-api-key";
+
+        var account = new AccountFaker(helper.demoUser.Id).Generate();
+        helper.UserDataContext.Accounts.Add(account);
+        var lunchFlowAccount = new LunchFlowAccountFaker(helper.demoUser.Id).Generate();
+        lunchFlowAccount.LinkedAccountId = account.ID;
+        lunchFlowAccount.SyncID = "sync-id";
+        helper.UserDataContext.LunchFlowAccounts.Add(lunchFlowAccount);
+        await helper.UserDataContext.SaveChangesAsync();
+
+        var lunchFlowService = CreateService(
+            helper,
+            request =>
+                request.RequestUri!.AbsolutePath.EndsWith(failingEndpoint)
+                    ? CreateResponse(HttpStatusCode.InternalServerError, "{}")
+                    : CreateResponse(
+                        HttpStatusCode.OK,
+                        @"{ ""transactions"": [], ""balance"": { ""amount"": 1 } }"
+                    )
+        );
+
+        // Act
+        var errors = await lunchFlowService.SyncTransactionHistoryAsync(helper.demoUser.Id);
+
+        // Assert
+        errors.Should().Equal(expectedError);
+    }
+
+    [Fact]
+    public async Task ConfigureApiKeyAsync_WhenRequestFails_ShouldThrowLocalizedException()
+    {
+        // Arrange
+        var helper = new TestHelper();
+        var lunchFlowService = CreateService(
+            helper,
+            _ => throw new HttpRequestException("Connection failed")
+        );
+
+        // Act & Assert
+        await FluentActions
+            .Invoking(() =>
+                lunchFlowService.ConfigureApiKeyAsync(helper.demoUser.Id, "secret-api-key")
+            )
+            .Should()
+            .ThrowAsync<BudgetBoardServiceException>()
+            .WithMessage("LunchFlowApiKeyRequestError");
+        helper.demoUser.LunchFlowApiKey.Should().NotBe("secret-api-key");
+    }
+
+    [Fact]
+    public async Task ConfigureApiKeyAsync_WhenApiKeyIsNotAValidHeader_ShouldNotLogIt()
+    {
+        // Arrange
+        var helper = new TestHelper();
+        var loggerMock = new Mock<ILogger<ILunchFlowService>>();
+        var lunchFlowService = CreateService(
+            helper,
+            _ => CreateResponse(HttpStatusCode.OK, "{}"),
+            loggerMock.Object
+        );
+
+        // Act & Assert
+        await FluentActions
+            .Invoking(() =>
+                lunchFlowService.ConfigureApiKeyAsync(helper.demoUser.Id, "secret-api-key\nnext")
+            )
+            .Should()
+            .ThrowAsync<BudgetBoardServiceException>()
+            .WithMessage("LunchFlowApiKeyRequestError");
+        AssertLogged(loggerMock, "LunchFlowRequestErrorLog", "secret-api-key");
+    }
+
+    private static LunchFlowService CreateService(
+        TestHelper helper,
+        Func<HttpRequestMessage, HttpResponseMessage> respond,
+        ILogger<ILunchFlowService>? logger = null
+    )
+    {
+        var handlerMock = new Mock<HttpMessageHandler>();
+        handlerMock
+            .Protected()
+            .Setup<Task<HttpResponseMessage>>(
+                "SendAsync",
+                ItExpr.IsAny<HttpRequestMessage>(),
+                ItExpr.IsAny<CancellationToken>()
+            )
+            .Returns(
+                (HttpRequestMessage request, CancellationToken _) =>
+                    Task.FromResult(respond(request))
+            );
+
+        var httpClientFactoryMock = new Mock<IHttpClientFactory>();
+        httpClientFactoryMock
+            .Setup(_ => _.CreateClient(string.Empty))
+            .Returns(() => new HttpClient(handlerMock.Object));
+
+        return new LunchFlowService(
+            httpClientFactoryMock.Object,
+            helper.UserDataContext,
+            logger ?? Mock.Of<ILogger<ILunchFlowService>>(),
+            Mock.Of<INowProvider>(),
+            Mock.Of<IAccountService>(),
+            Mock.Of<ITransactionService>(),
+            Mock.Of<IBalanceService>(),
+            Mock.Of<ILunchFlowAccountService>(),
+            TestHelper.CreateMockLocalizer<ResponseStrings>(),
+            TestHelper.CreateMockLocalizer<LogStrings>()
+        );
+    }
+
+    private static HttpResponseMessage CreateResponse(HttpStatusCode statusCode, string body) =>
+        new(statusCode) { Content = new StringContent(body) };
+
+    private static void AssertLogged(
+        Mock<ILogger<ILunchFlowService>> loggerMock,
+        string logKey,
+        string secret
+    )
+    {
+        // Each log call's state and exception, which are all a provider could write out.
+        var logged = loggerMock
+            .Invocations.Select(i => $"{i.Arguments[2]} {i.Arguments[3]}")
+            .ToList();
+
+        logged.Should().Contain(message => message.Contains(logKey));
+        logged.Should().NotContain(message => message.Contains(secret));
     }
     #endregion
 }
