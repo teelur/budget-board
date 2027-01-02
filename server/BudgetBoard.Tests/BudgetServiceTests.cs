@@ -2873,5 +2873,29 @@ public class BudgetServiceTests
 
         parent.Limit.Should().Be(300);
     }
+
+    [Fact]
+    public async Task ImportBudgetAsync_WhenNotOverwriting_KeepsWhatAlreadyExists()
+    {
+        var helper = new TestHelper();
+        var budgetService = CreateBudgetService(helper);
+        var month = new DateOnly(2026, 1, 1);
+        var existing = AddBudget(helper, "Utilities", 100, month);
+        helper.UserDataContext.SaveChanges();
+
+        await budgetService.ImportBudgetAsync(
+            helper.demoUser.Id,
+            new BudgetImportRequest
+            {
+                Month = month,
+                OverwriteExisting = false,
+                NewCategories = [new BudgetImportCategoryCreateRequest { Name = "Utilities" }],
+                Items = [new BudgetImportItemRequest { Category = "Utilities", Limit = 80 }],
+            }
+        );
+
+        existing.Limit.Should().Be(100);
+        helper.UserDataContext.TransactionCategories.Should().BeEmpty();
+    }
     #endregion
 }
